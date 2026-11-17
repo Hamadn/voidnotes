@@ -5,8 +5,8 @@ import { markdown, markdownKeymap } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
 import { tags as t } from '@lezer/highlight'
 import { basicSetup } from 'codemirror'
-import { useCallback, useEffect, useRef } from 'react'
-import { diffReplace } from '../../shared/text'
+import { useCallback, useEffect, useRef, type RefObject } from 'react'
+import { diffReplace, flipTask } from '../../shared/text'
 
 const SAVE_DEBOUNCE_MS = 400
 
@@ -42,6 +42,12 @@ const markdownHighlight = HighlightStyle.define([
 	{ tag: t.quote, color: '#8fa1b3', fontStyle: 'italic' }
 ])
 
+/** Imperative handle for the preview pane to reach back into the source. */
+export interface EditorApi {
+	/** Flip the index-th GFM task checkbox in the source. */
+	flipTask: (index: number) => void
+}
+
 interface EditorProps {
 	/** Vault-relative path of the note to edit. */
 	path: string
@@ -49,6 +55,10 @@ interface EditorProps {
 	onSaved: () => void
 	/** Called with an error message when reading or saving fails. */
 	onError: (message: string) => void
+	/** Called with the current body on every change (load, type, external reload). */
+	onBodyChange: (body: string) => void
+	/** Optional handle the parent can use to reach into the source. */
+	apiRef?: RefObject<EditorApi | null>
 }
 
 /**
@@ -57,7 +67,7 @@ interface EditorProps {
  * save action. External edits to the open note reload the editor while it is
  * clean; once dirty, in-app edits win.
  */
-export function Editor({ path, onSaved, onError }: EditorProps): React.JSX.Element {
+export function Editor({ path, onSaved, onError, onBodyChange, apiRef }: EditorProps): React.JSX.Element {
 	const hostRef = useRef<HTMLDivElement | null>(null)
 	const viewRef = useRef<EditorView | null>(null)
 	const dirtyRef = useRef(false)
@@ -65,16 +75,20 @@ export function Editor({ path, onSaved, onError }: EditorProps): React.JSX.Eleme
 	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const pathRef = useRef(path)
 	const saveRef = useRef<() => Promise<void>>(async () => {})
+	const handlersRef = useRef<{
+		onSaved: () => void
+		onError: (message: string) => void
+		onBodyChange: (body: string) => void
+	}>({
+		onSaved: () => {},
+		onError: () => {},
+		onBodyChange: () => {}
+	})
 
-	const replaceDoc = useCallback((body: string): void => {
-		const view = viewRef.current
-		if (!view) return
-		const change = diffReplace(view.state.doc.toString(), body)
-		if (!change) return // identical reload — never move the caret
-		externalRef.current = true
-		view.dispatch({ changes: change })
-		externalRef.current = false
-	}, [])
+	// keep the callbacks fresh without re-creating the EditorView
+	useEffect(() => {
+		handlersRef.current = { onSaved, onError, onBodyChange }
+	}, [onSaved, onError, onBodyChange])
 
 	// one EditorView for this component's lifetime; note switches remount via key
 	useEffect(() => {
@@ -93,6 +107,7 @@ export function Editor({ path, onSaved, onError }: EditorProps): React.JSX.Eleme
 					EditorView.updateListener.of((update) => {
 						if (externalRef.current || !update.docChanged) return
 						dirtyRef.current = true
+						handlersRef.current.onBodyChange(view.state.doc.toString())
 						if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
 						saveTimerRef.current = setTimeout(() => void saveRef.current(), SAVE_DEBOUNCE_MS)
 					})
@@ -110,19 +125,29 @@ export function Editor({ path, onSaved, onError }: EditorProps): React.JSX.Eleme
 		}
 	}, [])
 
-	// keep the debounced save pointing at fresh callbacks without re-creating the view
 	useEffect(() => {
 		saveRef.current = async () => {
 			if (!dirtyRef.current || !viewRef.current) return
 			try {
 				await window.voidnotes.notes.write(pathRef.current, viewRef.current.state.doc.toString())
 				dirtyRef.current = false
-				onSaved()
+				handlersRef.current.onSaved()
 			} catch (err) {
-				onError(String(err))
+				handlersRef.current.onError(String(err))
 			}
 		}
-	}, [onSaved, onError])
+	}, [])
+
+	const replaceDoc = useCallback((body: string): void => {
+		const view = viewRef.current
+		if (!view) return
+		const change = diffReplace(view.state.doc.toString(), body)
+		if (!change) return // identical reload — never move the caret
+		externalRef.current = true
+		view.dispatch({ changes: change })
+		externalRef.current = false
+		handlersRef.current.onBodyChange(body)
+	}, [])
 
 	// load the note for `path`
 	useEffect(() => {
@@ -134,11 +159,11 @@ export function Editor({ path, onSaved, onError }: EditorProps): React.JSX.Eleme
 			.then((content) => {
 				if (!cancelled) replaceDoc(content.body)
 			})
-			.catch((err) => onError(String(err)))
+			.catch((err) => handlersRef.current.onError(String(err)))
 		return () => {
 			cancelled = true
 		}
-	}, [path, replaceDoc, onError])
+	}, [path, replaceDoc])
 
 	// external edits (nvim!) reload while the editor is clean
 	useEffect(() => {
@@ -155,6 +180,25 @@ export function Editor({ path, onSaved, onError }: EditorProps): React.JSX.Eleme
 		})
 		return unsubscribe
 	}, [replaceDoc])
+
+	// expose the imperative API to the parent
+	useEffect(() => {
+		if (!apiRef) return undefined
+		apiRef.current = {
+			flipTask: (index: number) => {
+				const view = viewRef.current
+				if (!view) return
+				const next = flipTask(view.state.doc.toString(), index)
+				if (next === null) return
+				const change = diffReplace(view.state.doc.toString(), next)
+				if (!change) return
+				view.dispatch({ changes: change }) // counts as an edit → debounced save
+			}
+		}
+		return () => {
+			apiRef.current = null
+		}
+	}, [apiRef])
 
 	return <div className="editor-host" ref={hostRef} />
 }

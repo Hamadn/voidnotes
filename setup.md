@@ -44,9 +44,9 @@ original wording).
 
 ## 4. Preview
 
-- [ ] Side-by-side preview toggle; scroll sync is a stretch goal
-- [ ] GFM alerts (`> [!NOTE]` etc.), checkboxes rendered clickable
-- [ ] Code blocks show the `filename`/`title` attributes as a header bar
+- [x] Side-by-side preview toggle; scroll sync is a stretch goal
+- [x] GFM alerts (`> [!NOTE]` etc.), checkboxes rendered clickable
+- [x] Code blocks show the `filename`/`title` attributes as a header bar
 
 ## 5. UI shell
 

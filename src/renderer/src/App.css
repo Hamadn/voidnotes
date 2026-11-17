@@ -95,12 +95,159 @@ body {
 	font-size: 0.8rem;
 }
 
+.viewer-bar {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.viewer-bar h2 {
+	margin: 0;
+	font-size: 0.8rem;
+	font-weight: normal;
+	opacity: 0.6;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.panes {
+	display: flex;
+	align-items: stretch;
+	gap: 0.75rem;
+}
+
+.panes .editor-host {
+	flex: 1;
+	margin-top: 0.5rem;
+	height: 62vh;
+}
+
 .editor-host {
 	height: 55vh;
 	border: 1px solid #2c3140;
 	border-radius: 6px;
 	overflow: hidden;
 	margin-top: 0.5rem;
+}
+
+.preview {
+	flex: 1;
+	height: 62vh;
+	overflow: auto;
+	border: 1px solid #2c3140;
+	border-radius: 6px;
+	padding: 0.4rem 1rem;
+	margin-top: 0.5rem;
+}
+
+.preview h1,
+.preview h2,
+.preview h3 {
+	line-height: 1.25;
+}
+
+.preview code {
+	background: #232735;
+	padding: 0.05rem 0.3rem;
+	border-radius: 3px;
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 0.85em;
+}
+
+.preview input[type='checkbox'] {
+	cursor: pointer;
+	accent-color: #61afef;
+}
+
+.codeblock {
+	border: 1px solid #2c3140;
+	border-radius: 6px;
+	overflow: hidden;
+	margin: 0.75rem 0;
+}
+
+.codeblock-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	background: #232735;
+	padding: 0.2rem 0.6rem;
+	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+	font-size: 0.75rem;
+	color: #8fa1b3;
+}
+
+.codeblock-lang {
+	opacity: 0.7;
+	border: 1px solid #2c3140;
+	border-radius: 3px;
+	padding: 0 0.3rem;
+}
+
+.codeblock pre {
+	margin: 0;
+}
+
+.codeblock code {
+	background: none;
+	padding: 0.4rem 0.75rem;
+	display: block;
+}
+
+.alert {
+	border-left: 3px solid #61afef;
+	background: rgba(35, 39, 53, 0.6);
+	border-radius: 4px;
+	padding: 0.4rem 0.75rem;
+	margin: 0.75rem 0;
+}
+
+.alert-title {
+	font-weight: 600;
+	font-size: 0.75rem;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	margin-bottom: 0.15rem;
+}
+
+.alert p {
+	margin: 0.2rem 0;
+}
+
+.alert-note {
+	border-left-color: #61afef;
+}
+.alert-note .alert-title {
+	color: #61afef;
+}
+
+.alert-tip {
+	border-left-color: #56b6c2;
+}
+.alert-tip .alert-title {
+	color: #56b6c2;
+}
+
+.alert-important {
+	border-left-color: #c678dd;
+}
+.alert-important .alert-title {
+	color: #c678dd;
+}
+
+.alert-warning {
+	border-left-color: #e5c07b;
+}
+.alert-warning .alert-title {
+	color: #e5c07b;
+}
+
+.alert-caution {
+	border-left-color: #e06c75;
+}
+.alert-caution .alert-title {
+	color: #e06c75;
 }
 
 .error {

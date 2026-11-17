@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { NoteMeta } from '../../shared/types'
-import { Editor } from './Editor'
+import { Editor, type EditorApi } from './Editor'
+import { Preview } from './Preview'
 
 function statusLabel(status: NoteMeta['status']): string {
 	return status === 'none' ? '' : ` [${status}]`
@@ -12,6 +13,9 @@ function App(): React.JSX.Element {
 	const [error, setError] = useState<string | null>(null)
 	const [draft, setDraft] = useState('')
 	const [selected, setSelected] = useState<string | null>(null)
+	const [previewOn, setPreviewOn] = useState(true)
+	const [liveBody, setLiveBody] = useState('')
+	const editorApi = useRef<EditorApi | null>(null)
 
 	const refresh = useCallback(async (): Promise<void> => {
 		try {
@@ -24,6 +28,10 @@ function App(): React.JSX.Element {
 
 	const fail = useCallback((message: string): void => {
 		setError(message)
+	}, [])
+
+	const handleBodyChange = useCallback((body: string): void => {
+		setLiveBody(body)
 	}, [])
 
 	useEffect(() => {
@@ -156,8 +164,26 @@ function App(): React.JSX.Element {
 
 			{selected && (
 				<section className="viewer">
-					<h2>{selected}</h2>
-					<Editor key={selected} path={selected} onSaved={() => void refresh()} onError={fail} />
+					<div className="viewer-bar">
+						<h2>{selected}</h2>
+						<span className="grow" />
+						<button type="button" onClick={() => setPreviewOn((on) => !on)}>
+							{previewOn ? 'Hide preview' : 'Show preview'}
+						</button>
+					</div>
+					<div className="panes">
+						<Editor
+							key={selected}
+							path={selected}
+							onSaved={() => void refresh()}
+							onError={fail}
+							onBodyChange={handleBodyChange}
+							apiRef={editorApi}
+						/>
+						{previewOn && (
+							<Preview body={liveBody} onToggleTask={(index) => editorApi.current?.flipTask(index)} />
+						)}
+					</div>
 				</section>
 			)}
 		</main>
