@@ -1,10 +1,30 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
+import type { NoteMeta } from '../shared/types'
 
 const api = {
 	versions: {
 		app: '0.1.0',
 		electron: process.versions.electron,
 		chrome: process.versions.chrome
+	},
+	vault: {
+		/** Currently open vault path, or null if none chosen yet. */
+		get: (): Promise<string | null> => ipcRenderer.invoke('vault:get'),
+		/** Open a folder picker; persists the choice. Returns the path or null on cancel. */
+		choose: (): Promise<string | null> => ipcRenderer.invoke('vault:choose')
+	},
+	notes: {
+		list: (): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:list'),
+		read: (relPath: string): Promise<string> => ipcRenderer.invoke('notes:read', relPath),
+		create: (notebook: string, title: string): Promise<NoteMeta> =>
+			ipcRenderer.invoke('notes:create', notebook, title),
+		trash: (relPath: string): Promise<void> => ipcRenderer.invoke('notes:trash', relPath),
+		/** Subscribe to vault changes (external edits included). Returns unsubscribe. */
+		onChanged: (callback: () => void): (() => void) => {
+			const listener = (): void => callback()
+			ipcRenderer.on('vault:changed', listener)
+			return () => ipcRenderer.removeListener('vault:changed', listener)
+		}
 	}
 }
 

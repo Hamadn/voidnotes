@@ -27,13 +27,13 @@ original wording).
 
 ## 2. Data layer
 
-- [ ] Vault = a root directory chosen on first run (remembered in settings)
-- [ ] Notebooks are folders; notes are `.md` files anywhere in the vault
-- [ ] Note frontmatter: `title` (falls back to first `#` heading / filename),
+- [x] Vault = a root directory chosen on first run (remembered in settings)
+- [x] Notebooks are folders; notes are `.md` files anywhere in the vault
+- [x] Note frontmatter: `title` (falls back to first `#` heading / filename),
       `tags`, `status` (none | active | on-hold | completed | dropped),
       `created`, `updated`
-- [ ] File watcher picks up external edits (nvim!) and reloads affected notes
-- [ ] Trash = moving to `.trash/` inside the vault
+- [x] File watcher picks up external edits (nvim!) and reloads affected notes
+- [x] Trash = moving to `.trash/` inside the vault
 
 ## 3. Editor
 

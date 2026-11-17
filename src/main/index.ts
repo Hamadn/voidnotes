@@ -1,5 +1,9 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'path'
+import { registerIpc } from './ipc'
+
+let mainWindow: BrowserWindow | null = null
+let shutdown: (() => void) | null = null
 
 function createWindow(): void {
 	const win = new BrowserWindow({
@@ -16,6 +20,10 @@ function createWindow(): void {
 			sandbox: false
 		}
 	})
+	mainWindow = win
+	win.on('closed', () => {
+		if (mainWindow === win) mainWindow = null
+	})
 
 	// External links open in the system browser, never in the app
 	win.webContents.setWindowOpenHandler(({ url }) => {
@@ -31,6 +39,7 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+	shutdown = registerIpc(() => mainWindow, join(app.getPath('userData'), 'settings.json'))
 	createWindow()
 	console.log('[voidnotes] window ready')
 	app.on('activate', () => {
@@ -40,4 +49,8 @@ app.whenReady().then(() => {
 
 app.on('window-all-closed', () => {
 	if (process.platform !== 'darwin') app.quit()
+})
+
+app.on('will-quit', () => {
+	shutdown?.()
 })

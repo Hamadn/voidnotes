@@ -15,13 +15,96 @@ body {
 	align-items: center;
 	justify-content: center;
 	height: 100vh;
-	gap: 0.25rem;
+	gap: 0.5rem;
 }
 
 .welcome h1 {
 	margin: 0;
 	font-size: 2rem;
 	letter-spacing: 0.05em;
+}
+
+.library {
+	padding: 0.75rem 1rem;
+}
+
+.bar {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding-bottom: 0.5rem;
+	border-bottom: 1px solid #2c3140;
+}
+
+.grow {
+	flex: 1;
+}
+
+.notebook h2 {
+	font-size: 0.8rem;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	opacity: 0.6;
+	margin: 0.75rem 0 0.25rem;
+}
+
+.notebook ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.notebook li {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.1rem 0;
+}
+
+.note-open {
+	background: none;
+	border: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	padding: 0.15rem 0.25rem;
+}
+
+.note-open:hover {
+	text-decoration: underline;
+}
+
+.note-trash {
+	background: none;
+	border: none;
+	color: #d7dce5;
+	opacity: 0.35;
+	cursor: pointer;
+	font-size: 0.75rem;
+}
+
+.note-trash:hover {
+	opacity: 1;
+	color: #e06c75;
+}
+
+.tag {
+	opacity: 0.55;
+	margin-left: 0.4rem;
+	font-size: 0.8rem;
+}
+
+.viewer pre {
+	background: #232735;
+	padding: 0.75rem;
+	border-radius: 6px;
+	white-space: pre-wrap;
+	font-size: 0.85rem;
+}
+
+.error {
+	color: #e06c75;
 }
 
 .hint {

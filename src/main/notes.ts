@@ -1,0 +1,112 @@
+import { readdir, readFile, stat } from 'node:fs/promises'
+import { join, dirname, extname } from 'node:path'
+import matter from 'gray-matter'
+import { NOTE_STATUSES, type NoteMeta, type NoteStatus } from '../shared/types'
+
+/** Characters Windows (and common sense) forbid in file names. */
+const FORBIDDEN = /[\\/:*?"<>|\x00-\x1f]/g
+
+export function slugifyFilename(title: string): string {
+	const slug = title
+		.replace(FORBIDDEN, '-')
+		.replace(/-+/g, '-')
+		.replace(/^[-. ]+|[-. ]+$/g, '')
+		.slice(0, 60)
+		.replace(/[-. ]+$/g, '')
+	return slug || 'untitled'
+}
+
+/** First path in `dir` whose name doesn't exist yet: `name.md`, `name-2.md`, … */
+export async function uniquePath(dir: string, nameWithoutExt: string): Promise<string> {
+	for (let n = 1; ; n++) {
+		const candidate = join(dir, nameWithoutExt + (n === 1 ? '' : `-${n}`) + '.md')
+		try {
+			await stat(candidate)
+		} catch {
+			return candidate
+		}
+	}
+}
+
+function normalizeTags(value: unknown): string[] {
+	if (Array.isArray(value)) {
+		return value.filter((t): t is string => typeof t === 'string').map((t) => t.trim()).filter(Boolean)
+	}
+	if (typeof value === 'string') {
+		return value.split(',').map((t) => t.trim()).filter(Boolean)
+	}
+	return []
+}
+
+function normalizeStatus(value: unknown): NoteStatus {
+	return typeof value === 'string' && (NOTE_STATUSES as readonly string[]).includes(value)
+		? (value as NoteStatus)
+		: 'none'
+}
+
+function isoDate(d: Date): string {
+	return d.toISOString().slice(0, 10)
+}
+
+function firstHeading(body: string): string | undefined {
+	for (const line of body.split('\n')) {
+		const m = /^#\s+(.+?)\s*$/.exec(line)
+		if (m) return m[1]
+	}
+	return undefined
+}
+
+/** Build NoteMeta from a note's raw file content plus its stat times. */
+export function buildNoteMeta(relPath: string, raw: string, born: Date, modified: Date): NoteMeta {
+	const { data, content } = matter(raw)
+	const fileName = relPath.split('/').pop() ?? relPath
+	const fallbackTitle = fileName.replace(/\.md$/i, '')
+	const title =
+		typeof data['title'] === 'string' && data['title'].trim()
+			? data['title'].trim()
+			: (firstHeading(content) ?? fallbackTitle)
+	return {
+		path: relPath,
+		notebook: dirname(relPath) === '.' ? '' : dirname(relPath),
+		title,
+		tags: normalizeTags(data['tags']),
+		status: normalizeStatus(data['status']),
+		// js-yaml parses unquoted `created: 2026-11-17` as a Date — accept both
+		created: asDateString(data['created']) ?? isoDate(born),
+		updated: asDateString(data['updated']) ?? isoDate(modified)
+	}
+}
+
+/** Frontmatter date field: ISO string or YAML Date, else undefined. */
+function asDateString(value: unknown): string | undefined {
+	if (typeof value === 'string' && value.trim()) return value.trim()
+	if (value instanceof Date) return isoDate(value)
+	return undefined
+}
+
+/**
+ * Walk the vault for markdown notes. Dot-directories (.trash, .git, …) are
+ * not notebooks and never scanned.
+ */
+export async function scanVault(root: string): Promise<NoteMeta[]> {
+	const notes: NoteMeta[] = []
+
+	async function walk(rel: string): Promise<void> {
+		const abs = join(root, rel)
+		const entries = await readdir(abs, { withFileTypes: true })
+		for (const entry of entries) {
+			if (entry.name.startsWith('.')) continue
+			const childRel = rel ? `${rel}/${entry.name}` : entry.name
+			if (entry.isDirectory()) {
+				await walk(childRel)
+			} else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') {
+				const [raw, st] = await Promise.all([readFile(join(root, childRel), 'utf8'), stat(join(root, childRel))])
+				notes.push(buildNoteMeta(childRel, raw, st.birthtime, st.mtime))
+			}
+		}
+	}
+
+	await walk('')
+	notes.sort((a, b) => (a.updated < b.updated ? 1 : a.updated > b.updated ? -1 : a.path.localeCompare(b.path)))
+	return notes
+}
