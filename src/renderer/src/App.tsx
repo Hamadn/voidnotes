@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { NoteMeta } from '../../shared/types'
+import { Editor } from './Editor'
 
 function statusLabel(status: NoteMeta['status']): string {
 	return status === 'none' ? '' : ` [${status}]`
@@ -11,7 +12,6 @@ function App(): React.JSX.Element {
 	const [error, setError] = useState<string | null>(null)
 	const [draft, setDraft] = useState('')
 	const [selected, setSelected] = useState<string | null>(null)
-	const [content, setContent] = useState('')
 
 	const refresh = useCallback(async (): Promise<void> => {
 		try {
@@ -20,6 +20,10 @@ function App(): React.JSX.Element {
 		} catch (err) {
 			setError(String(err))
 		}
+	}, [])
+
+	const fail = useCallback((message: string): void => {
+		setError(message)
 	}, [])
 
 	useEffect(() => {
@@ -44,7 +48,6 @@ function App(): React.JSX.Element {
 			if (!path) return
 			setVault(path)
 			setSelected(null)
-			setContent('')
 			await refresh()
 		} catch (err) {
 			setError(String(err))
@@ -69,21 +72,8 @@ function App(): React.JSX.Element {
 	async function trashNote(path: string): Promise<void> {
 		try {
 			await window.voidnotes.notes.trash(path)
-			if (selected === path) {
-				setSelected(null)
-				setContent('')
-			}
+			if (selected === path) setSelected(null)
 			await refresh()
-		} catch (err) {
-			setError(String(err))
-		}
-	}
-
-	async function openNote(path: string): Promise<void> {
-		try {
-			setContent(await window.voidnotes.notes.read(path))
-			setSelected(path)
-			setError(null)
 		} catch (err) {
 			setError(String(err))
 		}
@@ -142,7 +132,11 @@ function App(): React.JSX.Element {
 					<ul>
 						{(groups.get(notebook) ?? []).map((note) => (
 							<li key={note.path}>
-								<button type="button" className="note-open" onClick={() => void openNote(note.path)}>
+								<button
+									type="button"
+									className="note-open"
+									onClick={() => setSelected(note.path)}
+								>
 									{note.title}
 									{statusLabel(note.status)}
 									{note.tags.map((tag) => (
@@ -163,7 +157,7 @@ function App(): React.JSX.Element {
 			{selected && (
 				<section className="viewer">
 					<h2>{selected}</h2>
-					<pre>{content}</pre>
+					<Editor key={selected} path={selected} onSaved={() => void refresh()} onError={fail} />
 				</section>
 			)}
 		</main>

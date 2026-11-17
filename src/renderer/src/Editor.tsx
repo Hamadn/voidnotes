@@ -1,0 +1,160 @@
+import { EditorState, Prec } from '@codemirror/state'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { EditorView, keymap } from '@codemirror/view'
+import { markdown, markdownKeymap } from '@codemirror/lang-markdown'
+import { languages } from '@codemirror/language-data'
+import { tags as t } from '@lezer/highlight'
+import { basicSetup } from 'codemirror'
+import { useCallback, useEffect, useRef } from 'react'
+import { diffReplace } from '../../shared/text'
+
+const SAVE_DEBOUNCE_MS = 400
+
+// voidnotes' own editor colors — the full token theme engine arrives in step 5
+const editorTheme = EditorView.theme({
+	'&': { backgroundColor: 'transparent', color: '#d7dce5', fontSize: '15px', height: '100%' },
+	'.cm-scroller': {
+		overflow: 'auto',
+		fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+		padding: '0.5rem 0.75rem'
+	},
+	'&.cm-focused': { outline: 'none' },
+	'.cm-cursor, .cm-dropCursor': { borderLeftColor: '#d7dce5' },
+	'&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+		backgroundColor: '#2c3140'
+	},
+	'.cm-activeLine': { backgroundColor: '#232735' },
+	'.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: '#5c6370' }
+})
+
+const markdownHighlight = HighlightStyle.define([
+	{ tag: t.heading1, fontSize: '1.5em', fontWeight: 'bold' },
+	{ tag: t.heading2, fontSize: '1.3em', fontWeight: 'bold' },
+	{ tag: t.heading3, fontSize: '1.15em', fontWeight: 'bold' },
+	{ tag: [t.heading4, t.heading5, t.heading6], fontWeight: 'bold' },
+	{ tag: t.strong, fontWeight: 'bold' },
+	{ tag: t.emphasis, fontStyle: 'italic' },
+	{ tag: t.strikethrough, textDecoration: 'line-through' },
+	{ tag: t.link, color: '#61afef' },
+	{ tag: t.url, color: '#56b6c2' },
+	{ tag: t.monospace, color: '#98c379' },
+	{ tag: [t.processingInstruction, t.meta], color: '#5c6370' },
+	{ tag: t.quote, color: '#8fa1b3', fontStyle: 'italic' }
+])
+
+interface EditorProps {
+	/** Vault-relative path of the note to edit. */
+	path: string
+	/** Called after a debounced save so the note list can refresh. */
+	onSaved: () => void
+	/** Called with an error message when reading or saving fails. */
+	onError: (message: string) => void
+}
+
+/**
+ * CodeMirror 6 markdown editor. Edits the note body only — frontmatter is
+ * preserved by main on save. Saves on type (debounced); there is no separate
+ * save action. External edits to the open note reload the editor while it is
+ * clean; once dirty, in-app edits win.
+ */
+export function Editor({ path, onSaved, onError }: EditorProps): React.JSX.Element {
+	const hostRef = useRef<HTMLDivElement | null>(null)
+	const viewRef = useRef<EditorView | null>(null)
+	const dirtyRef = useRef(false)
+	const externalRef = useRef(false)
+	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const pathRef = useRef(path)
+	const saveRef = useRef<() => Promise<void>>(async () => {})
+
+	const replaceDoc = useCallback((body: string): void => {
+		const view = viewRef.current
+		if (!view) return
+		const change = diffReplace(view.state.doc.toString(), body)
+		if (!change) return // identical reload — never move the caret
+		externalRef.current = true
+		view.dispatch({ changes: change })
+		externalRef.current = false
+	}, [])
+
+	// one EditorView for this component's lifetime; note switches remount via key
+	useEffect(() => {
+		if (!hostRef.current) return
+		const view = new EditorView({
+			parent: hostRef.current,
+			state: EditorState.create({
+				doc: '',
+				extensions: [
+					basicSetup,
+					EditorView.lineWrapping,
+					markdown({ codeLanguages: languages }),
+					Prec.high(keymap.of(markdownKeymap)),
+					syntaxHighlighting(markdownHighlight),
+					editorTheme,
+					EditorView.updateListener.of((update) => {
+						if (externalRef.current || !update.docChanged) return
+						dirtyRef.current = true
+						if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+						saveTimerRef.current = setTimeout(() => void saveRef.current(), SAVE_DEBOUNCE_MS)
+					})
+				]
+			})
+		})
+		viewRef.current = view
+
+		return () => {
+			// flush an unsaved body before the view disappears
+			if (dirtyRef.current) void saveRef.current()
+			if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+			view.destroy()
+			viewRef.current = null
+		}
+	}, [])
+
+	// keep the debounced save pointing at fresh callbacks without re-creating the view
+	useEffect(() => {
+		saveRef.current = async () => {
+			if (!dirtyRef.current || !viewRef.current) return
+			try {
+				await window.voidnotes.notes.write(pathRef.current, viewRef.current.state.doc.toString())
+				dirtyRef.current = false
+				onSaved()
+			} catch (err) {
+				onError(String(err))
+			}
+		}
+	}, [onSaved, onError])
+
+	// load the note for `path`
+	useEffect(() => {
+		pathRef.current = path
+		dirtyRef.current = false
+		let cancelled = false
+		void window.voidnotes.notes
+			.read(path)
+			.then((content) => {
+				if (!cancelled) replaceDoc(content.body)
+			})
+			.catch((err) => onError(String(err)))
+		return () => {
+			cancelled = true
+		}
+	}, [path, replaceDoc, onError])
+
+	// external edits (nvim!) reload while the editor is clean
+	useEffect(() => {
+		const unsubscribe = window.voidnotes.notes.onChanged(() => {
+			if (dirtyRef.current) return
+			void window.voidnotes.notes
+				.read(pathRef.current)
+				.then((content) => {
+					// the user may have started typing while the read was in flight —
+					// never clobber a dirty editor with a stale body
+					if (!dirtyRef.current) replaceDoc(content.body)
+				})
+				.catch(() => {}) // note vanished externally; the list refresh will reflect it
+		})
+		return unsubscribe
+	}, [replaceDoc])
+
+	return <div className="editor-host" ref={hostRef} />
+}

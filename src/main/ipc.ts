@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
 import { VaultStore } from './vault'
+import { splitNote } from './notes'
 import { loadSettings, saveSettings } from './settings'
 
 /**
@@ -54,7 +55,11 @@ export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: st
 	ipcMain.handle('notes:list', () => store?.list() ?? [])
 	ipcMain.handle('notes:read', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.read(relPath)
+		return store.read(relPath).then((raw) => splitNote(raw))
+	})
+	ipcMain.handle('notes:write', (_e, relPath: string, body: string) => {
+		if (!store) throw new Error('no vault open')
+		return store.write(String(relPath), String(body))
 	})
 	ipcMain.handle('notes:create', (_e, notebook: string, title: string) => {
 		if (!store) throw new Error('no vault open')

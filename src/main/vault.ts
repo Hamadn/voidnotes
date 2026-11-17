@@ -53,6 +53,25 @@ export class VaultStore {
 		return readFile(this.abs(relPath), 'utf8')
 	}
 
+	/**
+	 * Replace a note's body, preserving its frontmatter and bumping `updated`.
+	 * The editor edits the body only; frontmatter stays canonical here.
+	 */
+	async write(relPath: string, body: string): Promise<NoteMeta> {
+		const abs = this.abs(relPath)
+		let frontmatter: Record<string, unknown> = {}
+		try {
+			const raw = await readFile(abs, 'utf8')
+			frontmatter = matter(raw).data
+		} catch {
+			// file vanished (trashed/renamed externally) — recreate with fresh frontmatter
+		}
+		frontmatter['updated'] = new Date().toISOString().slice(0, 10)
+		this.markSelfWrite(abs) // before the write: no watcher event can precede the mark
+		await writeFile(abs, matter.stringify(body, frontmatter), 'utf8')
+		return this.metaFor(this.rel(abs))
+	}
+
 	/** Create a note in `notebook` (relative dir, '' = vault root). */
 	async create(notebook: string, title: string): Promise<NoteMeta> {
 		const dir = notebook ? join(this.root, notebook) : this.root

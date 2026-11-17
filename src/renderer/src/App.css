@@ -95,12 +95,12 @@ body {
 	font-size: 0.8rem;
 }
 
-.viewer pre {
-	background: #232735;
-	padding: 0.75rem;
+.editor-host {
+	height: 55vh;
+	border: 1px solid #2c3140;
 	border-radius: 6px;
-	white-space: pre-wrap;
-	font-size: 0.85rem;
+	overflow: hidden;
+	margin-top: 0.5rem;
 }
 
 .error {

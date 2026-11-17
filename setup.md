@@ -37,10 +37,10 @@ original wording).
 
 ## 3. Editor
 
-- [ ] CodeMirror 6 with GFM: tables, task lists, strikethrough
-- [ ] Fenced code blocks with attributes (`filename=`, `line=`, `title=`)
-- [ ] Save on type (debounced) — no separate save action
-- [ ] Wikilink-free: note links are plain markdown links
+- [x] CodeMirror 6 with GFM: tables, task lists, strikethrough
+- [x] Fenced code blocks with attributes (`filename=`, `line=`, `title=`)
+- [x] Save on type (debounced) — no separate save action
+- [x] Wikilink-free: note links are plain markdown links
 
 ## 4. Preview
 

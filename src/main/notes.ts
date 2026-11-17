@@ -71,10 +71,15 @@ export function buildNoteMeta(relPath: string, raw: string, born: Date, modified
 		title,
 		tags: normalizeTags(data['tags']),
 		status: normalizeStatus(data['status']),
-		// js-yaml parses unquoted `created: 2026-11-17` as a Date — accept both
 		created: asDateString(data['created']) ?? isoDate(born),
 		updated: asDateString(data['updated']) ?? isoDate(modified)
 	}
+}
+
+/** Split raw note file into parsed frontmatter and markdown body. */
+export function splitNote(raw: string): { frontmatter: Record<string, unknown>; body: string } {
+	const parsed = matter(raw)
+	return { frontmatter: parsed.data, body: parsed.content }
 }
 
 /** Frontmatter date field: ISO string or YAML Date, else undefined. */

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { NoteMeta } from '../shared/types'
+import type { NoteContent, NoteMeta } from '../shared/types'
 
 const api = {
 	versions: {
@@ -15,7 +15,9 @@ const api = {
 	},
 	notes: {
 		list: (): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:list'),
-		read: (relPath: string): Promise<string> => ipcRenderer.invoke('notes:read', relPath),
+		read: (relPath: string): Promise<NoteContent> => ipcRenderer.invoke('notes:read', relPath),
+		write: (relPath: string, body: string): Promise<NoteMeta> =>
+			ipcRenderer.invoke('notes:write', relPath, body),
 		create: (notebook: string, title: string): Promise<NoteMeta> =>
 			ipcRenderer.invoke('notes:create', notebook, title),
 		trash: (relPath: string): Promise<void> => ipcRenderer.invoke('notes:trash', relPath),

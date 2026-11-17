@@ -22,3 +22,9 @@ export interface NoteMeta {
 export interface Settings {
 	vaultPath?: string
 }
+
+/** A note split into its frontmatter (parsed YAML) and body. */
+export interface NoteContent {
+	frontmatter: Record<string, unknown>
+	body: string
+}
