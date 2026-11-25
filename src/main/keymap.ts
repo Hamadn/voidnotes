@@ -5,6 +5,21 @@ import { DEFAULT_KEYMAP, parseKeymap, type Keymap } from '../shared/keymap'
 const SELF_WRITE_WINDOW_MS = 2000
 
 /**
+ * Keep the user's bindings and overrides, but add defaults introduced in
+ * later versions. Otherwise an old keys.json silently loses new shortcuts.
+ */
+function mergeDefaults(user: Keymap): Keymap {
+	const merged: Keymap = {}
+	for (const [selector, defaults] of Object.entries(DEFAULT_KEYMAP)) {
+		merged[selector] = { ...defaults, ...user[selector] }
+	}
+	for (const [selector, bindings] of Object.entries(user)) {
+		if (!(selector in merged)) merged[selector] = { ...bindings }
+	}
+	return merged
+}
+
+/**
  * Owns the user's keys.json: creates it on first run, reloads it when it
  * changes on disk (it is meant to be edited by hand), and broadcasts it.
  */
@@ -34,7 +49,10 @@ export class KeymapStore {
 		}
 		if (raw !== null) {
 			try {
-				this.current = parseKeymap(raw)
+				const user = parseKeymap(raw)
+				const merged = mergeDefaults(user)
+				this.current = merged
+				if (JSON.stringify(merged) !== JSON.stringify(user)) await this.write(merged)
 			} catch {
 				// keep the last good map; the file stays untouched for editing
 			}
@@ -65,7 +83,10 @@ export class KeymapStore {
 
 	private async reload(): Promise<void> {
 		try {
-			this.current = parseKeymap(await readFile(this.file, 'utf8'))
+			const user = parseKeymap(await readFile(this.file, 'utf8'))
+			const merged = mergeDefaults(user)
+			this.current = merged
+			if (JSON.stringify(merged) !== JSON.stringify(user)) await this.write(merged)
 			this.emit()
 		} catch {
 			// invalid edit — keep the previous map until the user fixes it
