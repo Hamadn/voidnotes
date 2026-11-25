@@ -15,12 +15,18 @@ const api = {
 	},
 	notes: {
 		list: (): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:list'),
+		listTrash: (): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:listTrash'),
+		listTemplates: (): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:listTemplates'),
 		read: (relPath: string): Promise<NoteContent> => ipcRenderer.invoke('notes:read', relPath),
 		write: (relPath: string, body: string): Promise<NoteMeta> =>
 			ipcRenderer.invoke('notes:write', relPath, body),
 		create: (notebook: string, title: string): Promise<NoteMeta> =>
 			ipcRenderer.invoke('notes:create', notebook, title),
 		trash: (relPath: string): Promise<void> => ipcRenderer.invoke('notes:trash', relPath),
+		setPinned: (relPath: string, pinned: boolean): Promise<NoteMeta> =>
+			ipcRenderer.invoke('notes:setPinned', relPath, pinned),
+		move: (relPath: string, notebook: string): Promise<NoteMeta> =>
+			ipcRenderer.invoke('notes:move', relPath, notebook),
 		/** Subscribe to vault changes (external edits included). Returns unsubscribe. */
 		onChanged: (callback: () => void): (() => void) => {
 			const listener = (): void => callback()

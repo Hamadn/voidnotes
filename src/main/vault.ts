@@ -3,7 +3,7 @@ import { basename, join } from 'node:path'
 import { resolve } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import matter from 'gray-matter'
-import { buildNoteMeta, scanVault, slugifyFilename, uniquePath } from './notes'
+import { buildNoteMeta, scanDirectory, scanVault, slugifyFilename, uniquePath } from './notes'
 import type { NoteMeta } from '../shared/types'
 
 const SELF_WRITE_WINDOW_MS = 2000
@@ -47,6 +47,16 @@ export class VaultStore {
 
 	async list(): Promise<NoteMeta[]> {
 		return scanVault(this.root)
+	}
+
+	/** Notes moved out of the vault into `.trash/`. */
+	async listTrash(): Promise<NoteMeta[]> {
+		return scanDirectory(this.root, '.trash')
+	}
+
+	/** Template files kept in `.vault/templates/` (may not exist yet). */
+	async listTemplates(): Promise<NoteMeta[]> {
+		return scanDirectory(this.root, '.vault/templates')
 	}
 
 	async read(relPath: string): Promise<string> {
@@ -100,6 +110,33 @@ export class VaultStore {
 		await rename(abs, dest)
 		this.markSelfWrite(abs)
 		this.markSelfWrite(dest)
+	}
+
+	/** Set or clear `pinned` in frontmatter; the body and `updated` stay put. */
+	async setPinned(relPath: string, pinned: boolean): Promise<NoteMeta> {
+		const abs = this.abs(relPath)
+		const parsed = matter(await readFile(abs, 'utf8'))
+		if (pinned) parsed.data['pinned'] = true
+		else delete parsed.data['pinned']
+		this.markSelfWrite(abs)
+		await writeFile(abs, matter.stringify(parsed.content, parsed.data), 'utf8')
+		return this.metaFor(relPath)
+	}
+
+	/** Move a note into another notebook, keeping its name unless it collides. */
+	async move(relPath: string, notebook: string): Promise<NoteMeta> {
+		if (notebook && notebook.split('/').some((part) => part === '' || part === '..')) {
+			throw new Error(`invalid notebook: ${notebook}`)
+		}
+		const dir = notebook ? join(this.root, notebook) : this.root
+		await mkdir(dir, { recursive: true })
+		const from = this.abs(relPath)
+		const to = await uniquePath(dir, basename(from).replace(/\.md$/i, ''))
+		if (from === to) return this.metaFor(relPath)
+		await rename(from, to)
+		this.markSelfWrite(from)
+		this.markSelfWrite(to)
+		return this.metaFor(this.rel(to))
 	}
 
 	// ── internals ────────────────────────────────────────────────────────────

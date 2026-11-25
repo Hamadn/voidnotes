@@ -53,6 +53,8 @@ export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: st
 	})
 
 	ipcMain.handle('notes:list', () => store?.list() ?? [])
+	ipcMain.handle('notes:listTrash', () => store?.listTrash() ?? [])
+	ipcMain.handle('notes:listTemplates', () => store?.listTemplates() ?? [])
 	ipcMain.handle('notes:read', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.read(relPath).then((raw) => splitNote(raw))
@@ -68,6 +70,14 @@ export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: st
 	ipcMain.handle('notes:trash', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.trash(String(relPath))
+	})
+	ipcMain.handle('notes:setPinned', (_e, relPath: string, pinned: boolean) => {
+		if (!store) throw new Error('no vault open')
+		return store.setPinned(String(relPath), Boolean(pinned))
+	})
+	ipcMain.handle('notes:move', (_e, relPath: string, notebook: string) => {
+		if (!store) throw new Error('no vault open')
+		return store.move(String(relPath), String(notebook))
 	})
 
 	return () => store?.close()

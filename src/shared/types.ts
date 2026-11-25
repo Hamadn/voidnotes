@@ -13,10 +13,32 @@ export interface NoteMeta {
 	title: string
 	tags: string[]
 	status: NoteStatus
+	/** frontmatter `pinned: true` */
+	pinned: boolean
+	/** One-line summary of the body, whitespace collapsed */
+	excerpt: string
 	/** ISO date (YYYY-MM-DD); falls back to file stat times */
 	created: string
 	updated: string
 }
+
+/** Which slice of the vault the note list is showing. */
+export type ListContext =
+	| { kind: 'all' }
+	| { kind: 'notebook'; path: string }
+	| { kind: 'status'; status: NoteStatus }
+	| { kind: 'tag'; tag: string }
+	| { kind: 'template' }
+	| { kind: 'trash' }
+	| { kind: 'pinned' }
+
+export type SortOrder =
+	| 'title-asc'
+	| 'title-desc'
+	| 'created-desc'
+	| 'created-asc'
+	| 'updated-desc'
+	| 'updated-asc'
 
 /** Settings persisted next to Electron's userData. */
 export interface Settings {

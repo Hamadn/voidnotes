@@ -1,111 +1,203 @@
-import { NOTE_STATUSES, type NoteMeta, type NoteStatus } from '../../shared/types'
-
-export type StatusFilter = NoteStatus | 'all'
-
-const STATUS_LABELS: Record<StatusFilter, string> = {
-	all: 'All statuses',
-	none: 'No status',
-	active: 'Active',
-	'on-hold': 'On hold',
-	completed: 'Completed',
-	dropped: 'Dropped'
-}
+import type { RefObject } from 'react'
+import type { ListContext, NoteMeta, SortOrder } from '../../shared/types'
+import { PinIcon, StatusIcon } from './icons'
+import { contextTitle, emptyMessage, SORT_ORDERS, splitPinned, tagColorIndex } from './list'
+import { TAG_COLOR_NAMES } from './theme'
 
 interface NoteListProps {
-	/** Every note in the vault (for the tag dropdown). */
+	context: ListContext
+	/** Every live note, used only to decide whether the vault is empty. */
 	allNotes: NoteMeta[]
-	/** Notes after the notebook filter; status/tag filtering happens here. */
+	/** Notes after the context filter, unsorted. */
 	notes: NoteMeta[]
+	/** The same notes in display order, with pinned rows first. */
+	display: NoteMeta[]
+	notebooks: string[]
+	sort: SortOrder
+	onSort: (order: SortOrder) => void
+	query: string
+	onQuery: (value: string) => void
+	searchRef: RefObject<HTMLInputElement | null>
 	selectedPath: string | null
-	onSelect: (path: string) => void
-	statusFilter: StatusFilter
-	onStatusFilter: (filter: StatusFilter) => void
-	tagFilter: string | null
-	onTagFilter: (tag: string | null) => void
-	notebookName: string | null
+	selectedRows: Set<string>
+	onSelectRow: (path: string, event: React.MouseEvent) => void
+	onTag: (tag: string) => void
+	onTogglePinned: (paths: string[], pinned: boolean) => void
+	onMove: (paths: string[], notebook: string) => void
+	onTrash: (paths: string[]) => void
 	draft: string
 	onDraft: (value: string) => void
 	onCreate: () => void
 }
 
+interface RowsProps {
+	notes: NoteMeta[]
+	selectedPath: string | null
+	selectedRows: Set<string>
+	onSelectRow: (path: string, event: React.MouseEvent) => void
+	onTag: (tag: string) => void
+}
+
+function Rows({ notes, selectedPath, selectedRows, onSelectRow, onTag }: RowsProps): React.JSX.Element {
+	return (
+		<>
+			{notes.map((note) => (
+				<div
+					key={note.path}
+					className={`row${selectedPath === note.path ? ' selected' : ''}${
+						selectedRows.has(note.path) ? ' checked' : ''
+					}`}
+					onClick={(event) => onSelectRow(note.path, event)}
+				>
+					<div className="row-title">
+						<StatusIcon status={note.status} />
+						{note.pinned && <PinIcon className="pin-icon" />}
+						<span className="row-name" title={note.title}>
+							{note.title}
+						</span>
+					</div>
+					{note.excerpt && <div className="row-excerpt">{note.excerpt}</div>}
+					<div className="row-meta">
+						{note.tags.map((tag) => (
+							<button
+								key={tag}
+								type="button"
+								className="tag-chip"
+								title={`Show notes tagged #${tag}`}
+								onClick={(event) => {
+									event.stopPropagation()
+									onTag(tag)
+								}}
+							>
+								<span className={`tag-dot tag-${TAG_COLOR_NAMES[tagColorIndex(tag)]}`} />
+								{tag}
+							</button>
+						))}
+						<span className="date">{note.updated}</span>
+					</div>
+				</div>
+			))}
+		</>
+	)
+}
+
 export function NoteList({
+	context,
 	allNotes,
 	notes,
+	display,
+	notebooks,
+	sort,
+	onSort,
+	query,
+	onQuery,
+	searchRef,
 	selectedPath,
-	onSelect,
-	statusFilter,
-	onStatusFilter,
-	tagFilter,
-	onTagFilter,
-	notebookName,
+	selectedRows,
+	onSelectRow,
+	onTag,
+	onTogglePinned,
+	onMove,
+	onTrash,
 	draft,
 	onDraft,
 	onCreate
 }: NoteListProps): React.JSX.Element {
-	const tags = [...new Set(allNotes.flatMap((note) => note.tags))].sort((a, b) => a.localeCompare(b))
-	const here = notebookName === null ? 'this vault' : `“${notebookName}”`
+	const bulk = [...selectedRows]
+	const anyPinned = bulk.some((path) => notes.find((note) => note.path === path)?.pinned)
+	const { pinned, rest } = splitPinned(display)
+	const showPinnedSection = context.kind !== 'pinned' && pinned.length > 0
 
 	return (
 		<section className="notelist">
-			<header className="filters">
-				<input
-					value={draft}
-					placeholder={`title — or notebook/title`}
-					onChange={(event) => onDraft(event.target.value)}
-					onKeyDown={(event) => {
-						if (event.key === 'Enter') onCreate()
-					}}
-				/>
-				<button type="button" onClick={onCreate}>
-					New note
-				</button>
-				<select value={statusFilter} onChange={(event) => onStatusFilter(event.target.value as StatusFilter)}>
-					{NOTE_STATUSES.map((status) => (
-						<option key={status} value={status}>
-							{STATUS_LABELS[status]}
-						</option>
-					))}
-					<option value="all">All statuses</option>
-				</select>
-				<select
-					value={tagFilter ?? ''}
-					onChange={(event) => onTagFilter(event.target.value || null)}
-				>
-					<option value="">All tags</option>
-					{tags.map((tag) => (
-						<option key={tag} value={tag}>
-							#{tag}
-						</option>
-					))}
-				</select>
+			<header className="note-list-header">
+				<div className="list-title">
+					<strong title={context.kind === 'notebook' ? context.path : undefined}>
+						{contextTitle(context)}
+					</strong>
+					<span className="count">{notes.length}</span>
+				</div>
+				<div className="list-tools">
+					<input
+						ref={searchRef}
+						value={query}
+						placeholder="Search these notes"
+						onChange={(event) => onQuery(event.target.value)}
+					/>
+					<select value={sort} onChange={(event) => onSort(event.target.value as SortOrder)}>
+						{SORT_ORDERS.map((order) => (
+							<option key={order.value} value={order.value}>
+								{order.label}
+							</option>
+						))}
+					</select>
+				</div>
+				<div className="list-create">
+					<input
+						value={draft}
+						placeholder="New note — or notebook/title"
+						onChange={(event) => onDraft(event.target.value)}
+						onKeyDown={(event) => {
+							if (event.key === 'Enter') onCreate()
+						}}
+					/>
+					<button type="button" onClick={onCreate}>
+						New
+					</button>
+				</div>
 			</header>
 
-			<div className="rows">
-				{notes.length === 0 && <p className="empty">No notes in {here}.</p>}
-				{notes.map((note) => (
-					<div
-						key={note.path}
-						className={`row${selectedPath === note.path ? ' selected' : ''}`}
-						onClick={() => onSelect(note.path)}
+			{bulk.length > 1 && (
+				<div className="bulk-bar">
+					<span>{bulk.length} selected</span>
+					<button type="button" onClick={() => onTogglePinned(bulk, !anyPinned)}>
+						{anyPinned ? 'Unpin' : 'Pin'}
+					</button>
+					<select
+						value=""
+						onChange={(event) => {
+							const value = event.target.value
+							if (value) onMove(bulk, value === '__root__' ? '' : value)
+						}}
 					>
-						<div className="row-title">
-							<span className="row-name">{note.title}</span>
-							{note.status !== 'none' && (
-								<span className={`chip status-${note.status}`}>{note.status}</span>
-							)}
-						</div>
-						{(note.tags.length > 0 || note.updated) && (
-							<div className="row-meta">
-								{note.tags.map((tag) => (
-									<span key={tag} className="tag">
-										#{tag}
-									</span>
-								))}
-								<span className="date">{note.updated}</span>
-							</div>
-						)}
-					</div>
-				))}
+						<option value="">Move to…</option>
+						<option value="__root__">Root</option>
+						{notebooks.map((path) => (
+							<option key={path} value={path}>
+								{path}
+							</option>
+						))}
+					</select>
+					<button type="button" onClick={() => onTrash(bulk)}>
+						Trash
+					</button>
+				</div>
+			)}
+
+			<div className="rows">
+				{notes.length === 0 && (
+					<p className="empty">{emptyMessage(context, query, allNotes.length === 0)}</p>
+				)}
+				{showPinnedSection && (
+					<>
+						<div className="section-header">Pinned</div>
+						<Rows
+							notes={pinned}
+							selectedPath={selectedPath}
+							selectedRows={selectedRows}
+							onSelectRow={onSelectRow}
+							onTag={onTag}
+						/>
+						<div className="section-header">{contextTitle(context)}</div>
+					</>
+				)}
+				<Rows
+					notes={showPinnedSection ? rest : notes}
+					selectedPath={selectedPath}
+					selectedRows={selectedRows}
+					onSelectRow={onSelectRow}
+					onTag={onTag}
+				/>
 			</div>
 		</section>
 	)

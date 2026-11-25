@@ -58,7 +58,7 @@ only. Its themes are MIT; use their structure, write our own values.
 - [x] Trash = moving to `.trash/` inside the vault
 - [ ] Statuses: `none`, `active`, `on-hold`, `completed`, `dropped` — one per
       note, editable in the app
-- [ ] `pinned: true` in frontmatter; pinned notes sort above the rest
+- [x] `pinned: true` in frontmatter; pinned notes sort above the rest
 - [ ] `.vault/tags.json` holds tag colors — 14 named colors (default, red,
       orange, yellow, olive, green, teal, blue, violet, purple, pink, brown,
       grey, black); unknown tags fall back to `default`
@@ -120,23 +120,23 @@ only. Its themes are MIT; use their structure, write our own values.
 - [x] Theme engine: `palette.json` tokens (colors, fonts, corner shape) with
       `default-dark`/`default-light` equivalents written from scratch (MIT
       structure as the guide); dark and light built in
-- [ ] Sidebar sections: All notes · notebook tree (icons, expand / collapse,
+- [x] Sidebar sections: All notes · notebook tree (icons, expand / collapse,
       per-subtree counts) · Tags (colored dot + count) · Templates · Trash
-- [ ] Sidebar keyboard navigation: arrows move, Enter opens, Tab jumps to the
+- [x] Sidebar keyboard navigation: arrows move, Enter opens, Tab jumps to the
       note list
-- [ ] Note list header: context title with a note count, a sort menu (title /
+- [x] Note list header: context title with a note count, a sort menu (title /
       created / updated, each ascending and descending) and a search field
       that filters the current list
-- [ ] Seven list contexts: all, notebook, status, tag, template, trash, pinned
-- [ ] A pinned section above the rest, with its own header
-- [ ] Note rows: title, one-line excerpt, tags, updated date, status icon and
+- [x] Seven list contexts: all, notebook, status, tag, template, trash, pinned
+- [x] A pinned section above the rest, with its own header
+- [x] Note rows: title, one-line excerpt, tags, updated date, status icon and
       pin icon
-- [ ] Multi-select (Shift / Cmd-click) with bulk actions: pin, move, trash
-- [ ] Empty states for an empty vault, an empty notebook, an empty trash and
+- [x] Multi-select (Shift / Cmd-click) with bulk actions: pin, move, trash
+- [x] Empty states for an empty vault, an empty notebook, an empty trash and
       no search results
-- [ ] Appearance follows the OS by default; the Light / Dark toggle overrides
+- [x] Appearance follows the OS by default; the Light / Dark toggle overrides
       it
-- [ ] Theme tokens cover every surface we ship — window, sidebar, note list,
+- [x] Theme tokens cover every surface we ship — window, sidebar, note list,
       editor, preview, buttons, inputs, dropdowns, menus, tooltips, chips,
       alerts, code blocks — one token per surface, not per element
 

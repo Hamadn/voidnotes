@@ -56,6 +56,26 @@ function firstHeading(body: string): string | undefined {
 	return undefined
 }
 
+/** A short, single-line summary for note rows. */
+export function excerptOf(body: string, limit = 160): string {
+	const text = body
+		.replace(/<!--[\s\S]*?-->/g, ' ')
+		.replace(/```[\s\S]*?```/g, ' ')
+		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+		.replace(/^\s{0,3}#{1,6}\s+.*$/gm, ' ')
+		.replace(/[*_~`>]/g, '')
+		.replace(/\s+/g, ' ')
+		.trim()
+	return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text
+}
+
+/** Frontmatter date field: ISO string or YAML Date, else undefined. */
+function asDateString(value: unknown): string | undefined {
+	if (typeof value === 'string' && value.trim()) return value.trim()
+	if (value instanceof Date) return isoDate(value)
+	return undefined
+}
+
 /** Build NoteMeta from a note's raw file content plus its stat times. */
 export function buildNoteMeta(relPath: string, raw: string, born: Date, modified: Date): NoteMeta {
 	const { data, content } = matter(raw)
@@ -71,9 +91,15 @@ export function buildNoteMeta(relPath: string, raw: string, born: Date, modified
 		title,
 		tags: normalizeTags(data['tags']),
 		status: normalizeStatus(data['status']),
+		pinned: data['pinned'] === true,
+		excerpt: excerptOf(content),
 		created: asDateString(data['created']) ?? isoDate(born),
 		updated: asDateString(data['updated']) ?? isoDate(modified)
 	}
+}
+
+export function byUpdatedDesc(a: NoteMeta, b: NoteMeta): number {
+	return a.updated < b.updated ? 1 : a.updated > b.updated ? -1 : a.path.localeCompare(b.path)
 }
 
 /** Split raw note file into parsed frontmatter and markdown body. */
@@ -82,16 +108,28 @@ export function splitNote(raw: string): { frontmatter: Record<string, unknown>; 
 	return { frontmatter: parsed.data, body: parsed.content }
 }
 
-/** Frontmatter date field: ISO string or YAML Date, else undefined. */
-function asDateString(value: unknown): string | undefined {
-	if (typeof value === 'string' && value.trim()) return value.trim()
-	if (value instanceof Date) return isoDate(value)
-	return undefined
+/** Notes in one directory (used for `.trash/` and `.vault/templates/`). */
+export async function scanDirectory(root: string, relDir: string): Promise<NoteMeta[]> {
+	const notes: NoteMeta[] = []
+	let entries
+	try {
+		entries = await readdir(join(root, relDir), { withFileTypes: true })
+	} catch {
+		return notes // the directory does not exist yet
+	}
+	for (const entry of entries) {
+		if (!entry.isFile() || extname(entry.name).toLowerCase() !== '.md') continue
+		const relPath = `${relDir}/${entry.name}`
+		const abs = join(root, relPath)
+		const [raw, st] = await Promise.all([readFile(abs, 'utf8'), stat(abs)])
+		notes.push(buildNoteMeta(relPath, raw, st.birthtime, st.mtime))
+	}
+	return notes.sort(byUpdatedDesc)
 }
 
 /**
- * Walk the vault for markdown notes. Dot-directories (.trash, .git, …) are
- * not notebooks and never scanned.
+ * Walk the vault for markdown notes. Dot-directories (.trash, .vault, .git, …)
+ * are not notebooks and never scanned here.
  */
 export async function scanVault(root: string): Promise<NoteMeta[]> {
 	const notes: NoteMeta[] = []
@@ -112,6 +150,6 @@ export async function scanVault(root: string): Promise<NoteMeta[]> {
 	}
 
 	await walk('')
-	notes.sort((a, b) => (a.updated < b.updated ? 1 : a.updated > b.updated ? -1 : a.path.localeCompare(b.path)))
+	notes.sort(byUpdatedDesc)
 	return notes
 }

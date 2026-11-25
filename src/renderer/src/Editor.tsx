@@ -19,27 +19,27 @@ const editorTheme = EditorView.theme({
 		padding: '0.5rem 0.75rem'
 	},
 	'&.cm-focused': { outline: 'none' },
-	'.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--vn-text-primary)' },
+	'.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--vn-accent)' },
 	'&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-		backgroundColor: 'var(--vn-bg-tertiary)'
+		backgroundColor: 'var(--vn-bg-selected)'
 	},
-	'.cm-activeLine': { backgroundColor: 'var(--vn-bg-secondary)' },
+	'.cm-activeLine': { backgroundColor: 'var(--vn-bg-tertiary)' },
 	'.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--vn-text-faint)' }
 })
 
 const markdownHighlight = HighlightStyle.define([
-	{ tag: t.heading1, fontSize: '1.5em', fontWeight: 'bold' },
-	{ tag: t.heading2, fontSize: '1.3em', fontWeight: 'bold' },
-	{ tag: t.heading3, fontSize: '1.15em', fontWeight: 'bold' },
-	{ tag: [t.heading4, t.heading5, t.heading6], fontWeight: 'bold' },
+	{ tag: t.heading1, color: 'var(--vn-syntax-heading)', fontSize: '1.5em', fontWeight: 'bold' },
+	{ tag: t.heading2, color: 'var(--vn-syntax-heading)', fontSize: '1.3em', fontWeight: 'bold' },
+	{ tag: t.heading3, color: 'var(--vn-syntax-heading)', fontSize: '1.15em', fontWeight: 'bold' },
+	{ tag: [t.heading4, t.heading5, t.heading6], color: 'var(--vn-syntax-heading)', fontWeight: 'bold' },
 	{ tag: t.strong, fontWeight: 'bold' },
 	{ tag: t.emphasis, fontStyle: 'italic' },
 	{ tag: t.strikethrough, textDecoration: 'line-through' },
-	{ tag: t.link, color: 'var(--vn-accent)' },
-	{ tag: t.url, color: 'var(--vn-text-secondary)' },
-	{ tag: t.monospace, color: 'var(--vn-status-completed)' },
-	{ tag: [t.processingInstruction, t.meta], color: 'var(--vn-text-faint)' },
-	{ tag: t.quote, color: 'var(--vn-text-secondary)', fontStyle: 'italic' }
+	{ tag: t.link, color: 'var(--vn-syntax-link)' },
+	{ tag: t.url, color: 'var(--vn-syntax-url)' },
+	{ tag: t.monospace, color: 'var(--vn-syntax-code)' },
+	{ tag: [t.processingInstruction, t.meta], color: 'var(--vn-syntax-meta)' },
+	{ tag: t.quote, color: 'var(--vn-syntax-quote)', fontStyle: 'italic' }
 ])
 
 /** Imperative handle for the preview pane to reach back into the source. */

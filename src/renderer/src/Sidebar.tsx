@@ -1,4 +1,14 @@
-import type { NoteMeta } from '../../shared/types'
+import { useMemo, useRef, useState } from 'react'
+import type { ListContext, NoteMeta } from '../../shared/types'
+import { tagColorIndex } from './list'
+import { TAG_COLOR_NAMES } from './theme'
+import {
+	AllNotesIcon,
+	ChevronIcon,
+	FolderIcon,
+	TemplateIcon,
+	TrashIcon
+} from './icons'
 
 export interface NotebookNode {
 	/** Last path segment. */
@@ -38,47 +48,170 @@ export function buildNotebookTree(notes: NoteMeta[]): NotebookNode[] {
 			.map((child) => {
 				const path = prefix ? `${prefix}/${child.name}` : child.name
 				// count includes everything in sub-notebooks
-				const count =
-					child.own +
-					flattenCount(child)
+				const count = child.own + flattenCount(child)
 				return { name: child.name, path, count, children: convert(child, path) }
 			})
 	}
 
 	function flattenCount(node: Draft): number {
 		let total = 0
-		for (const child of node.children.values()) {
-			total += child.own + flattenCount(child)
-		}
+		for (const child of node.children.values()) total += child.own + flattenCount(child)
 		return total
 	}
 
 	return convert(root, '')
 }
 
+interface Row {
+	id: string
+	label: string
+	context: ListContext
+	depth: number
+	count: number
+	icon: React.ReactNode
+	chevron?: boolean
+	path?: string
+	tag?: string
+}
+
 interface SidebarProps {
 	vaultPath: string
 	tree: NotebookNode[]
-	selectedNotebook: string | null
-	onSelectNotebook: (path: string | null) => void
+	notes: NoteMeta[]
+	trashed: NoteMeta[]
+	templates: NoteMeta[]
+	context: ListContext
+	onContext: (context: ListContext) => void
 	onChooseVault: () => void
-	appearance: 'dark' | 'light'
-	onToggleAppearance: () => void
+	appearance: 'system' | 'dark' | 'light'
+	onCycleAppearance: () => void
+	/** Tab from the sidebar lands in the note-list search field. */
+	onTabToNotes: () => void
 }
 
-function rows(nodes: NotebookNode[], depth: number): Array<{ node: NotebookNode; depth: number }> {
-	return nodes.flatMap((node) => [{ node, depth }, ...rows(node.children, depth + 1)])
+function flattenTree(
+	nodes: NotebookNode[],
+	depth: number,
+	collapsed: Set<string>,
+	out: Row[]
+): void {
+	for (const node of nodes) {
+		out.push({
+			id: `notebook:${node.path}`,
+			label: node.name,
+			context: { kind: 'notebook', path: node.path },
+			depth,
+			count: node.count,
+			icon: <FolderIcon />,
+			chevron: node.children.length > 0,
+			path: node.path
+		})
+		if (!collapsed.has(node.path)) flattenTree(node.children, depth + 1, collapsed, out)
+	}
 }
 
 export function Sidebar({
 	vaultPath,
 	tree,
-	selectedNotebook,
-	onSelectNotebook,
+	notes,
+	trashed,
+	templates,
+	context,
+	onContext,
 	onChooseVault,
 	appearance,
-	onToggleAppearance
+	onCycleAppearance,
+	onTabToNotes
 }: SidebarProps): React.JSX.Element {
+	const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+	const [activeIndex, setActiveIndex] = useState(0)
+	const rowRefs = useRef<Array<HTMLDivElement | null>>([])
+
+	const rows = useMemo(() => {
+		const tagCounts = new Map<string, number>()
+		for (const note of notes) {
+			for (const tag of note.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1)
+		}
+		const out: Row[] = [
+			{
+				id: 'all',
+				label: 'All notes',
+				context: { kind: 'all' },
+				depth: 0,
+				count: notes.length,
+				icon: <AllNotesIcon />
+			}
+		]
+		flattenTree(tree, 0, collapsed, out)
+		for (const [tag, count] of [...tagCounts].sort(
+			(a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
+		)) {
+			out.push({
+				id: `tag:${tag}`,
+				label: tag,
+				context: { kind: 'tag', tag },
+				depth: 0,
+				count,
+				icon: <span className={`tag-dot tag-${TAG_COLOR_NAMES[tagColorIndex(tag)]}`} />,
+				tag
+			})
+		}
+		if (templates.length > 0) {
+			out.push({
+				id: 'template',
+				label: 'Templates',
+				context: { kind: 'template' },
+				depth: 0,
+				count: templates.length,
+				icon: <TemplateIcon />
+			})
+		}
+		out.push({
+			id: 'trash',
+			label: 'Trash',
+			context: { kind: 'trash' },
+			depth: 0,
+			count: trashed.length,
+			icon: <TrashIcon />
+		})
+		return out
+	}, [tree, notes, trashed.length, templates.length, collapsed])
+
+	const active = contextKey(context)
+
+	function toggleFolder(path: string): void {
+		setCollapsed((current) => {
+			const next = new Set(current)
+			if (next.has(path)) next.delete(path)
+			else next.add(path)
+			return next
+		})
+	}
+
+	function onKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
+		const last = rows.length - 1
+		let next = activeIndex
+		if (event.key === 'ArrowDown') next = Math.min(last, activeIndex + 1)
+		else if (event.key === 'ArrowUp') next = Math.max(0, activeIndex - 1)
+		else if (event.key === 'Home') next = 0
+		else if (event.key === 'End') next = last
+		else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+			const row = rows[activeIndex]
+			if (row?.path && row.chevron) {
+				const shouldCollapse = event.key === 'ArrowLeft'
+				if (collapsed.has(row.path) !== shouldCollapse) toggleFolder(row.path)
+			}
+			return
+		} else if (event.key === 'Tab' && !event.shiftKey) {
+			event.preventDefault()
+			onTabToNotes()
+			return
+		} else return
+		event.preventDefault()
+		setActiveIndex(next)
+		rowRefs.current[next]?.focus()
+	}
+
 	const vaultName = vaultPath.split('/').pop() || vaultPath
 	return (
 		<aside className="sidebar">
@@ -87,8 +220,8 @@ export function Sidebar({
 					{vaultName}
 				</strong>
 				<div className="sidebar-actions">
-					<button type="button" onClick={onToggleAppearance}>
-						{appearance === 'dark' ? 'Light' : 'Dark'}
+					<button type="button" onClick={onCycleAppearance} title="Cycle theme">
+						{appearance === 'system' ? 'System' : appearance === 'dark' ? 'Dark' : 'Light'}
 					</button>
 					<button type="button" onClick={onChooseVault}>
 						Change
@@ -96,23 +229,64 @@ export function Sidebar({
 				</div>
 			</header>
 
-			<div
-				className={`tree-row${selectedNotebook === null ? ' selected' : ''}`}
-				onClick={() => onSelectNotebook(null)}
-			>
-				All notes
+			<div className="sidebar-body" tabIndex={0} onKeyDown={onKeyDown} aria-label="Notebooks and tags">
+				{rows.map((row, index) => (
+					<div
+						key={row.id}
+						ref={(node) => {
+							rowRefs.current[index] = node
+						}}
+						className={`tree-row${active === contextKey(row.context) ? ' selected' : ''}`}
+						style={{ paddingLeft: `${0.5 + row.depth * 0.9}rem` }}
+						role="treeitem"
+						tabIndex={-1}
+						aria-selected={active === contextKey(row.context)}
+						onClick={() => {
+							setActiveIndex(index)
+							onContext(row.context)
+						}}
+					>
+						{row.chevron ? (
+							<button
+								type="button"
+								className={`tree-chevron${collapsed.has(row.path ?? '') ? '' : ' open'}`}
+								aria-label={collapsed.has(row.path ?? '') ? 'Expand notebook' : 'Collapse notebook'}
+								onClick={(event) => {
+									event.stopPropagation()
+									if (row.path) toggleFolder(row.path)
+								}}
+							>
+								<ChevronIcon />
+							</button>
+						) : (
+							<span className="tree-icon">{row.icon}</span>
+						)}
+						<span className="tree-name" title={row.tag ? `#${row.label}` : row.label}>
+							{row.tag ? `#${row.label}` : row.label}
+						</span>
+						<span className="count">{row.count}</span>
+					</div>
+				))}
 			</div>
-			{rows(tree, 0).map(({ node, depth }) => (
-				<div
-					key={node.path}
-					className={`tree-row${selectedNotebook === node.path ? ' selected' : ''}`}
-					style={{ paddingLeft: `${0.6 + depth * 0.9}rem` }}
-					onClick={() => onSelectNotebook(node.path)}
-				>
-					<span className="tree-name">{node.name}</span>
-					<span className="count">{node.count}</span>
-				</div>
-			))}
 		</aside>
 	)
+}
+
+export function contextKey(context: ListContext): string {
+	switch (context.kind) {
+		case 'all':
+			return 'all'
+		case 'notebook':
+			return `notebook:${context.path}`
+		case 'status':
+			return `status:${context.status}`
+		case 'tag':
+			return `tag:${context.tag}`
+		case 'template':
+			return 'template'
+		case 'trash':
+			return 'trash'
+		case 'pinned':
+			return 'pinned'
+	}
 }
