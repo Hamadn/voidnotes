@@ -10,21 +10,21 @@ import { diffReplace, flipTask } from '../../shared/text'
 
 const SAVE_DEBOUNCE_MS = 400
 
-// voidnotes' own editor colors — the full token theme engine arrives in step 5
+// editor colors reference the palette tokens — theme switches are live
 const editorTheme = EditorView.theme({
-	'&': { backgroundColor: 'transparent', color: '#d7dce5', fontSize: '15px', height: '100%' },
+	'&': { backgroundColor: 'transparent', color: 'var(--vn-text-primary)', fontSize: '15px', height: '100%' },
 	'.cm-scroller': {
 		overflow: 'auto',
-		fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+		fontFamily: 'var(--vn-font-mono)',
 		padding: '0.5rem 0.75rem'
 	},
 	'&.cm-focused': { outline: 'none' },
-	'.cm-cursor, .cm-dropCursor': { borderLeftColor: '#d7dce5' },
+	'.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--vn-text-primary)' },
 	'&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-		backgroundColor: '#2c3140'
+		backgroundColor: 'var(--vn-bg-tertiary)'
 	},
-	'.cm-activeLine': { backgroundColor: '#232735' },
-	'.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: '#5c6370' }
+	'.cm-activeLine': { backgroundColor: 'var(--vn-bg-secondary)' },
+	'.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--vn-text-faint)' }
 })
 
 const markdownHighlight = HighlightStyle.define([
@@ -35,11 +35,11 @@ const markdownHighlight = HighlightStyle.define([
 	{ tag: t.strong, fontWeight: 'bold' },
 	{ tag: t.emphasis, fontStyle: 'italic' },
 	{ tag: t.strikethrough, textDecoration: 'line-through' },
-	{ tag: t.link, color: '#61afef' },
-	{ tag: t.url, color: '#56b6c2' },
-	{ tag: t.monospace, color: '#98c379' },
-	{ tag: [t.processingInstruction, t.meta], color: '#5c6370' },
-	{ tag: t.quote, color: '#8fa1b3', fontStyle: 'italic' }
+	{ tag: t.link, color: 'var(--vn-accent)' },
+	{ tag: t.url, color: 'var(--vn-text-secondary)' },
+	{ tag: t.monospace, color: 'var(--vn-status-completed)' },
+	{ tag: [t.processingInstruction, t.meta], color: 'var(--vn-text-faint)' },
+	{ tag: t.quote, color: 'var(--vn-text-secondary)', fontStyle: 'italic' }
 ])
 
 /** Imperative handle for the preview pane to reach back into the source. */

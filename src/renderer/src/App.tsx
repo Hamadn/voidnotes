@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NoteMeta } from '../../shared/types'
 import { Editor, type EditorApi } from './Editor'
+import { NoteList, type StatusFilter } from './NoteList'
 import { Preview } from './Preview'
-
-function statusLabel(status: NoteMeta['status']): string {
-	return status === 'none' ? '' : ` [${status}]`
-}
+import { Sidebar, buildNotebookTree } from './Sidebar'
+import { applyPalette, defaultDark, defaultLight } from './theme'
 
 function App(): React.JSX.Element {
 	const [vault, setVault] = useState<string | null>(null)
@@ -15,6 +14,10 @@ function App(): React.JSX.Element {
 	const [selected, setSelected] = useState<string | null>(null)
 	const [previewOn, setPreviewOn] = useState(true)
 	const [liveBody, setLiveBody] = useState('')
+	const [appearance, setAppearance] = useState<'dark' | 'light'>('dark')
+	const [selectedNotebook, setSelectedNotebook] = useState<string | null>(null)
+	const [statusFilter, setStatusFilter] = useState<StatusFilter>('active')
+	const [tagFilter, setTagFilter] = useState<string | null>(null)
 	const editorApi = useRef<EditorApi | null>(null)
 
 	const refresh = useCallback(async (): Promise<void> => {
@@ -50,24 +53,36 @@ function App(): React.JSX.Element {
 		}
 	}, [refresh])
 
+	useEffect(() => {
+		applyPalette(appearance === 'dark' ? defaultDark : defaultLight)
+	}, [appearance])
+
 	async function chooseVault(): Promise<void> {
 		try {
 			const path = await window.voidnotes.vault.choose()
 			if (!path) return
 			setVault(path)
 			setSelected(null)
+			setSelectedNotebook(null)
 			await refresh()
 		} catch (err) {
 			setError(String(err))
 		}
 	}
 
-	async function newNote(): Promise<void> {
-		// `notebook/title` creates a notebook folder; bare text is a root note
+	async function createNote(): Promise<void> {
 		const input = draft.trim().replace(/\/+$/, '')
+		if (!input && !selectedNotebook) {
+			setError('Pick a notebook, or type a title above.')
+			return
+		}
 		const slash = input.lastIndexOf('/')
-		const notebook = slash >= 0 ? input.slice(0, slash).trim() : ''
-		const title = slash >= 0 ? input.slice(slash + 1).trim() : input
+		let notebook = selectedNotebook ?? ''
+		let title = input
+		if (slash >= 0) {
+			notebook = input.slice(0, slash).trim()
+			title = input.slice(slash + 1).trim()
+		}
 		try {
 			await window.voidnotes.notes.create(notebook, title || 'Untitled')
 			setDraft('')
@@ -87,6 +102,8 @@ function App(): React.JSX.Element {
 		}
 	}
 
+	const tree = useMemo(() => buildNotebookTree(notes), [notes])
+
 	if (!vault) {
 		return (
 			<main className="welcome">
@@ -100,92 +117,83 @@ function App(): React.JSX.Element {
 		)
 	}
 
-	const vaultName = vault.split('/').pop() || vault
-	const groups = new Map<string, NoteMeta[]>()
-	for (const note of notes) {
-		const bucket = groups.get(note.notebook) ?? []
-		bucket.push(note)
-		groups.set(note.notebook, bucket)
-	}
-	const notebookNames = [...groups.keys()].sort((a, b) => a.localeCompare(b))
+	const visibleNotes = notes.filter(
+		(note) =>
+			(selectedNotebook === null ||
+				note.notebook === selectedNotebook ||
+				note.notebook.startsWith(selectedNotebook + '/')) &&
+			(statusFilter === 'all' || note.status === statusFilter) &&
+			(tagFilter === null || note.tags.includes(tagFilter))
+	)
 
 	return (
-		<main className="library">
-			<header className="bar">
-				<strong>{vaultName}</strong>
-				<span className="grow" />
-				<input
-					value={draft}
-					placeholder="notebook/title"
-					onChange={(e) => setDraft(e.target.value)}
-					onKeyDown={(e) => {
-						if (e.key === 'Enter') void newNote()
-					}}
-				/>
-				<button type="button" onClick={() => void newNote()}>
-					New note
-				</button>
-				<button type="button" onClick={() => void chooseVault()}>
-					Change folder
-				</button>
-			</header>
+		<main className="shell">
+			<Sidebar
+				vaultPath={vault}
+				tree={tree}
+				selectedNotebook={selectedNotebook}
+				onSelectNotebook={setSelectedNotebook}
+				onChooseVault={() => void chooseVault()}
+				appearance={appearance}
+				onToggleAppearance={() => setAppearance((a) => (a === 'dark' ? 'light' : 'dark'))}
+			/>
 
-			{error && <p className="error">{error}</p>}
+			<NoteList
+				allNotes={notes}
+				notes={visibleNotes}
+				selectedPath={selected}
+				onSelect={setSelected}
+				statusFilter={statusFilter}
+				onStatusFilter={setStatusFilter}
+				tagFilter={tagFilter}
+				onTagFilter={setTagFilter}
+				notebookName={selectedNotebook}
+				draft={draft}
+				onDraft={setDraft}
+				onCreate={() => void createNote()}
+			/>
 
-			{notes.length === 0 && <p className="hint">No notes yet.</p>}
-
-			{notebookNames.map((notebook) => (
-				<section key={notebook || '(root)'} className="notebook">
-					<h2>{notebook || '(root)'}</h2>
-					<ul>
-						{(groups.get(notebook) ?? []).map((note) => (
-							<li key={note.path}>
-								<button
-									type="button"
-									className="note-open"
-									onClick={() => setSelected(note.path)}
-								>
-									{note.title}
-									{statusLabel(note.status)}
-									{note.tags.map((tag) => (
-										<span key={tag} className="tag">
-											#{tag}
-										</span>
-									))}
-								</button>
-								<button type="button" className="note-trash" onClick={() => void trashNote(note.path)}>
-									trash
-								</button>
-							</li>
-						))}
-					</ul>
-				</section>
-			))}
-
-			{selected && (
-				<section className="viewer">
-					<div className="viewer-bar">
-						<h2>{selected}</h2>
-						<span className="grow" />
-						<button type="button" onClick={() => setPreviewOn((on) => !on)}>
-							{previewOn ? 'Hide preview' : 'Show preview'}
-						</button>
+			<section className="viewer-pane">
+				{selected ? (
+					<>
+						<div className="viewer-bar">
+							<h2>{selected}</h2>
+							<span className="grow" />
+							<button
+								type="button"
+								className="row-trash"
+								onClick={() => void trashNote(selected)}
+							>
+								Trash
+							</button>
+							<button type="button" onClick={() => setPreviewOn((on) => !on)}>
+								{previewOn ? 'Hide preview' : 'Show preview'}
+							</button>
+						</div>
+						<div className="panes">
+							<Editor
+								key={selected}
+								path={selected}
+								onSaved={() => void refresh()}
+								onError={fail}
+								onBodyChange={handleBodyChange}
+								apiRef={editorApi}
+							/>
+							{previewOn && (
+								<Preview
+									body={liveBody}
+									onToggleTask={(index) => editorApi.current?.flipTask(index)}
+								/>
+							)}
+						</div>
+					</>
+				) : (
+					<div className="placeholder">
+						<p>Select a note — or create one.</p>
 					</div>
-					<div className="panes">
-						<Editor
-							key={selected}
-							path={selected}
-							onSaved={() => void refresh()}
-							onError={fail}
-							onBodyChange={handleBodyChange}
-							apiRef={editorApi}
-						/>
-						{previewOn && (
-							<Preview body={liveBody} onToggleTask={(index) => editorApi.current?.flipTask(index)} />
-						)}
-					</div>
-				</section>
-			)}
+				)}
+				{error && <p className="error viewer-error">{error}</p>}
+			</section>
 		</main>
 	)
 }

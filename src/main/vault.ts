@@ -81,7 +81,7 @@ export class VaultStore {
 		const body = matter.stringify('', {
 			title,
 			tags: [],
-			status: 'none',
+			status: 'active',
 			created: today,
 			updated: today
 		})
