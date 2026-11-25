@@ -46,7 +46,7 @@ only. Its themes are MIT; use their structure, write our own values.
 - [x] Electron + Vite + React + TS scaffold; one window opens with HMR
 - [x] `npm run dev` / `npm run build` / `npm run start` work
 - [x] Strict TypeScript, ESLint, prettier; tabs for indentation
-- [ ] The window remembers its size and position
+- [x] The window remembers its size and position
 
 ## 2. Data layer
 
@@ -56,19 +56,19 @@ only. Its themes are MIT; use their structure, write our own values.
       `tags`, `status`, `created`, `updated`
 - [x] File watcher picks up external edits (nvim!) and reloads affected notes
 - [x] Trash = moving to `.trash/` inside the vault
-- [ ] Statuses: `none`, `active`, `on-hold`, `completed`, `dropped` — one per
+- [x] Statuses: `none`, `active`, `on-hold`, `completed`, `dropped` — one per
       note, editable in the app
 - [x] `pinned: true` in frontmatter; pinned notes sort above the rest
-- [ ] `.vault/tags.json` holds tag colors — 14 named colors (default, red,
+- [x] `.vault/tags.json` holds tag colors — 14 named colors (default, red,
       orange, yellow, olive, green, teal, blue, violet, purple, pink, brown,
       grey, black); unknown tags fall back to `default`
-- [ ] `.vault/notebooks.json` holds notebook icons; unknown folders get a
+- [x] `.vault/notebooks.json` holds notebook icons; unknown folders get a
       plain folder icon
-- [ ] Empty trash, and restore a single note back out of `.trash/`
-- [ ] Note operations: rename, move to another notebook, duplicate
-- [ ] Full-text index over title + body, rebuilt at startup and kept current
+- [x] Empty trash, and restore a single note back out of `.trash/`
+- [x] Note operations: rename, move to another notebook, duplicate
+- [x] Full-text index over title + body, rebuilt at startup and kept current
       by the watcher; powers global search
-- [ ] The settings file holds vault path, window geometry, appearance, view
+- [x] The settings file holds vault path, window geometry, appearance, view
       mode, sort order and editor preferences — never note content
 
 ## 3. Editor
@@ -77,41 +77,41 @@ only. Its themes are MIT; use their structure, write our own values.
 - [x] Fenced code blocks with attributes (`filename=`, `line=`, `title=`)
 - [x] Save on type (debounced) — no separate save action
 - [x] Wikilink-free: note links are plain markdown links
-- [ ] Editable title bar above the editor — writes `title:` in frontmatter and
+- [x] Editable title bar above the editor — writes `title:` in frontmatter and
       leaves the body untouched
-- [ ] Meta line: the note's notebook path (click to move the note) and its tags
-- [ ] Tags bar: chips with a remove affordance, plus an input with a dropdown
+- [x] Meta line: the note's notebook path (click to move the note) and its tags
+- [x] Tags bar: chips with a remove affordance, plus an input with a dropdown
       of existing tags; writes `tags:` in frontmatter
-- [ ] Status picker in the editor header; the five statuses also get keyboard
+- [x] Status picker in the editor header; the five statuses also get keyboard
       shortcuts
-- [ ] Formatting toolbar: bold, italic, strikethrough, inline code, link,
+- [x] Formatting toolbar: bold, italic, strikethrough, inline code, link,
       H1–H4, bulleted / numbered / task list, quote, horizontal rule, code
       block, an alert submenu (5 kinds) and table
-- [ ] Markup continuation: Enter keeps lists, quotes and task items going;
+- [x] Markup continuation: Enter keeps lists, quotes and task items going;
       Tab / Shift-Tab indent and outdent list items
-- [ ] Pasting a URL over a selection turns it into `[text](url)`
-- [ ] Find and replace in the editor: next / prev, replace, replace all, with
+- [x] Pasting a URL over a selection turns it into `[text](url)`
+- [x] Find and replace in the editor: next / prev, replace, replace all, with
       regex and case-sensitive toggles
-- [ ] Editor preferences, read from the settings file: line numbers, line
+- [x] Editor preferences, read from the settings file: line numbers, line
       wrapping, readable line length, scroll past end, show invisibles,
       highlight active line, highlight trailing whitespace, tab size, indent
       unit, font family / size / weight, line height, cursor scroll margin,
       spellcheck, inline images, toolbar visibility
-- [ ] Distraction-free mode hides the sidebar and note list (`mod-shift-d`)
+- [x] Distraction-free mode hides the sidebar and note list (`mod-shift-d`)
 
 ## 4. Preview
 
 - [x] Side-by-side preview toggle; scroll sync is a stretch goal
 - [x] GFM alerts (`> [!NOTE]` etc.), checkboxes rendered clickable
 - [x] Code blocks show the `filename`/`title` attributes as a header bar
-- [ ] Three view modes instead of a boolean — edit only / side by side /
+- [x] Three view modes instead of a boolean — edit only / side by side /
       preview only — persisted in settings, with floating toggles that appear
       when the mouse moves
-- [ ] Find in the preview: its own bar, next / prev, no replace
-- [ ] Images render; a resize handle writes the width back into the markdown
-- [ ] Internal links open the target note in the app; external links go to the
+- [x] Find in the preview: its own bar, next / prev, no replace
+- [x] Images render; a resize handle writes the width back into the markdown
+- [x] Internal links open the target note in the app; external links go to the
       system browser
-- [ ] Scroll sync (stretch goal, still last)
+- [x] Scroll sync (stretch goal, still last)
 
 ## 5. UI shell
 
@@ -142,52 +142,52 @@ only. Its themes are MIT; use their structure, write our own values.
 
 ## 6. Command layer
 
-- [ ] Command registry: every action is an id'd command (`note:new`,
+- [x] Command registry: every action is an id'd command (`note:new`,
       `notebook:new`, …) in one registry
-- [ ] Fuzzy command palette (`Ctrl+Shift+P`) + `keys.json` user keymap file
-- [ ] Default keymap file written and loaded at startup
-- [ ] Command ids are namespaced by area: `note:`, `notebook:`, `tag:`,
+- [x] Fuzzy command palette (`Ctrl+Shift+P`) + `keys.json` user keymap file
+- [x] Default keymap file written and loaded at startup
+- [x] Command ids are namespaced by area: `note:`, `notebook:`, `tag:`,
       `editor:`, `view:`, `app:`; each command carries a title, a category and
       an enabled-when check
-- [ ] The palette shows the category and the bound keystroke, and ranks recent
+- [x] The palette shows the category and the bound keystroke, and ranks recent
       commands first
-- [ ] Go-to pickers for notebooks and tags — the same fuzzy list, different
+- [x] Go-to pickers for notebooks and tags — the same fuzzy list, different
       sources
-- [ ] `keys.json` is selector-scoped:
+- [x] `keys.json` is selector-scoped:
       `{ "body": { "mod-shift-p": "palette:toggle" }, ".note-list": { … } }`;
       `mod` means Cmd on macOS and Ctrl elsewhere
-- [ ] `unset!` removes an inherited binding inside a narrower scope
-- [ ] The keymap file is watched, so edits apply without a restart
-- [ ] A read-only keybinding reference — a searchable keystroke → command
+- [x] `unset!` removes an inherited binding inside a narrower scope
+- [x] The keymap file is watched, so edits apply without a restart
+- [x] A read-only keybinding reference — a searchable keystroke → command
       list — reachable from the palette
 
 ## 7. Templates + plankeeper hook
 
-- [ ] Note templates: `.vault/templates/*.md`, "New note from template" picker
-- [ ] `> # !Instructions` blocks hidden in the editor and preview
-- [ ] Button/command: convert a note into a plankeeper plan (moves/copies it
+- [x] Note templates: `.vault/templates/*.md`, "New note from template" picker
+- [x] `> # !Instructions` blocks hidden in the editor and preview
+- [x] Button/command: convert a note into a plankeeper plan (moves/copies it
       into the project's `.plans/active/` via a directory picker)
-- [ ] Template frontmatter is `_template: { title, description }` — metadata
+- [x] Template frontmatter is `_template: { title, description }` — metadata
       only, dropped when the template is applied (same convention plankeeper
       already uses)
-- [ ] `> # !Example` blocks are hidden alongside `!Instructions`
-- [ ] The picker is searchable and lists each template's title and description
-- [ ] An empty note offers "Choose a template" in place of the editor
-- [ ] Notes made from a template show a template icon in the title bar
-- [ ] Conversion writes `<project>/.plans/active/YYYY-MM-DD-<slug>.md`, strips
+- [x] `> # !Example` blocks are hidden alongside `!Instructions`
+- [x] The picker is searchable and lists each template's title and description
+- [x] An empty note offers "Choose a template" in place of the editor
+- [x] Notes made from a template show a template icon in the title bar
+- [x] Conversion writes `<project>/.plans/active/YYYY-MM-DD-<slug>.md`, strips
       `_template`, and keeps the body verbatim
 
 ## 8. Settings
 
-- [ ] A preferences window, reachable from the palette and the sidebar
-- [ ] Appearance: theme (dark / light / follow system) and editor + preview
+- [x] A preferences window, reachable from the palette and the sidebar
+- [x] Appearance: theme (dark / light / follow system) and editor + preview
       font size
-- [ ] Editing: the §3 editor preferences, each with a one-line description
-- [ ] Markdown: unordered list bullet, line wrapping mode (wrap / prose only —
+- [x] Editing: the §3 editor preferences, each with a one-line description
+- [x] Markdown: unordered list bullet, line wrapping mode (wrap / prose only —
       code blocks and tables stay on one line each), readable line length
-- [ ] Preview: font size, scroll past end
-- [ ] Keybindings: the searchable keystroke → command list, with a reset
-- [ ] Advanced: vault path, open the config folder, reset to defaults
+- [x] Preview: font size, scroll past end
+- [x] Keybindings: the searchable keystroke → command list, with a reset
+- [x] Advanced: vault path, open the config folder, reset to defaults
 
 ## 9. Later (not in this spec's scope)
 
