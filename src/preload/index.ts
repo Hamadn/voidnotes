@@ -51,6 +51,8 @@ const api = {
 			ipcRenderer.invoke('notes:create', notebook, title),
 		createFromTemplate: (templatePath: string, notebook: string, title: string): Promise<NoteMeta> =>
 			ipcRenderer.invoke('notes:fromTemplate', templatePath, notebook, title),
+		applyTemplate: (relPath: string, templatePath: string): Promise<NoteMeta> =>
+			ipcRenderer.invoke('notes:applyTemplate', relPath, templatePath),
 		plan: (projectDir: string, notePath: string): Promise<string> =>
 			ipcRenderer.invoke('notes:plan', projectDir, notePath),
 		update: (relPath: string, patch: Record<string, unknown>): Promise<NoteMeta> =>

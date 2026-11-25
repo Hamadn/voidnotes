@@ -291,6 +291,23 @@ export class VaultStore {
 		return this.metaFor(meta.path)
 	}
 
+	/** Fill an existing note from a template, keeping its path and identity. */
+	async applyTemplate(relPath: string, templatePath: string): Promise<NoteMeta> {
+		const target = this.abs(relPath)
+		const template = matter(await readFile(this.abs(templatePath), 'utf8'))
+		const current = matter(await readFile(target, 'utf8'))
+		const data: Record<string, unknown> = { ...current.data }
+		for (const [key, value] of Object.entries(template.data)) {
+			if (key !== '_template' && data[key] === undefined) data[key] = value
+		}
+		data['template'] = templatePath
+		data['updated'] = new Date().toISOString().slice(0, 10)
+		this.markSelfWrite(target)
+		await writeFile(target, matter.stringify(template.content, data), 'utf8')
+		await this.reindexPath(relPath)
+		return this.metaFor(relPath)
+	}
+
 	/** Write a plan into another project's `.plans/active/` directory. */
 	async createPlan(projectDir: string, notePath: string): Promise<string> {
 		const root = resolve(projectDir)

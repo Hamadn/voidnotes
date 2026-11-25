@@ -66,6 +66,8 @@ function App(): React.JSX.Element {
 	const [renaming, setRenaming] = useState(false)
 	const [renameDraft, setRenameDraft] = useState('')
 	const [templateTitleFor, setTemplateTitleFor] = useState<string | null>(null)
+	const [templateForCurrentNote, setTemplateForCurrentNote] = useState(false)
+	const [editorVersion, setEditorVersion] = useState(0)
 	const [blankSlateDismissedFor, setBlankSlateDismissedFor] = useState<string | null>(null)
 	const [bodyLoadedFor, setBodyLoadedFor] = useState<string | null>(null)
 	const [templateTitle, setTemplateTitle] = useState('Untitled')
@@ -417,7 +419,7 @@ function App(): React.JSX.Element {
 			{ id: 'palette:notebooks', title: 'Go to notebook…', category: 'Palette', when: (c) => c.vaultOpen, run: () => setPalette('notebooks') },
 			{ id: 'palette:tags', title: 'Go to tag…', category: 'Palette', when: (c) => c.vaultOpen, run: () => setPalette('tags') },
 			{ id: 'palette:notes', title: 'Go to note…', category: 'Palette', when: (c) => c.noteCount > 0, run: () => setPalette('notes') },
-			{ id: 'palette:templates', title: 'New note from template…', category: 'Palette', when: (c) => c.vaultOpen, run: () => setPalette('templates') },
+			{ id: 'palette:templates', title: 'New note from template…', category: 'Palette', when: (c) => c.vaultOpen, run: () => { setTemplateForCurrentNote(false); setPalette('templates') } },
 			{ id: 'palette:keybindings', title: 'Keybinding reference', category: 'Palette', run: () => setPalette('bindings') },
 			{ id: 'note:new', title: 'New note', category: 'Note', when: (c) => c.vaultOpen, run: () => { void createNote('Untitled') } },
 			{ id: 'note:trash', title: 'Move note to trash', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { void trashNotes(selectedRows.size > 0 ? [...selectedRows] : [selectedNote?.path ?? '']) } },
@@ -518,8 +520,18 @@ function App(): React.JSX.Element {
 		} else if (palette === 'notes' || palette === 'search') {
 			openNote(item.id)
 		} else if (palette === 'templates') {
-			setTemplateTitle('Untitled')
-			setTemplateTitleFor(item.id)
+			if (templateForCurrentNote && selectedNote) {
+				const relPath = selectedNote.path
+				void window.voidnotes.notes.applyTemplate(relPath, item.id).then(() => {
+					setTemplateForCurrentNote(false)
+					setBlankSlateDismissedFor(relPath)
+					setEditorVersion((version) => version + 1)
+					void refresh()
+				}).catch((err) => fail(String(err)))
+			} else {
+				setTemplateTitle('Untitled')
+				setTemplateTitleFor(item.id)
+			}
 		}
 	}
 
@@ -657,12 +669,12 @@ function App(): React.JSX.Element {
 							{showEditor && showBlankSlate ? (
 								<div className="blank-slate">
 									<p>This note is empty.</p>
-									<button type="button" onClick={() => setPalette('templates')}>Choose a template</button>
+									<button type="button" onClick={() => { setTemplateForCurrentNote(true); setPalette('templates') }}>Choose a template</button>
 									<button type="button" onClick={() => setBlankSlateDismissedFor(selectedNote.path)}>Start writing</button>
 								</div>
 							) : showEditor && (
 								<Editor
-									key={selectedNote.path}
+									key={`${selectedNote.path}:${editorVersion}`}
 									path={selectedNote.path}
 									note={selectedNote}
 									allTags={allTags}
@@ -721,7 +733,7 @@ function App(): React.JSX.Element {
 					skipFilter={palette === 'search'}
 					onQueryChange={palette === 'search' ? (q) => void onGlobalSearch(q) : undefined}
 					onPick={pick}
-					onClose={() => setPalette(null)}
+					onClose={() => { setPalette(null); setTemplateForCurrentNote(false) }}
 				/>
 			)}
 			{templateTitleFor && (

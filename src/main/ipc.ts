@@ -112,6 +112,10 @@ export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: st
 		if (!store) throw new Error('no vault open')
 		return store.createFromTemplate(String(templatePath), String(notebook), String(title))
 	})
+	ipcMain.handle('notes:applyTemplate', (_e, relPath: string, templatePath: string) => {
+		if (!store) throw new Error('no vault open')
+		return store.applyTemplate(String(relPath), String(templatePath))
+	})
 	ipcMain.handle('notes:plan', (_e, projectDir: string, notePath: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.createPlan(String(projectDir), String(notePath))
@@ -140,6 +144,10 @@ export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: st
 	ipcMain.handle('notes:move', (_e, relPath: string, notebook: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.move(String(relPath), String(notebook))
+	})
+	ipcMain.handle('notes:setPinned', (_e, relPath: string, pinned: boolean) => {
+		if (!store) throw new Error('no vault open')
+		return store.setPinned(String(relPath), Boolean(pinned))
 	})
 
 	return () => {
