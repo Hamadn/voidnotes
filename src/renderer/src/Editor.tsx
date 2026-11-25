@@ -1,23 +1,34 @@
-import { EditorState, Prec } from '@codemirror/state'
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
-import { EditorView, keymap } from '@codemirror/view'
+import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state'
+import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language'
+import { Decoration, EditorView, ViewPlugin, highlightActiveLine, highlightSpecialChars, keymap, type DecorationSet } from '@codemirror/view'
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
 import { tags as t } from '@lezer/highlight'
 import { basicSetup } from 'codemirror'
-import { useCallback, useEffect, useRef, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { NOTE_STATUSES, type EditorPreferences, type NoteMeta } from '../../shared/types'
 import { diffReplace, flipTask } from '../../shared/text'
+import {
+	alertEdit,
+	blockEdit,
+	continuationPrefix,
+	headingEdit,
+	hrEdit,
+	indentEdit,
+	linkEdit,
+	prefixEdit,
+	quoteEdit,
+	setImageWidth,
+	tableEdit,
+	wrapEdit,
+	type Edit
+} from './format'
 
 const SAVE_DEBOUNCE_MS = 400
 
-// editor colors reference the palette tokens — theme switches are live
 const editorTheme = EditorView.theme({
-	'&': { backgroundColor: 'transparent', color: 'var(--vn-text-primary)', fontSize: '15px', height: '100%' },
-	'.cm-scroller': {
-		overflow: 'auto',
-		fontFamily: 'var(--vn-font-mono)',
-		padding: '0.5rem 0.75rem'
-	},
+	'&': { backgroundColor: 'transparent', color: 'var(--vn-text-primary)', height: '100%' },
+	'.cm-scroller': { overflow: 'auto', fontFamily: 'var(--vn-font-mono)', padding: '0.5rem 0.75rem' },
 	'&.cm-focused': { outline: 'none' },
 	'.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--vn-accent)' },
 	'&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
@@ -42,55 +53,196 @@ const markdownHighlight = HighlightStyle.define([
 	{ tag: t.quote, color: 'var(--vn-syntax-quote)', fontStyle: 'italic' }
 ])
 
-/** Imperative handle for the preview pane to reach back into the source. */
+const showInstructionsEffect = StateEffect.define<boolean>()
+const showInstructionsField = StateField.define<boolean>({
+	create: () => false,
+	update: (value, transaction) => {
+		for (const effect of transaction.effects) {
+			if (effect.is(showInstructionsEffect)) return effect.value
+		}
+		return value
+	}
+})
+
+function instructionDecorations(state: EditorState): DecorationSet {
+	if (state.field(showInstructionsField)) return Decoration.none
+	const marks = []
+	let inside = false
+	let from = 0
+	for (let number = 1; number <= state.doc.lines; number++) {
+		const line = state.doc.line(number)
+		const text = line.text
+		if (/^>\s*#\s*!(Instructions|Example)/i.test(text)) {
+			inside = true
+			from = line.from
+		}
+		if (inside) {
+			marks.push(Decoration.line({ class: 'vn-instruction-line' }).range(from, line.to))
+			if (!text.trim().startsWith('>')) inside = false
+		}
+	}
+	return Decoration.set(marks, true)
+}
+
+const instructionPlugin = ViewPlugin.fromClass(
+	class {
+		decorations: DecorationSet
+		constructor(view: EditorView) {
+			this.decorations = instructionDecorations(view.state)
+		}
+		update(update: { docChanged: boolean; state: EditorState; transactions: readonly { effects: readonly StateEffect<unknown>[] }[] }): void {
+			if (update.docChanged || update.transactions.some((tr) => tr.effects.some((e) => e.is(showInstructionsEffect)))) {
+				this.decorations = instructionDecorations(update.state)
+			}
+		}
+	},
+	{ decorations: (plugin) => plugin.decorations }
+)
+
+function trailingSpaceDecorations(view: EditorView): DecorationSet {
+	const marks = []
+	for (const { from, to } of view.visibleRanges) {
+		const text = view.state.doc.sliceString(from, to)
+		const regex = /[ \t]+$/gm
+		for (const match of text.matchAll(regex)) {
+			const at = from + (match.index ?? 0)
+			marks.push(Decoration.mark({ class: 'vn-trailing-space' }).range(at, at + match[0].length))
+		}
+	}
+	return Decoration.set(marks, true)
+}
+
+const trailingSpacePlugin = ViewPlugin.fromClass(
+	class {
+		decorations: DecorationSet
+		constructor(view: EditorView) {
+			this.decorations = trailingSpaceDecorations(view)
+		}
+		update(update: { docChanged: boolean; viewportChanged: boolean; view: EditorView }): void {
+			if (update.docChanged || update.viewportChanged) this.decorations = trailingSpaceDecorations(update.view)
+		}
+	},
+	{ decorations: (plugin) => plugin.decorations }
+)
+
+function preferenceExtensions(prefs: EditorPreferences): Extension[] {
+	const extensions: Extension[] = [
+		EditorState.tabSize.of(prefs.tabSize),
+		indentUnit.of(prefs.indentUnit > 0 ? ' '.repeat(prefs.indentUnit) : '\t'),
+		EditorView.contentAttributes.of({ spellcheck: String(prefs.spellcheck) })
+	]
+	if (prefs.lineWrapping) extensions.push(EditorView.lineWrapping)
+	if (prefs.styleActiveLine) extensions.push(highlightActiveLine())
+	if (prefs.showInvisibles) extensions.push(highlightSpecialChars())
+	if (prefs.highlightTrailingWhitespace) extensions.push(trailingSpacePlugin)
+	if (prefs.scrollPastEnd) {
+		extensions.push(EditorView.theme({ '& .cm-scroller': { paddingBottom: '40vh' } }))
+	}
+	if (prefs.readableLineLength) {
+		extensions.push(EditorView.theme({ '& .cm-content': { maxWidth: '72ch', margin: '0 auto' } }))
+	}
+	extensions.push(
+		EditorView.theme({
+			'&': {
+				fontSize: `${prefs.fontSize}px`,
+				fontFamily: prefs.fontFamily || 'var(--vn-font-mono)',
+				fontWeight: prefs.fontWeight,
+				lineHeight: String(prefs.lineHeight)
+			},
+			'& .cm-content': { paddingBottom: `${prefs.cursorScrollMargin}px` }
+		})
+	)
+	return extensions
+}
+
+/** Imperative handle for the preview and the app to reach into the source. */
 export interface EditorApi {
-	/** Flip the index-th GFM task checkbox in the source. */
 	flipTask: (index: number) => void
+	setImageWidth: (src: string, width: number) => void
+	focusFind: (query?: string) => void
+	getScrollRatio: () => number
+	setScrollRatio: (ratio: number) => void
 }
 
 interface EditorProps {
-	/** Vault-relative path of the note to edit. */
 	path: string
-	/** Called after a debounced save so the note list can refresh. */
+	note: NoteMeta | null
+	allTags: string[]
+	notebooks: string[]
+	prefs: EditorPreferences
+	bullet: string
+	showInstructions: boolean
 	onSaved: () => void
-	/** Called with an error message when reading or saving fails. */
+	onFrontmatter: () => void
+	onMoveNote: (notebook: string) => void
 	onError: (message: string) => void
-	/** Called with the current body on every change (load, type, external reload). */
 	onBodyChange: (body: string) => void
-	/** Optional handle the parent can use to reach into the source. */
 	apiRef?: RefObject<EditorApi | null>
+}
+
+interface FindMatch {
+	from: number
+	to: number
+}
+
+function findMatches(doc: string, query: string, sensitive: boolean, regex: boolean): FindMatch[] {
+	if (!query) return []
+	let matcher: RegExp
+	try {
+		const source = regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+		matcher = new RegExp(source, sensitive ? 'g' : 'gi')
+	} catch {
+		return []
+	}
+	return [...doc.matchAll(matcher)].map((match) => ({
+		from: match.index ?? 0,
+		to: (match.index ?? 0) + match[0].length
+	}))
 }
 
 /**
  * CodeMirror 6 markdown editor. Edits the note body only — frontmatter is
- * preserved by main on save. Saves on type (debounced); there is no separate
- * save action. External edits to the open note reload the editor while it is
- * clean; once dirty, in-app edits win.
+ * preserved by main. The chrome above it (title, notebook, tags, status,
+ * toolbar, find) writes frontmatter through the same IPC surface.
  */
-export function Editor({ path, onSaved, onError, onBodyChange, apiRef }: EditorProps): React.JSX.Element {
+export function Editor({
+	path,
+	note,
+	allTags,
+	notebooks,
+	prefs,
+	bullet,
+	showInstructions,
+	onSaved,
+	onFrontmatter,
+	onMoveNote,
+	onError,
+	onBodyChange,
+	apiRef
+}: EditorProps): React.JSX.Element {
 	const hostRef = useRef<HTMLDivElement | null>(null)
 	const viewRef = useRef<EditorView | null>(null)
+	const prefsCompartment = useRef(new Compartment())
 	const dirtyRef = useRef(false)
 	const externalRef = useRef(false)
 	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const pathRef = useRef(path)
 	const saveRef = useRef<() => Promise<void>>(async () => {})
-	const handlersRef = useRef<{
-		onSaved: () => void
-		onError: (message: string) => void
-		onBodyChange: (body: string) => void
-	}>({
-		onSaved: () => {},
-		onError: () => {},
-		onBodyChange: () => {}
-	})
+	const handlersRef = useRef({ onSaved, onError, onBodyChange, onFrontmatter })
+	const [title, setTitle] = useState(note?.title ?? '')
+	const [tags, setTags] = useState<string[]>(note?.tags ?? [])
+	const [tagDraft, setTagDraft] = useState('')
+	const [findOpen, setFindOpen] = useState(false)
+	const [findQuery, setFindQuery] = useState('')
+	const [caseSensitive, setCaseSensitive] = useState(false)
+	const [useRegex, setUseRegex] = useState(false)
+	const [matchIndex, setMatchIndex] = useState(0)
+	const [docText, setDocText] = useState('')
 
-	// keep the callbacks fresh without re-creating the EditorView
 	useEffect(() => {
-		handlersRef.current = { onSaved, onError, onBodyChange }
-	}, [onSaved, onError, onBodyChange])
+		handlersRef.current = { onSaved, onError, onBodyChange, onFrontmatter }
+	}, [onSaved, onError, onBodyChange, onFrontmatter])
 
-	// one EditorView for this component's lifetime; note switches remount via key
 	useEffect(() => {
 		if (!hostRef.current) return
 		const view = new EditorView({
@@ -99,15 +251,57 @@ export function Editor({ path, onSaved, onError, onBodyChange, apiRef }: EditorP
 				doc: '',
 				extensions: [
 					basicSetup,
-					EditorView.lineWrapping,
 					markdown({ codeLanguages: languages }),
 					Prec.high(keymap.of(markdownKeymap)),
+					Prec.high(
+						keymap.of([
+							{
+								key: 'Enter',
+								run: (target) => {
+									const line = target.state.doc.lineAt(target.state.selection.main.head)
+									const prefix = continuationPrefix(line.text)
+									if (!prefix) return false
+									target.dispatch({
+										changes: { from: target.state.selection.main.head, insert: `\n${prefix}` },
+										selection: { anchor: target.state.selection.main.head + prefix.length + 1 }
+									})
+									return true
+								}
+							},
+							{
+								key: 'Tab',
+								run: (target) => applyEditTo(target, indentEdit(target.state.doc.toString(), target.state.selection.main.from, target.state.selection.main.to, false))
+							},
+							{
+								key: 'Shift-Tab',
+								run: (target) => applyEditTo(target, indentEdit(target.state.doc.toString(), target.state.selection.main.from, target.state.selection.main.to, true))
+							}
+						])
+					),
 					syntaxHighlighting(markdownHighlight),
 					editorTheme,
+					showInstructionsField,
+					instructionPlugin,
+					prefsCompartment.current.of(preferenceExtensions(prefs)),
+					EditorView.domEventHandlers({
+						paste(event, target) {
+							const selected = target.state.sliceDoc(
+								target.state.selection.main.from,
+								target.state.selection.main.to
+							)
+							const text = event.clipboardData?.getData('text/plain') ?? ''
+							if (!selected || !/^https?:\/\/\S+$/.test(text)) return false
+							event.preventDefault()
+							const edit = linkEdit(target.state.doc.toString(), target.state.selection.main.from, target.state.selection.main.to, text)
+							applyEditTo(target, edit)
+							return true
+						}
+					}),
 					EditorView.updateListener.of((update) => {
 						if (externalRef.current || !update.docChanged) return
 						dirtyRef.current = true
-						handlersRef.current.onBodyChange(view.state.doc.toString())
+						handlersRef.current.onBodyChange(update.state.doc.toString())
+						setDocText(update.state.doc.toString())
 						if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
 						saveTimerRef.current = setTimeout(() => void saveRef.current(), SAVE_DEBOUNCE_MS)
 					})
@@ -117,12 +311,13 @@ export function Editor({ path, onSaved, onError, onBodyChange, apiRef }: EditorP
 		viewRef.current = view
 
 		return () => {
-			// flush an unsaved body before the view disappears
 			if (dirtyRef.current) void saveRef.current()
 			if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
 			view.destroy()
 			viewRef.current = null
 		}
+		// one EditorView per mount; the parent remounts on note switch
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [])
 
 	useEffect(() => {
@@ -138,18 +333,26 @@ export function Editor({ path, onSaved, onError, onBodyChange, apiRef }: EditorP
 		}
 	}, [])
 
+	useEffect(() => {
+		viewRef.current?.dispatch({ effects: prefsCompartment.current.reconfigure(preferenceExtensions(prefs)) })
+	}, [prefs])
+
+	useEffect(() => {
+		viewRef.current?.dispatch({ effects: showInstructionsEffect.of(showInstructions) })
+	}, [showInstructions])
+
 	const replaceDoc = useCallback((body: string): void => {
 		const view = viewRef.current
 		if (!view) return
 		const change = diffReplace(view.state.doc.toString(), body)
-		if (!change) return // identical reload — never move the caret
+		if (!change) return
 		externalRef.current = true
 		view.dispatch({ changes: change })
 		externalRef.current = false
 		handlersRef.current.onBodyChange(body)
+		setDocText(body)
 	}, [])
 
-	// load the note for `path`
 	useEffect(() => {
 		pathRef.current = path
 		dirtyRef.current = false
@@ -165,34 +368,54 @@ export function Editor({ path, onSaved, onError, onBodyChange, apiRef }: EditorP
 		}
 	}, [path, replaceDoc])
 
-	// external edits (nvim!) reload while the editor is clean
 	useEffect(() => {
 		const unsubscribe = window.voidnotes.notes.onChanged(() => {
 			if (dirtyRef.current) return
 			void window.voidnotes.notes
 				.read(pathRef.current)
 				.then((content) => {
-					// the user may have started typing while the read was in flight —
-					// never clobber a dirty editor with a stale body
 					if (!dirtyRef.current) replaceDoc(content.body)
 				})
-				.catch(() => {}) // note vanished externally; the list refresh will reflect it
+				.catch(() => {})
 		})
 		return unsubscribe
 	}, [replaceDoc])
 
-	// expose the imperative API to the parent
 	useEffect(() => {
 		if (!apiRef) return undefined
 		apiRef.current = {
 			flipTask: (index: number) => {
 				const view = viewRef.current
 				if (!view) return
-				const next = flipTask(view.state.doc.toString(), index)
+				const body = view.state.doc.toString()
+				const next = flipTask(body, index)
 				if (next === null) return
-				const change = diffReplace(view.state.doc.toString(), next)
-				if (!change) return
-				view.dispatch({ changes: change }) // counts as an edit → debounced save
+				const change = diffReplace(body, next)
+				if (change) view.dispatch({ changes: change })
+			},
+			setImageWidth: (src: string, width: number) => {
+				const view = viewRef.current
+				if (!view) return
+				const body = view.state.doc.toString()
+				const next = setImageWidth(body, src, width)
+				if (!next) return
+				const change = diffReplace(body, next)
+				if (change) view.dispatch({ changes: change })
+			},
+			focusFind: (query?: string) => {
+				setFindOpen(true)
+				if (query !== undefined) setFindQuery(query)
+			},
+			getScrollRatio: () => {
+				const scroller = viewRef.current?.scrollDOM
+				if (!scroller) return 0
+				const max = scroller.scrollHeight - scroller.clientHeight
+				return max > 0 ? scroller.scrollTop / max : 0
+			},
+			setScrollRatio: (ratio: number) => {
+				const scroller = viewRef.current?.scrollDOM
+				if (!scroller) return
+				scroller.scrollTop = ratio * (scroller.scrollHeight - scroller.clientHeight)
 			}
 		}
 		return () => {
@@ -200,5 +423,238 @@ export function Editor({ path, onSaved, onError, onBodyChange, apiRef }: EditorP
 		}
 	}, [apiRef])
 
-	return <div className="editor-host" ref={hostRef} />
+	const matches = findMatches(docText, findQuery, caseSensitive, useRegex)
+
+	function applyEdit(edit: Edit | null): void {
+		const view = viewRef.current
+		if (!view || !edit) return
+		applyEditTo(view, edit)
+		view.focus()
+	}
+
+	function gotoMatch(index: number): void {
+		const match = matches[index]
+		const view = viewRef.current
+		if (!match || !view) return
+		view.dispatch({
+			selection: { anchor: match.from, head: match.to },
+			effects: EditorView.scrollIntoView(match.from, { y: 'center' })
+		})
+		setMatchIndex(index)
+	}
+
+	function replaceOne(): void {
+		const view = viewRef.current
+		const match = matches[matchIndex]
+		if (!view || !match) return
+		view.dispatch({ changes: { from: match.from, to: match.to, insert: findQuery } })
+	}
+
+	function replaceAll(): void {
+		const view = viewRef.current
+		if (!view || matches.length === 0) return
+		view.dispatch({ changes: matches.map((match) => ({ from: match.from, to: match.to, insert: findQuery })) })
+	}
+
+	async function updateFrontmatter(patch: Record<string, unknown>): Promise<void> {
+		try {
+			await window.voidnotes.notes.update(path, patch)
+			handlersRef.current.onFrontmatter()
+		} catch (err) {
+			handlersRef.current.onError(String(err))
+		}
+	}
+
+	async function addTag(raw: string): Promise<void> {
+		const value = raw.trim().replace(/^#/, '')
+		if (!value || tags.includes(value)) return
+		const next = [...tags, value]
+		setTags(next)
+		setTagDraft('')
+		await updateFrontmatter({ tags: next })
+	}
+
+	async function removeTag(tag: string): Promise<void> {
+		const next = tags.filter((item) => item !== tag)
+		setTags(next)
+		await updateFrontmatter({ tags: next })
+	}
+
+	const toolbar: Array<{ label: string; title: string; edit: (doc: string, from: number, to: number) => Edit }> = [
+		{ label: 'B', title: 'Bold', edit: (d, f, t) => wrapEdit(d, f, t, '**') },
+		{ label: 'I', title: 'Italic', edit: (d, f, t) => wrapEdit(d, f, t, '*') },
+		{ label: 'S', title: 'Strikethrough', edit: (d, f, t) => wrapEdit(d, f, t, '~~') },
+		{ label: '</>', title: 'Inline code', edit: (d, f, t) => wrapEdit(d, f, t, '`') },
+		{ label: 'Link', title: 'Link', edit: linkEdit },
+		{ label: 'H1', title: 'Heading 1', edit: (d, f, t) => headingEdit(d, f, t, 1) },
+		{ label: 'H2', title: 'Heading 2', edit: (d, f, t) => headingEdit(d, f, t, 2) },
+		{ label: 'H3', title: 'Heading 3', edit: (d, f, t) => headingEdit(d, f, t, 3) },
+		{ label: 'H4', title: 'Heading 4', edit: (d, f, t) => headingEdit(d, f, t, 4) },
+		{ label: 'List', title: 'Bulleted list', edit: (d, f, t) => prefixEdit(d, f, t, `${bullet} `) },
+		{ label: 'Ordered', title: 'Numbered list', edit: (d, f, t) => prefixEdit(d, f, t, '1. ') },
+		{ label: 'Task', title: 'Task list', edit: (d, f, t) => prefixEdit(d, f, t, '- [ ] ') },
+		{ label: 'Quote', title: 'Blockquote', edit: quoteEdit },
+		{ label: 'Rule', title: 'Horizontal rule', edit: hrEdit },
+		{ label: 'Code', title: 'Code block', edit: (d, f, t) => blockEdit(d, f, t, '```', '```') },
+		{ label: 'Table', title: 'Table', edit: tableEdit }
+	]
+
+	return (
+		<div className={`editor-shell${prefs.lineNumbers ? '' : ' no-gutters'}`}>
+			<div className="editor-chrome">
+				<input
+					className="title-input"
+					value={title}
+					aria-label="Note title"
+					onChange={(event) => setTitle(event.target.value)}
+					onBlur={() => {
+						if (title.trim() && title !== note?.title) void updateFrontmatter({ title: title.trim() })
+					}}
+					onKeyDown={(event) => {
+						if (event.key === 'Enter') event.currentTarget.blur()
+					}}
+				/>
+				<div className="editor-meta">
+					<select
+						value={note?.notebook ?? ''}
+						aria-label="Notebook"
+						onChange={(event) => onMoveNote(event.target.value)}
+					>
+						<option value="">Vault root</option>
+						{notebooks.map((name) => (
+							<option key={name} value={name}>
+								{name}
+							</option>
+						))}
+					</select>
+					<select
+						value={note?.status ?? 'none'}
+						aria-label="Status"
+						onChange={(event) => void updateFrontmatter({ status: event.target.value })}
+					>
+						{NOTE_STATUSES.map((status) => (
+							<option key={status} value={status}>
+								{status}
+							</option>
+						))}
+					</select>
+				</div>
+				<div className="tags-bar">
+					{tags.map((tag) => (
+						<span key={tag} className="tag-chip">
+							#{tag}
+							<button type="button" aria-label={`Remove ${tag}`} onClick={() => void removeTag(tag)}>
+								×
+							</button>
+						</span>
+					))}
+					<input
+						list="voidnotes-tags"
+						value={tagDraft}
+						placeholder="Add tag"
+						onChange={(event) => setTagDraft(event.target.value)}
+						onKeyDown={(event) => {
+							if (event.key === 'Enter' || event.key === ',') {
+								event.preventDefault()
+								void addTag(tagDraft)
+							}
+						}}
+						onBlur={() => {
+							if (tagDraft.trim()) void addTag(tagDraft)
+						}}
+					/>
+					<datalist id="voidnotes-tags">
+						{allTags.map((tag) => (
+							<option key={tag} value={tag} />
+						))}
+					</datalist>
+				</div>
+				{!prefs.toolbarHidden && (
+					<div className="editor-toolbar">
+						{toolbar.map((item) => (
+							<button
+								key={item.label}
+								type="button"
+								title={item.title}
+								onClick={() => {
+									const view = viewRef.current
+									if (!view) return
+									const { from, to } = view.state.selection.main
+									applyEdit(item.edit(view.state.doc.toString(), from, to))
+								}}
+							>
+								{item.label}
+							</button>
+						))}
+						<select
+							className="alert-menu"
+							aria-label="Insert alert"
+							value=""
+							onChange={(event) => {
+								const kind = event.target.value
+								if (!kind) return
+								const view = viewRef.current
+								if (!view) return
+								const { from, to } = view.state.selection.main
+								applyEdit(alertEdit(view.state.doc.toString(), from, to, kind))
+							}}
+						>
+							<option value="">Alert</option>
+							<option value="note">Note</option>
+							<option value="tip">Tip</option>
+							<option value="important">Important</option>
+							<option value="warning">Warning</option>
+							<option value="caution">Caution</option>
+						</select>
+					</div>
+				)}
+				{findOpen && (
+					<div className="find-bar">
+						<input
+							aria-label="Find"
+							placeholder="Find"
+							value={findQuery}
+							onChange={(event) => {
+								setFindQuery(event.target.value)
+								setMatchIndex(0)
+							}}
+						/>
+						<span className="find-count">
+							{matches.length > 0 ? `${matchIndex + 1}/${matches.length}` : '0'}
+						</span>
+						<button type="button" onClick={() => gotoMatch((matchIndex - 1 + matches.length) % matches.length)} disabled={!matches.length}>↑</button>
+						<button type="button" onClick={() => gotoMatch((matchIndex + 1) % matches.length)} disabled={!matches.length}>↓</button>
+						<button type="button" onClick={replaceOne} disabled={!matches.length}>Replace</button>
+						<button type="button" onClick={replaceAll} disabled={!matches.length}>All</button>
+						<button
+							type="button"
+							className={caseSensitive ? 'active' : ''}
+							onClick={() => setCaseSensitive((on) => !on)}
+						>
+							Aa
+						</button>
+						<button
+							type="button"
+							className={useRegex ? 'active' : ''}
+							onClick={() => setUseRegex((on) => !on)}
+						>
+							.*
+						</button>
+						<button type="button" onClick={() => setFindOpen(false)}>×</button>
+					</div>
+				)}
+			</div>
+			<div className="editor-host" ref={hostRef} />
+		</div>
+	)
+}
+
+function applyEditTo(view: EditorView, edit: Edit | null): boolean {
+	if (!edit) return false
+	const changes = { from: edit.from, to: edit.to, insert: edit.insert }
+	const selection = edit.selectFrom !== undefined && edit.selectTo !== undefined
+		? { anchor: edit.selectFrom, head: edit.selectTo }
+		: undefined
+	view.dispatch({ changes, selection })
+	return true
 }

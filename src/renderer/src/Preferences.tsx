@@ -1,0 +1,209 @@
+import { useState } from 'react'
+import { DEFAULT_EDITOR_PREFERENCES, type EditorPreferences, type Settings } from '../../shared/types'
+
+const TAG_COLORS = [
+	'default', 'red', 'orange', 'yellow', 'olive', 'green', 'teal',
+	'blue', 'violet', 'purple', 'pink', 'brown', 'grey', 'black'
+]
+const ICONS = ['folder', 'book', 'star', 'code', 'home', 'briefcase']
+
+type Tab = 'appearance' | 'editing' | 'markdown' | 'preview' | 'keybindings' | 'files' | 'advanced'
+
+interface PreferencesProps {
+	settings: Settings
+	settingsPath: string
+	keymapPath: string
+	tags: string[]
+	notebooks: string[]
+	tagColors: Record<string, string>
+	notebookIcons: Record<string, string>
+	onUpdate: (patch: Partial<Settings>) => void
+	onResetSettings: () => void
+	onOpenConfigFolder: () => void
+	onResetKeymap: () => void
+	onTagColor: (tag: string, color: string) => void
+	onNotebookIcon: (path: string, icon: string) => void
+	onClose: () => void
+}
+
+export function Preferences({
+	settings,
+	settingsPath,
+	keymapPath,
+	tags,
+	notebooks,
+	tagColors,
+	notebookIcons,
+	onUpdate,
+	onResetSettings,
+	onOpenConfigFolder,
+	onResetKeymap,
+	onTagColor,
+	onNotebookIcon,
+	onClose
+}: PreferencesProps): React.JSX.Element {
+	const [tab, setTab] = useState<Tab>('appearance')
+	const prefs: EditorPreferences = { ...DEFAULT_EDITOR_PREFERENCES, ...settings.editor }
+	const setPref = <K extends keyof EditorPreferences>(key: K, value: EditorPreferences[K]): void => {
+		onUpdate({ editor: { ...prefs, [key]: value } })
+	}
+
+	const toggles: Array<[keyof EditorPreferences, string, string]> = [
+		['lineNumbers', 'Line numbers', 'Show a gutter with line numbers.'],
+		['lineWrapping', 'Line wrapping', 'Wrap long lines instead of scrolling sideways.'],
+		['readableLineLength', 'Readable line length', 'Keep prose within a comfortable width.'],
+		['scrollPastEnd', 'Scroll past end', 'Leave space below the last line.'],
+		['showInvisibles', 'Show invisibles', 'Mark spaces and other invisible characters.'],
+		['styleActiveLine', 'Highlight active line', 'Shade the line the caret is on.'],
+		['highlightTrailingWhitespace', 'Highlight trailing whitespace', 'Mark spaces at the end of lines.'],
+		['spellcheck', 'Spellcheck', 'Ask the browser to check spelling.'],
+		['inlineImages', 'Inline images', 'Render images inside the editor when possible.'],
+		['toolbarHidden', 'Hide formatting toolbar', 'Remove the buttons above the editor.']
+	]
+
+	return (
+		<div className="palette-backdrop" onMouseDown={(event) => {
+			if (event.target === event.currentTarget) onClose()
+		}}>
+			<div className="preferences" role="dialog" aria-label="Preferences">
+				<nav className="preferences-nav">
+					<strong>Preferences</strong>
+					{([
+						['appearance', 'Appearance'],
+						['editing', 'Editing'],
+						['markdown', 'Markdown'],
+						['preview', 'Preview'],
+						['keybindings', 'Keybindings'],
+						['files', 'Tags & notebooks'],
+						['advanced', 'Advanced']
+					] as Array<[Tab, string]>).map(([id, label]) => (
+						<button key={id} type="button" className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
+							{label}
+						</button>
+					))}
+				</nav>
+				<div className="preferences-body">
+					{tab === 'appearance' && (
+						<section>
+							<h2>Appearance</h2>
+							<label>
+								Theme
+								<select
+									value={settings.appearance ?? 'system'}
+									onChange={(event) => onUpdate({ appearance: event.target.value as Settings['appearance'] })}
+								>
+									<option value="system">Follow system</option>
+									<option value="dark">Dark</option>
+									<option value="light">Light</option>
+								</select>
+							</label>
+							<label>
+								Editor font size
+								<input type="number" min={10} max={30} value={prefs.fontSize} onChange={(event) => setPref('fontSize', Number(event.target.value))} />
+							</label>
+							<label>
+								Preview font size
+								<input type="number" min={10} max={30} value={settings.preview?.fontSize ?? 15} onChange={(event) => onUpdate({ preview: { ...settings.preview, fontSize: Number(event.target.value) } })} />
+							</label>
+						</section>
+					)}
+					{tab === 'editing' && (
+						<section>
+							<h2>Editing</h2>
+							{toggles.map(([key, label, hint]) => (
+								<div key={key} className="pref-field">
+									<label className="check">
+										<input type="checkbox" checked={prefs[key] as boolean} onChange={(event) => setPref(key, event.target.checked as never)} />
+										{label}
+									</label>
+									<small>{hint}</small>
+								</div>
+							))}
+							<label>Tab size <input type="number" min={1} max={8} value={prefs.tabSize} onChange={(event) => setPref('tabSize', Number(event.target.value))} /></label>
+							<label>Indent unit <input type="number" min={0} max={8} value={prefs.indentUnit} onChange={(event) => setPref('indentUnit', Number(event.target.value))} /></label>
+							<label>Font family <input value={prefs.fontFamily} placeholder="Editor default" onChange={(event) => setPref('fontFamily', event.target.value)} /></label>
+							<label>Font weight <input value={prefs.fontWeight} onChange={(event) => setPref('fontWeight', event.target.value)} /></label>
+							<label>Line height <input type="number" step={0.1} min={1} max={3} value={prefs.lineHeight} onChange={(event) => setPref('lineHeight', Number(event.target.value))} /></label>
+							<label>Cursor scroll margin <input type="number" min={0} max={300} value={prefs.cursorScrollMargin} onChange={(event) => setPref('cursorScrollMargin', Number(event.target.value))} /></label>
+						</section>
+					)}
+					{tab === 'markdown' && (
+						<section>
+							<h2>Markdown</h2>
+							<label>
+								Unordered list bullet
+								<select value={settings.markdown?.bullet ?? '-'} onChange={(event) => onUpdate({ markdown: { ...settings.markdown, bullet: event.target.value } })}>
+									<option value="-">-</option>
+									<option value="*">*</option>
+									<option value="+">+</option>
+								</select>
+							</label>
+							<label>
+								Line wrapping
+								<select
+									value={settings.markdown?.wrapping ?? 'wrap'}
+									onChange={(event) => onUpdate({ markdown: { ...settings.markdown, wrapping: event.target.value as 'wrap' | 'prose' } })}
+								>
+									<option value="wrap">Wrap long lines</option>
+									<option value="prose">Prose only — code blocks and tables stay on one line</option>
+								</select>
+							</label>
+						</section>
+					)}
+					{tab === 'preview' && (
+						<section>
+							<h2>Preview</h2>
+							<label>
+								Scroll past end
+								<input type="checkbox" checked={settings.preview?.scrollPastEnd ?? false} onChange={(event) => onUpdate({ preview: { ...settings.preview, scrollPastEnd: event.target.checked } })} />
+							</label>
+							<p className="hint">View modes are changed with the floating toggle buttons in the viewer.</p>
+						</section>
+					)}
+					{tab === 'keybindings' && (
+						<section>
+							<h2>Keybindings</h2>
+							<p>The searchable keystroke reference is in the command palette (Ctrl+Shift+K).</p>
+							<code>{keymapPath}</code>
+							<p><button type="button" onClick={onResetKeymap}>Reset keybindings to defaults</button></p>
+						</section>
+					)}
+					{tab === 'files' && (
+						<section>
+							<h2>Tags &amp; notebooks</h2>
+							<p className="hint">Stored as plain JSON inside your vault.</p>
+							<h3>Tag colors</h3>
+							{tags.map((tag) => (
+								<label key={tag}>
+									#{tag}
+									<select value={tagColors[tag] ?? 'default'} onChange={(event) => onTagColor(tag, event.target.value)}>
+										{TAG_COLORS.map((color) => <option key={color} value={color}>{color}</option>)}
+									</select>
+								</label>
+							))}
+							<h3>Notebook icons</h3>
+							{notebooks.map((path) => (
+								<label key={path}>
+									{path}
+									<select value={notebookIcons[path] ?? 'folder'} onChange={(event) => onNotebookIcon(path, event.target.value)}>
+										{ICONS.map((icon) => <option key={icon} value={icon}>{icon}</option>)}
+									</select>
+								</label>
+							))}
+						</section>
+					)}
+					{tab === 'advanced' && (
+						<section>
+							<h2>Advanced</h2>
+							<p>Vault: <code>{settings.vaultPath ?? 'none'}</code></p>
+							<p>Settings file: <code>{settingsPath}</code></p>
+							<p><button type="button" onClick={onOpenConfigFolder}>Open config folder</button></p>
+							<p><button type="button" onClick={onResetSettings}>Reset preferences to defaults</button></p>
+						</section>
+					)}
+				</div>
+				<button type="button" className="preferences-close" onClick={onClose}>Close</button>
+			</div>
+		</div>
+	)
+}

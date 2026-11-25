@@ -1,36 +1,93 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ListContext, NoteMeta, SortOrder } from '../../shared/types'
+import type { ListContext, NoteMeta, Settings, SortOrder, ViewMode } from '../../shared/types'
+import { DEFAULT_EDITOR_PREFERENCES, NOTE_STATUSES } from '../../shared/types'
+import {
+	bindingsFor,
+	formatKeystroke,
+	resolveCommand,
+	strokeFromEvent,
+	type Keymap
+} from '../../shared/keymap'
+import {
+	getCommand,
+	listCommands,
+	recordRecent,
+	recentCommands,
+	registerCommands,
+	runCommand,
+	type Command,
+	type CommandContext
+} from './commands'
 import { Editor, type EditorApi } from './Editor'
-import { NoteList } from './NoteList'
-import { Preview } from './Preview'
-import { Sidebar, buildNotebookTree } from './Sidebar'
+import { matchedSelectors } from './keymap-dom'
 import { contextNotes, rangeSelection, searchNotes, sortNotes, splitPinned } from './list'
+import { Palette, type PaletteItem, type PaletteMode } from './Palette'
+import { NoteList } from './NoteList'
+import { Preferences } from './Preferences'
+import { Preview, type PreviewApi } from './Preview'
+import { Sidebar, buildNotebookTree } from './Sidebar'
 import { applyPalette, defaultDark, defaultLight } from './theme'
 
-type Appearance = 'system' | 'dark' | 'light'
+const PALETTE_TITLES: Record<PaletteMode, string> = {
+	commands: 'Commands',
+	notebooks: 'Go to notebook',
+	tags: 'Go to tag',
+	notes: 'Go to note',
+	templates: 'New from template',
+	search: 'Search all notes',
+	bindings: 'Keybindings'
+}
 
 function App(): React.JSX.Element {
 	const [vault, setVault] = useState<string | null>(null)
 	const [notes, setNotes] = useState<NoteMeta[]>([])
 	const [trashed, setTrashed] = useState<NoteMeta[]>([])
 	const [templates, setTemplates] = useState<NoteMeta[]>([])
+	const [settings, setSettings] = useState<Settings>({})
+	const [paths, setPaths] = useState({ settings: '', keymap: '' })
+	const [tagColors, setTagColors] = useState<Record<string, string>>({})
+	const [notebookIcons, setNotebookIcons] = useState<Record<string, string>>({})
 	const [error, setError] = useState<string | null>(null)
 	const [draft, setDraft] = useState('')
 	const [context, setContext] = useState<ListContext>({ kind: 'all' })
-	const [sort, setSort] = useState<SortOrder>('updated-desc')
 	const [query, setQuery] = useState('')
+	const [searchResults, setSearchResults] = useState<NoteMeta[]>([])
 	const [selectedPath, setSelectedPath] = useState<string | null>(null)
 	const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set())
 	const [anchorPath, setAnchorPath] = useState<string | null>(null)
-	const [previewOn, setPreviewOn] = useState(true)
 	const [liveBody, setLiveBody] = useState('')
 	const [readOnlyBody, setReadOnlyBody] = useState<{ path: string; body: string }>({ path: '', body: '' })
-	const [appearance, setAppearance] = useState<Appearance>('system')
+	const [keymap, setKeymap] = useState<Keymap>({})
+	const [palette, setPalette] = useState<PaletteMode | null>(null)
+	const [preferencesOpen, setPreferencesOpen] = useState(false)
+	const [floating, setFloating] = useState(false)
+	const [distractionFree, setDistractionFree] = useState(false)
+	const [showInstructions, setShowInstructions] = useState(false)
+	const [renaming, setRenaming] = useState(false)
+	const [renameDraft, setRenameDraft] = useState('')
+	const [templateTitleFor, setTemplateTitleFor] = useState<string | null>(null)
+	const [blankSlateDismissedFor, setBlankSlateDismissedFor] = useState<string | null>(null)
+	const [bodyLoadedFor, setBodyLoadedFor] = useState<string | null>(null)
+	const [templateTitle, setTemplateTitle] = useState('Untitled')
 	const [systemDark, setSystemDark] = useState(
 		() => window.matchMedia('(prefers-color-scheme: dark)').matches
 	)
 	const editorApi = useRef<EditorApi | null>(null)
+	const previewApi = useRef<PreviewApi | null>(null)
 	const searchRef = useRef<HTMLInputElement | null>(null)
+	const syncLock = useRef(false)
+
+	const viewMode: ViewMode = settings.viewMode ?? 'split'
+
+	const fail = useCallback((message: string): void => setError(message), [])
+
+	const updateSettings = useCallback(
+		(patch: Partial<Settings>): void => {
+			setSettings((current) => ({ ...current, ...patch }))
+			void window.voidnotes.settings.update(patch).then(setSettings).catch((err) => fail(String(err)))
+		},
+		[fail]
+	)
 
 	const refresh = useCallback(async (): Promise<void> => {
 		try {
@@ -48,16 +105,23 @@ function App(): React.JSX.Element {
 		}
 	}, [])
 
-	const fail = useCallback((message: string): void => {
-		setError(message)
-	}, [])
-
-	const handleBodyChange = useCallback((body: string): void => {
-		setLiveBody(body)
-	}, [])
-
 	useEffect(() => {
 		let disposed = false
+		void window.voidnotes.settings.get().then((value) => {
+			if (!disposed) setSettings(value)
+		})
+		void window.voidnotes.settings.path().then((value) => {
+			if (!disposed) setPaths((current) => ({ ...current, settings: value }))
+		})
+		void window.voidnotes.keymap.path().then((value) => {
+			if (!disposed) setPaths((current) => ({ ...current, keymap: value }))
+		})
+		void window.voidnotes.vault.meta('tags').then((value) => {
+			if (!disposed) setTagColors(value)
+		})
+		void window.voidnotes.vault.meta('notebooks').then((value) => {
+			if (!disposed) setNotebookIcons(value)
+		})
 		void window.voidnotes.vault.get().then((path) => {
 			if (disposed) return
 			setVault(path)
@@ -73,16 +137,36 @@ function App(): React.JSX.Element {
 	}, [refresh])
 
 	useEffect(() => {
+		let disposed = false
+		void window.voidnotes.keymap.get().then((map) => {
+			if (!disposed) setKeymap(map)
+		})
+		const unsubscribe = window.voidnotes.keymap.onChanged((map) => {
+			if (!disposed) setKeymap(map)
+		})
+		return () => {
+			disposed = true
+			unsubscribe()
+		}
+	}, [])
+
+	useEffect(() => {
 		const media = window.matchMedia('(prefers-color-scheme: dark)')
 		const onChange = (event: MediaQueryListEvent): void => setSystemDark(event.matches)
 		media.addEventListener('change', onChange)
 		return () => media.removeEventListener('change', onChange)
 	}, [])
 
+	const appearance = settings.appearance ?? 'system'
 	const effectiveAppearance = appearance === 'system' ? (systemDark ? 'dark' : 'light') : appearance
 	useEffect(() => {
 		applyPalette(effectiveAppearance === 'dark' ? defaultDark : defaultLight)
 	}, [effectiveAppearance])
+
+	const editorPrefs = useMemo(
+		() => ({ ...DEFAULT_EDITOR_PREFERENCES, ...settings.editor }),
+		[settings.editor]
+	)
 
 	async function chooseVault(): Promise<void> {
 		try {
@@ -98,22 +182,46 @@ function App(): React.JSX.Element {
 		}
 	}
 
-	async function createNote(): Promise<void> {
+	async function createNote(overrideTitle?: string): Promise<void> {
+		const notebook = context.kind === 'notebook' ? context.path : ''
+		if (overrideTitle !== undefined) {
+			try {
+				const created = await window.voidnotes.notes.create(notebook, overrideTitle)
+				await refresh()
+				setSelectedPath(created.path)
+				setSelectedRows(new Set([created.path]))
+			} catch (err) {
+				setError(String(err))
+			}
+			return
+		}
 		const input = draft.trim().replace(/\/+$/, '')
 		if (!input && context.kind !== 'notebook') {
 			setError('Pick a notebook, or type a title above.')
 			return
 		}
 		const slash = input.lastIndexOf('/')
-		let notebook = context.kind === 'notebook' ? context.path : ''
+		let target = notebook
 		let title = input
 		if (slash >= 0) {
-			notebook = input.slice(0, slash).trim()
+			target = input.slice(0, slash).trim()
 			title = input.slice(slash + 1).trim()
 		}
 		try {
-			await window.voidnotes.notes.create(notebook, title || 'Untitled')
+			const created = await window.voidnotes.notes.create(target, title || 'Untitled')
 			setDraft('')
+			await refresh()
+			setSelectedPath(created.path)
+			setSelectedRows(new Set([created.path]))
+		} catch (err) {
+			setError(String(err))
+		}
+	}
+
+	async function runOnPaths(action: (path: string) => Promise<unknown>, paths: string[]): Promise<void> {
+		try {
+			for (const path of paths) await action(path)
+			setSelectedRows(new Set())
 			await refresh()
 		} catch (err) {
 			setError(String(err))
@@ -121,33 +229,16 @@ function App(): React.JSX.Element {
 	}
 
 	async function togglePinned(paths: string[], pinned: boolean): Promise<void> {
-		try {
-			for (const path of paths) await window.voidnotes.notes.setPinned(path, pinned)
-			await refresh()
-		} catch (err) {
-			setError(String(err))
-		}
+		await runOnPaths((path) => window.voidnotes.notes.setPinned(path, pinned), paths)
 	}
 
 	async function moveNotes(paths: string[], notebook: string): Promise<void> {
-		try {
-			for (const path of paths) await window.voidnotes.notes.move(path, notebook)
-			setSelectedRows(new Set())
-			await refresh()
-		} catch (err) {
-			setError(String(err))
-		}
+		await runOnPaths((path) => window.voidnotes.notes.move(path, notebook), paths)
 	}
 
 	async function trashNotes(paths: string[]): Promise<void> {
-		try {
-			for (const path of paths) await window.voidnotes.notes.trash(path)
-			if (paths.includes(selectedPath ?? '')) setSelectedPath(null)
-			setSelectedRows(new Set())
-			await refresh()
-		} catch (err) {
-			setError(String(err))
-		}
+		if (paths.includes(selectedPath ?? '')) setSelectedPath(null)
+		await runOnPaths((path) => window.voidnotes.notes.trash(path), paths)
 	}
 
 	const tree = useMemo(() => buildNotebookTree(notes), [notes])
@@ -160,10 +251,14 @@ function App(): React.JSX.Element {
 		}
 		return paths(tree)
 	}, [tree])
+	const allTags = useMemo(
+		() => [...new Set(notes.flatMap((note) => note.tags))].sort((a, b) => a.localeCompare(b)),
+		[notes]
+	)
 
 	const visible = useMemo(
-		() => sortNotes(searchNotes(contextNotes(notes, trashed, templates, context), query), sort),
-		[notes, trashed, templates, context, query, sort]
+		() => sortNotes(searchNotes(contextNotes(notes, trashed, templates, context), query), settings.sort ?? 'updated-desc'),
+		[notes, trashed, templates, context, query, settings.sort]
 	)
 
 	/** The pinned section is drawn first; shift-range must follow that order. */
@@ -193,6 +288,30 @@ function App(): React.JSX.Element {
 		}
 	}, [readOnlyPath, fail])
 
+	useEffect(() => {
+		if (viewMode !== 'split' || readOnly) return
+		const editor = document.querySelector<HTMLElement>('.cm-scroller')
+		const preview = document.querySelector<HTMLElement>('.preview')
+		if (!editor || !preview) return
+		const sync = (source: HTMLElement, target: (ratio: number) => void) => (): void => {
+			if (syncLock.current) return
+			syncLock.current = true
+			const max = source.scrollHeight - source.clientHeight
+			target(max > 0 ? source.scrollTop / max : 0)
+			requestAnimationFrame(() => {
+				syncLock.current = false
+			})
+		}
+		const fromEditor = sync(editor, (ratio) => previewApi.current?.setScrollRatio(ratio))
+		const fromPreview = sync(preview, (ratio) => editorApi.current?.setScrollRatio(ratio))
+		editor.addEventListener('scroll', fromEditor)
+		preview.addEventListener('scroll', fromPreview)
+		return () => {
+			editor.removeEventListener('scroll', fromEditor)
+			preview.removeEventListener('scroll', fromPreview)
+		}
+	}, [viewMode, readOnly, selectedPath, notes])
+
 	function selectRow(path: string, event: React.MouseEvent): void {
 		setSelectedPath(path)
 		if (event.shiftKey) {
@@ -216,10 +335,216 @@ function App(): React.JSX.Element {
 		setQuery('')
 	}
 
+	function openNote(path: string): void {
+		chooseContext({ kind: 'all' })
+		setSelectedPath(path)
+		setSelectedRows(new Set([path]))
+	}
+
+	function moveSelection(delta: number): void {
+		if (!selectedPath || display.length === 0) return
+		const index = display.findIndex((note) => note.path === selectedPath)
+		if (index < 0) return
+		const next = display[Math.min(display.length - 1, Math.max(0, index + delta))]
+		if (!next) return
+		setSelectedPath(next.path)
+		setSelectedRows(new Set([next.path]))
+		setAnchorPath(next.path)
+	}
+
 	function cycleAppearance(): void {
-		setAppearance((current) =>
-			current === 'system' ? 'dark' : current === 'dark' ? 'light' : 'system'
-		)
+		updateSettings({
+			appearance: appearance === 'system' ? 'dark' : appearance === 'dark' ? 'light' : 'system'
+		})
+	}
+
+	async function duplicateSelected(): Promise<void> {
+		if (!selectedNote) return
+		try {
+			const copy = await window.voidnotes.notes.duplicate(selectedNote.path)
+			await refresh()
+			setSelectedPath(copy.path)
+			setSelectedRows(new Set([copy.path]))
+		} catch (err) {
+			fail(String(err))
+		}
+	}
+
+	async function commitRename(): Promise<void> {
+		if (!selectedNote || !renameDraft.trim()) {
+			setRenaming(false)
+			return
+		}
+		try {
+			const renamed = await window.voidnotes.notes.rename(selectedNote.path, renameDraft.trim())
+			await refresh()
+			setSelectedPath(renamed.path)
+			setSelectedRows(new Set([renamed.path]))
+		} catch (err) {
+			fail(String(err))
+		}
+		setRenaming(false)
+	}
+
+	async function convertToPlan(): Promise<void> {
+		if (!selectedNote) return
+		try {
+			const dir = await window.voidnotes.settings.chooseDirectory('Choose the project folder')
+			if (!dir) return
+			const file = await window.voidnotes.notes.plan(dir, selectedNote.path)
+			setError(`Plan written to ${file}`)
+		} catch (err) {
+			fail(String(err))
+		}
+	}
+
+	const commandContext: CommandContext = useMemo(
+		() => ({
+			vaultOpen: vault !== null,
+			hasNote: selectedNote !== null,
+			hasSelection: selectedRows.size > 0,
+			noteCount: notes.length,
+			canEdit: selectedNote !== null && !readOnly,
+			paletteOpen: palette !== null
+		}),
+		[vault, selectedNote, selectedRows.size, notes.length, readOnly, palette]
+	)
+
+	useEffect(() => {
+		const commands: Command[] = [
+			{ id: 'palette:toggle', title: 'Command palette', category: 'Palette', run: () => setPalette((open) => (open ? null : 'commands')) },
+			{ id: 'palette:commands', title: 'Show all commands', category: 'Palette', run: () => setPalette('commands') },
+			{ id: 'palette:notebooks', title: 'Go to notebook…', category: 'Palette', when: (c) => c.vaultOpen, run: () => setPalette('notebooks') },
+			{ id: 'palette:tags', title: 'Go to tag…', category: 'Palette', when: (c) => c.vaultOpen, run: () => setPalette('tags') },
+			{ id: 'palette:notes', title: 'Go to note…', category: 'Palette', when: (c) => c.noteCount > 0, run: () => setPalette('notes') },
+			{ id: 'palette:templates', title: 'New note from template…', category: 'Palette', when: (c) => c.vaultOpen, run: () => setPalette('templates') },
+			{ id: 'palette:keybindings', title: 'Keybinding reference', category: 'Palette', run: () => setPalette('bindings') },
+			{ id: 'note:new', title: 'New note', category: 'Note', when: (c) => c.vaultOpen, run: () => { void createNote('Untitled') } },
+			{ id: 'note:trash', title: 'Move note to trash', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { void trashNotes(selectedRows.size > 0 ? [...selectedRows] : [selectedNote?.path ?? '']) } },
+			{ id: 'note:restore', title: 'Restore note from trash', category: 'Note', when: (c) => c.hasNote && readOnly && context.kind === 'trash', run: () => { if (selectedNote) void runOnPaths((path) => window.voidnotes.notes.restore(path), [selectedNote.path]) } },
+			{ id: 'note:duplicate', title: 'Duplicate note', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { void duplicateSelected() } },
+			{ id: 'note:rename', title: 'Rename note', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { setRenameDraft(selectedNote?.title ?? ''); setRenaming(true) } },
+			{ id: 'note:to-plan', title: 'Convert note to plankeeper plan…', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { void convertToPlan() } },
+			...NOTE_STATUSES.map((status) => ({
+				id: `note:status-${status}`,
+				title: `Set status: ${status}`,
+				category: 'Note',
+				when: (c: CommandContext) => c.canEdit,
+				run: () => { if (selectedNote) void window.voidnotes.notes.update(selectedNote.path, { status }).then(() => refresh()) }
+			})),
+			{ id: 'notes:search', title: 'Search all notes', category: 'Notes', when: (c) => c.vaultOpen, run: () => setPalette('search') },
+			{ id: 'notes:select-next', title: 'Select next note', category: 'Notes', when: (c) => c.hasNote, run: () => moveSelection(1) },
+			{ id: 'notes:select-prev', title: 'Select previous note', category: 'Notes', when: (c) => c.hasNote, run: () => moveSelection(-1) },
+			{ id: 'editor:focus', title: 'Focus editor', category: 'Editor', when: (c) => c.canEdit, run: () => document.querySelector<HTMLElement>('.cm-content')?.focus() },
+			{ id: 'editor:find', title: 'Find in note', category: 'Editor', when: (c) => c.canEdit, run: () => editorApi.current?.focusFind() },
+			{ id: 'view:show-editor', title: 'View: editor only', category: 'View', when: (c) => c.hasNote, run: () => updateSettings({ viewMode: 'edit' }) },
+			{ id: 'view:show-side-by-side', title: 'View: side by side', category: 'View', when: (c) => c.hasNote, run: () => updateSettings({ viewMode: 'split' }) },
+			{ id: 'view:show-preview', title: 'View: preview only', category: 'View', when: (c) => c.hasNote, run: () => updateSettings({ viewMode: 'preview' }) },
+			{ id: 'view:toggle-preview', title: 'Toggle preview', category: 'View', when: (c) => c.hasNote, run: () => updateSettings({ viewMode: viewMode === 'edit' ? 'split' : 'edit' }) },
+			{ id: 'view:distraction-free', title: 'Toggle distraction-free', category: 'View', run: () => setDistractionFree((on) => !on) },
+			{ id: 'view:toggle-instructions', title: 'Show/hide agent instructions', category: 'View', run: () => setShowInstructions((on) => !on) },
+			{ id: 'notebook:all', title: 'Show all notes', category: 'Notebook', when: (c) => c.vaultOpen, run: () => chooseContext({ kind: 'all' }) },
+			{ id: 'notebook:go-to', title: 'Go to notebook…', category: 'Notebook', when: (c) => c.vaultOpen, run: () => setPalette('notebooks') },
+			{ id: 'tag:go-to', title: 'Go to tag…', category: 'Tag', when: (c) => c.vaultOpen, run: () => setPalette('tags') },
+			{ id: 'trash:empty', title: 'Empty trash', category: 'Trash', when: (c) => c.vaultOpen, run: () => { void runOnPaths(async () => { await window.voidnotes.notes.emptyTrash() }, ['']) } },
+			{ id: 'app:choose-vault', title: 'Choose vault folder', category: 'App', run: () => { void chooseVault() } },
+			{ id: 'app:cycle-theme', title: 'Cycle appearance', category: 'App', run: cycleAppearance },
+			{ id: 'app:preferences', title: 'Preferences', category: 'App', run: () => setPreferencesOpen(true) }
+		]
+		return registerCommands(commands)
+	})
+
+	useEffect(() => {
+		function onKeyDown(event: KeyboardEvent): void {
+			if (event.defaultPrevented) return
+			const target = event.target instanceof Element ? event.target : document.body
+			const id = resolveCommand(keymap, strokeFromEvent(event), matchedSelectors(target, keymap))
+			if (!id || !getCommand(id)) return
+			event.preventDefault()
+			event.stopPropagation()
+			void runCommand(id, commandContext).then((ran) => {
+				if (ran) recordRecent(id)
+			})
+		}
+		document.addEventListener('keydown', onKeyDown, true)
+		return () => document.removeEventListener('keydown', onKeyDown, true)
+	}, [keymap, commandContext])
+
+	const paletteItems = useMemo<PaletteItem[]>(() => {
+		if (palette === null) return []
+		const available = listCommands(commandContext)
+		if (palette === 'bindings') {
+			const rows: PaletteItem[] = []
+			for (const [selector, bindings] of Object.entries(keymap)) {
+				for (const [stroke, id] of Object.entries(bindings)) {
+					if (id === 'unset!') continue
+					const title = available.find((command) => command.id === id)?.title ?? id
+					rows.push({ id: `${selector}:${stroke}:${id}`, label: `${formatKeystroke(stroke)}  ${title}`, detail: selector })
+				}
+			}
+			return rows
+		}
+		if (palette === 'commands') {
+			return available.map((command) => {
+				const first = bindingsFor(keymap, command.id)[0]
+				return { id: command.id, label: command.title, detail: command.category, hint: first ? formatKeystroke(first.stroke) : undefined }
+			})
+		}
+		if (palette === 'notebooks') {
+			return [{ id: '', label: 'Vault root', detail: 'Notebook' }, ...notebooks.map((path) => ({ id: path, label: path, detail: 'Notebook' }))]
+		}
+		if (palette === 'tags') return allTags.map((tag) => ({ id: tag, label: tag, detail: 'Tag' }))
+		if (palette === 'templates') {
+			return templates.map((note) => ({ id: note.path, label: note.title, detail: note.description ?? 'Template' }))
+		}
+		if (palette === 'search') {
+			return searchResults.map((note) => ({ id: note.path, label: note.title, detail: note.notebook || note.excerpt }))
+		}
+		return notes.map((note) => ({ id: note.path, label: note.title, detail: note.notebook || 'Vault root' }))
+	}, [palette, commandContext, keymap, notebooks, allTags, templates, searchResults, notes])
+
+	function pick(item: PaletteItem): void {
+		setPalette(null)
+		if (palette === 'commands') {
+			queueMicrotask(() => {
+				void runCommand(item.id, commandContext).then((ran) => {
+					if (ran) recordRecent(item.id)
+				})
+			})
+		} else if (palette === 'notebooks') {
+			chooseContext(item.id ? { kind: 'notebook', path: item.id } : { kind: 'all' })
+		} else if (palette === 'tags') {
+			chooseContext({ kind: 'tag', tag: item.id })
+		} else if (palette === 'notes' || palette === 'search') {
+			openNote(item.id)
+		} else if (palette === 'templates') {
+			setTemplateTitle('Untitled')
+			setTemplateTitleFor(item.id)
+		}
+	}
+
+	async function onGlobalSearch(query: string): Promise<void> {
+		if (!query.trim()) {
+			setSearchResults([])
+			return
+		}
+		try {
+			setSearchResults(await window.voidnotes.notes.search(query))
+		} catch (err) {
+			fail(String(err))
+		}
+	}
+
+	function setTagColor(tag: string, color: string): void {
+		const next = { ...tagColors, [tag]: color }
+		setTagColors(next)
+		void window.voidnotes.vault.writeMeta('tags', next).catch((err) => fail(String(err)))
+	}
+
+	function setNotebookIcon(path: string, icon: string): void {
+		const next = { ...notebookIcons, [path]: icon }
+		setNotebookIcons(next)
+		void window.voidnotes.vault.writeMeta('notebooks', next).catch((err) => fail(String(err)))
 	}
 
 	if (!vault) {
@@ -227,16 +552,28 @@ function App(): React.JSX.Element {
 			<main className="welcome">
 				<h1>voidnotes</h1>
 				<p>Pick a folder to keep your notes in. Plain markdown files — any editor works.</p>
-				<button type="button" onClick={() => void chooseVault()}>
-					Choose folder
-				</button>
+				<button type="button" onClick={() => void chooseVault()}>Choose folder</button>
 				{error && <p className="error">{error}</p>}
 			</main>
 		)
 	}
 
+	const showEditor = viewMode !== 'preview' && (!readOnly || viewMode === 'edit')
+	const showPreview = viewMode !== 'edit' || readOnly
+	const showBlankSlate =
+		templates.length > 0 &&
+		selectedNote !== null &&
+		!readOnly &&
+		blankSlateDismissedFor !== selectedNote.path &&
+		bodyLoadedFor === selectedNote.path &&
+		liveBody.trim() === ''
+
 	return (
-		<main className="shell">
+		<main
+			className={`shell${distractionFree ? ' distraction' : ''}`}
+			onMouseMove={() => setFloating(true)}
+			onMouseLeave={() => setFloating(false)}
+		>
 			<Sidebar
 				vaultPath={vault}
 				tree={tree}
@@ -244,8 +581,11 @@ function App(): React.JSX.Element {
 				trashed={trashed}
 				templates={templates}
 				context={context}
+				tagColors={tagColors}
+				notebookIcons={notebookIcons}
 				onContext={chooseContext}
 				onChooseVault={() => void chooseVault()}
+				onOpenPalette={() => setPalette('commands')}
 				appearance={appearance}
 				onCycleAppearance={cycleAppearance}
 				onTabToNotes={() => searchRef.current?.focus()}
@@ -257,8 +597,9 @@ function App(): React.JSX.Element {
 				notes={visible}
 				display={display}
 				notebooks={notebooks}
-				sort={sort}
-				onSort={setSort}
+				tagColors={tagColors}
+				sort={settings.sort ?? 'updated-desc'}
+				onSort={(order: SortOrder) => updateSettings({ sort: order })}
 				query={query}
 				onQuery={setQuery}
 				searchRef={searchRef}
@@ -269,6 +610,7 @@ function App(): React.JSX.Element {
 				onTogglePinned={(paths, pinned) => void togglePinned(paths, pinned)}
 				onMove={(paths, notebook) => void moveNotes(paths, notebook)}
 				onTrash={(paths) => void trashNotes(paths)}
+				onEmptyTrash={() => void runOnPaths(async () => { await window.voidnotes.notes.emptyTrash() }, [''])}
 				draft={draft}
 				onDraft={setDraft}
 				onCreate={() => void createNote()}
@@ -278,44 +620,88 @@ function App(): React.JSX.Element {
 				{selectedNote ? (
 					<>
 						<div className="viewer-bar">
-							<h2 title={selectedNote.path}>{selectedNote.title}</h2>
+							{renaming ? (
+								<input
+									autoFocus
+									value={renameDraft}
+									onChange={(event) => setRenameDraft(event.target.value)}
+									onBlur={() => void commitRename()}
+									onKeyDown={(event) => {
+										if (event.key === 'Enter') void commitRename()
+										if (event.key === 'Escape') setRenaming(false)
+									}}
+								/>
+							) : (
+								<h2 title={selectedNote.path}>{selectedNote.title}</h2>
+							)}
 							{readOnly && <span className="viewer-tag">In trash / template</span>}
+							{selectedNote.template && <span className="viewer-tag">Template</span>}
 							<span className="grow" />
 							{!readOnly && (
-								<button
-									type="button"
-									className="row-trash"
-									onClick={() => void trashNotes([selectedNote.path])}
-								>
-									Trash
-								</button>
+								<>
+									<button type="button" onClick={() => { setRenameDraft(selectedNote.title); setRenaming(true) }}>Rename</button>
+									<button type="button" onClick={() => void duplicateSelected()}>Duplicate</button>
+									<button type="button" className="row-trash" onClick={() => void trashNotes([selectedNote.path])}>Trash</button>
+								</>
 							)}
-							<button type="button" onClick={() => setPreviewOn((on) => !on)}>
-								{previewOn ? 'Hide preview' : 'Show preview'}
-							</button>
+							{context.kind === 'trash' && (
+								<>
+									<button type="button" onClick={() => void runOnPaths((p) => window.voidnotes.notes.restore(p), [selectedNote.path])}>Restore</button>
+									<button type="button" className="row-trash" onClick={() => void runOnPaths(async () => {
+										await window.voidnotes.notes.emptyTrash()
+									}, [''])}>Delete forever</button>
+								</>
+							)}
 						</div>
-						<div className={`panes${readOnly || !previewOn ? ' single' : ''}`}>
-							{!readOnly && (
+						<div className={`panes${!showEditor || !showPreview ? ' single' : ''}`}>
+							{showEditor && showBlankSlate ? (
+								<div className="blank-slate">
+									<p>This note is empty.</p>
+									<button type="button" onClick={() => setPalette('templates')}>Choose a template</button>
+									<button type="button" onClick={() => setBlankSlateDismissedFor(selectedNote.path)}>Start writing</button>
+								</div>
+							) : showEditor && (
 								<Editor
 									key={selectedNote.path}
 									path={selectedNote.path}
+									note={selectedNote}
+									allTags={allTags}
+									notebooks={notebooks}
+									prefs={editorPrefs}
+									bullet={settings.markdown?.bullet ?? '-'}
+									showInstructions={showInstructions}
 									onSaved={() => void refresh()}
+									onFrontmatter={() => void refresh()}
+									onMoveNote={(notebook) => void moveNotes([selectedNote.path], notebook)}
 									onError={fail}
-									onBodyChange={handleBodyChange}
+									onBodyChange={(body) => {
+									setLiveBody(body)
+									setBodyLoadedFor(selectedNote.path)
+								}}
 									apiRef={editorApi}
 								/>
 							)}
-							{(previewOn || readOnly) && (
+							{showPreview && (
 								<Preview
-									body={
-										readOnly && readOnlyPath !== null && readOnlyBody.path === readOnlyPath
-											? readOnlyBody.body
-											: liveBody
-									}
+									body={readOnly && readOnlyPath !== null && readOnlyBody.path === readOnlyPath ? readOnlyBody.body : liveBody}
+									notes={notes}
+									showInstructions={showInstructions}
+									fontSize={settings.preview?.fontSize ?? 15}
+									scrollPastEnd={settings.preview?.scrollPastEnd ?? false}
 									onToggleTask={(index) => editorApi.current?.flipTask(index)}
+									onOpenNote={openNote}
+									onResizeImage={(src, width) => editorApi.current?.setImageWidth(src, width)}
+									apiRef={previewApi}
 								/>
 							)}
 						</div>
+						{floating && !distractionFree && (
+							<div className="floating-view">
+								<button type="button" className={viewMode === 'edit' ? 'active' : ''} onClick={() => updateSettings({ viewMode: 'edit' })}>Edit</button>
+								<button type="button" className={viewMode === 'split' ? 'active' : ''} onClick={() => updateSettings({ viewMode: 'split' })}>Split</button>
+								<button type="button" className={viewMode === 'preview' ? 'active' : ''} onClick={() => updateSettings({ viewMode: 'preview' })}>Preview</button>
+							</div>
+						)}
 					</>
 				) : (
 					<div className="placeholder">
@@ -324,6 +710,83 @@ function App(): React.JSX.Element {
 				)}
 				{error && <p className="error viewer-error">{error}</p>}
 			</section>
+
+			{palette && (
+				<Palette
+					key={palette}
+					title={PALETTE_TITLES[palette]}
+					items={paletteItems}
+					recentIds={palette === 'commands' ? recentCommands() : []}
+					readOnly={palette === 'bindings'}
+					skipFilter={palette === 'search'}
+					onQueryChange={palette === 'search' ? (q) => void onGlobalSearch(q) : undefined}
+					onPick={pick}
+					onClose={() => setPalette(null)}
+				/>
+			)}
+			{templateTitleFor && (
+				<div className="palette-backdrop" onMouseDown={(event) => {
+					if (event.target === event.currentTarget) setTemplateTitleFor(null)
+				}}>
+					<div className="template-dialog" role="dialog" aria-label="New note from template">
+						<h2>New note from template</h2>
+						<input
+							autoFocus
+							value={templateTitle}
+							onChange={(event) => setTemplateTitle(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === 'Enter') {
+									const notebook = context.kind === 'notebook' ? context.path : ''
+									void window.voidnotes.notes.createFromTemplate(templateTitleFor, notebook, templateTitle || 'Untitled')
+										.then((created) => {
+											setTemplateTitleFor(null)
+											void refresh().then(() => openNote(created.path))
+										})
+										.catch((err) => fail(String(err)))
+								}
+								if (event.key === 'Escape') setTemplateTitleFor(null)
+							}}
+						/>
+						<div className="template-dialog-actions">
+							<button type="button" onClick={() => setTemplateTitleFor(null)}>Cancel</button>
+							<button type="button" onClick={() => {
+								const notebook = context.kind === 'notebook' ? context.path : ''
+								void window.voidnotes.notes.createFromTemplate(templateTitleFor, notebook, templateTitle || 'Untitled')
+									.then((created) => {
+										setTemplateTitleFor(null)
+										void refresh().then(() => openNote(created.path))
+									})
+									.catch((err) => fail(String(err)))
+							}}>Create</button>
+						</div>
+					</div>
+				</div>
+			)}
+
+			{preferencesOpen && (
+				<Preferences
+					settings={settings}
+					settingsPath={paths.settings}
+					keymapPath={paths.keymap}
+					tags={allTags}
+					notebooks={notebooks}
+					tagColors={tagColors}
+					notebookIcons={notebookIcons}
+					onUpdate={updateSettings}
+					onOpenConfigFolder={() => {
+						void window.voidnotes.settings.openConfigFolder().catch((err) => fail(String(err)))
+					}}
+					onResetSettings={() => {
+						void window.voidnotes.settings.reset().then((next) => setSettings(next)).catch((err) => fail(String(err)))
+					}}
+					onResetKeymap={() => {
+						void window.voidnotes.keymap.reset().catch((err) => fail(String(err)))
+					}}
+					onTagColor={setTagColor}
+					onNotebookIcon={setNotebookIcon}
+					onClose={() => setPreferencesOpen(false)}
+				/>
+			)}
 		</main>
 	)
 }

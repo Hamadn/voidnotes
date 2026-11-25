@@ -72,6 +72,12 @@ interface Row {
 	chevron?: boolean
 	path?: string
 	tag?: string
+	iconName?: string
+}
+
+function NotebookGlyph({ name }: { name?: string }): React.JSX.Element {
+	if (!name || name === 'folder') return <FolderIcon />
+	return <span className="notebook-glyph">{name.charAt(0).toUpperCase()}</span>
 }
 
 interface SidebarProps {
@@ -81,8 +87,11 @@ interface SidebarProps {
 	trashed: NoteMeta[]
 	templates: NoteMeta[]
 	context: ListContext
+	tagColors: Record<string, string>
+	notebookIcons: Record<string, string>
 	onContext: (context: ListContext) => void
 	onChooseVault: () => void
+	onOpenPalette: () => void
 	appearance: 'system' | 'dark' | 'light'
 	onCycleAppearance: () => void
 	/** Tab from the sidebar lands in the note-list search field. */
@@ -93,7 +102,8 @@ function flattenTree(
 	nodes: NotebookNode[],
 	depth: number,
 	collapsed: Set<string>,
-	out: Row[]
+	out: Row[],
+	notebookIcons: Record<string, string>
 ): void {
 	for (const node of nodes) {
 		out.push({
@@ -104,9 +114,10 @@ function flattenTree(
 			count: node.count,
 			icon: <FolderIcon />,
 			chevron: node.children.length > 0,
-			path: node.path
+			path: node.path,
+			iconName: notebookIcons[node.path]
 		})
-		if (!collapsed.has(node.path)) flattenTree(node.children, depth + 1, collapsed, out)
+		if (!collapsed.has(node.path)) flattenTree(node.children, depth + 1, collapsed, out, notebookIcons)
 	}
 }
 
@@ -117,8 +128,11 @@ export function Sidebar({
 	trashed,
 	templates,
 	context,
+	tagColors,
+	notebookIcons,
 	onContext,
 	onChooseVault,
+	onOpenPalette,
 	appearance,
 	onCycleAppearance,
 	onTabToNotes
@@ -142,7 +156,7 @@ export function Sidebar({
 				icon: <AllNotesIcon />
 			}
 		]
-		flattenTree(tree, 0, collapsed, out)
+		flattenTree(tree, 0, collapsed, out, notebookIcons)
 		for (const [tag, count] of [...tagCounts].sort(
 			(a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
 		)) {
@@ -152,7 +166,7 @@ export function Sidebar({
 				context: { kind: 'tag', tag },
 				depth: 0,
 				count,
-				icon: <span className={`tag-dot tag-${TAG_COLOR_NAMES[tagColorIndex(tag)]}`} />,
+				icon: <span className={`tag-dot tag-${tagColors[tag] ?? TAG_COLOR_NAMES[tagColorIndex(tag)]}`} />,
 				tag
 			})
 		}
@@ -175,7 +189,7 @@ export function Sidebar({
 			icon: <TrashIcon />
 		})
 		return out
-	}, [tree, notes, trashed.length, templates.length, collapsed])
+	}, [tree, notes, trashed.length, templates.length, collapsed, tagColors, notebookIcons])
 
 	const active = contextKey(context)
 
@@ -220,6 +234,9 @@ export function Sidebar({
 					{vaultName}
 				</strong>
 				<div className="sidebar-actions">
+					<button type="button" onClick={onOpenPalette} title="Commands">
+						Commands
+					</button>
 					<button type="button" onClick={onCycleAppearance} title="Cycle theme">
 						{appearance === 'system' ? 'System' : appearance === 'dark' ? 'Dark' : 'Light'}
 					</button>
@@ -246,7 +263,7 @@ export function Sidebar({
 							onContext(row.context)
 						}}
 					>
-						{row.chevron ? (
+						{row.chevron && (
 							<button
 								type="button"
 								className={`tree-chevron${collapsed.has(row.path ?? '') ? '' : ' open'}`}
@@ -258,9 +275,10 @@ export function Sidebar({
 							>
 								<ChevronIcon />
 							</button>
-						) : (
-							<span className="tree-icon">{row.icon}</span>
 						)}
+						<span className="tree-icon">
+							{row.path ? <NotebookGlyph name={row.iconName} /> : row.icon}
+						</span>
 						<span className="tree-name" title={row.tag ? `#${row.label}` : row.label}>
 							{row.tag ? `#${row.label}` : row.label}
 						</span>

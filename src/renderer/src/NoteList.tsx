@@ -13,6 +13,7 @@ interface NoteListProps {
 	/** The same notes in display order, with pinned rows first. */
 	display: NoteMeta[]
 	notebooks: string[]
+	tagColors: Record<string, string>
 	sort: SortOrder
 	onSort: (order: SortOrder) => void
 	query: string
@@ -25,6 +26,7 @@ interface NoteListProps {
 	onTogglePinned: (paths: string[], pinned: boolean) => void
 	onMove: (paths: string[], notebook: string) => void
 	onTrash: (paths: string[]) => void
+	onEmptyTrash: () => void
 	draft: string
 	onDraft: (value: string) => void
 	onCreate: () => void
@@ -32,13 +34,14 @@ interface NoteListProps {
 
 interface RowsProps {
 	notes: NoteMeta[]
+	tagColors: Record<string, string>
 	selectedPath: string | null
 	selectedRows: Set<string>
 	onSelectRow: (path: string, event: React.MouseEvent) => void
 	onTag: (tag: string) => void
 }
 
-function Rows({ notes, selectedPath, selectedRows, onSelectRow, onTag }: RowsProps): React.JSX.Element {
+function Rows({ notes, tagColors, selectedPath, selectedRows, onSelectRow, onTag }: RowsProps): React.JSX.Element {
 	return (
 		<>
 			{notes.map((note) => (
@@ -69,7 +72,7 @@ function Rows({ notes, selectedPath, selectedRows, onSelectRow, onTag }: RowsPro
 									onTag(tag)
 								}}
 							>
-								<span className={`tag-dot tag-${TAG_COLOR_NAMES[tagColorIndex(tag)]}`} />
+								<span className={`tag-dot tag-${tagColors[tag] ?? TAG_COLOR_NAMES[tagColorIndex(tag)]}`} />
 								{tag}
 							</button>
 						))}
@@ -87,6 +90,7 @@ export function NoteList({
 	notes,
 	display,
 	notebooks,
+	tagColors,
 	sort,
 	onSort,
 	query,
@@ -99,6 +103,7 @@ export function NoteList({
 	onTogglePinned,
 	onMove,
 	onTrash,
+	onEmptyTrash,
 	draft,
 	onDraft,
 	onCreate
@@ -132,6 +137,11 @@ export function NoteList({
 						))}
 					</select>
 				</div>
+				{context.kind === 'trash' && (
+					<div className="list-create">
+						<button type="button" onClick={onEmptyTrash}>Empty trash</button>
+					</div>
+				)}
 				<div className="list-create">
 					<input
 						value={draft}
@@ -183,6 +193,7 @@ export function NoteList({
 						<div className="section-header">Pinned</div>
 						<Rows
 							notes={pinned}
+							tagColors={tagColors}
 							selectedPath={selectedPath}
 							selectedRows={selectedRows}
 							onSelectRow={onSelectRow}
@@ -193,6 +204,7 @@ export function NoteList({
 				)}
 				<Rows
 					notes={showPinnedSection ? rest : notes}
+					tagColors={tagColors}
 					selectedPath={selectedPath}
 					selectedRows={selectedRows}
 					onSelectRow={onSelectRow}

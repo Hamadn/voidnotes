@@ -1,5 +1,6 @@
 import { Marked, type Tokens } from 'marked'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import type { NoteMeta } from '../../shared/types'
 import { parseCodeBlockInfo } from '../../shared/codeblock'
 
 const RENDER_DEBOUNCE_MS = 150
@@ -24,7 +25,6 @@ function escapeHtml(text: string): string {
 const ALERT_KINDS = ['note', 'tip', 'important', 'warning', 'caution']
 
 const renderer = {
-	/** Fenced code block with a header bar fed by the info-string attributes. */
 	code(token: Tokens.Code): string {
 		const info = parseCodeBlockInfo(token.lang ?? '')
 		const name = info.attrs['title'] ?? info.attrs['filename'] ?? ''
@@ -42,7 +42,6 @@ const renderer = {
 const marked = new Marked({ gfm: true })
 marked.use({ renderer })
 
-/** Turn `> [!NOTE]`-style blockquotes into styled alert boxes. */
 function upgradeAlerts(host: HTMLElement): void {
 	for (const blockquote of [...host.querySelectorAll('blockquote')]) {
 		const first = blockquote.firstElementChild
@@ -50,8 +49,6 @@ function upgradeAlerts(host: HTMLElement): void {
 		const text = (first.textContent ?? '').trim()
 		const kind = ALERT_KINDS.find((k) => text.startsWith(`[!${k.toUpperCase()}]`))
 		if (!kind) continue
-
-		// strip the marker from the first text node, keeping inline markdown
 		const textNode = first.firstChild
 		if (textNode?.nodeType === Node.TEXT_NODE) {
 			textNode.textContent = (textNode.textContent ?? '').replace(
@@ -60,7 +57,6 @@ function upgradeAlerts(host: HTMLElement): void {
 			)
 		}
 		if (!(first.textContent ?? '').trim()) first.remove()
-
 		const alert = document.createElement('div')
 		alert.className = `alert alert-${kind}`
 		const title = document.createElement('div')
@@ -72,21 +68,44 @@ function upgradeAlerts(host: HTMLElement): void {
 	}
 }
 
-interface PreviewProps {
-	/** Markdown body to render (live, debounced). */
-	body: string
-	/** Called with the index of the clicked task checkbox, in document order. */
-	onToggleTask: (index: number) => void
+export interface PreviewApi {
+	getScrollRatio: () => number
+	setScrollRatio: (ratio: number) => void
 }
 
-/** Read-only rendered preview of the note body. */
-export function Preview({ body, onToggleTask }: PreviewProps): React.JSX.Element {
+interface PreviewProps {
+	body: string
+	notes: NoteMeta[]
+	showInstructions: boolean
+	fontSize: number
+	scrollPastEnd: boolean
+	onToggleTask: (index: number) => void
+	onOpenNote: (path: string) => void
+	onResizeImage: (src: string, width: number) => void
+	apiRef?: RefObject<PreviewApi | null>
+}
+
+export function Preview({
+	body,
+	notes,
+	showInstructions,
+	fontSize,
+	scrollPastEnd,
+	onToggleTask,
+	onOpenNote,
+	onResizeImage,
+	apiRef
+}: PreviewProps): React.JSX.Element {
 	const hostRef = useRef<HTMLDivElement | null>(null)
-	const toggleRef = useRef(onToggleTask)
+	const callbacks = useRef({ onToggleTask, onOpenNote, onResizeImage })
+	const [findOpen, setFindOpen] = useState(false)
+	const [findQuery, setFindQuery] = useState('')
+	const [findIndex, setFindIndex] = useState(0)
+	const [hits, setHits] = useState<HTMLElement[]>([])
 
 	useEffect(() => {
-		toggleRef.current = onToggleTask
-	}, [onToggleTask])
+		callbacks.current = { onToggleTask, onOpenNote, onResizeImage }
+	}, [onToggleTask, onOpenNote, onResizeImage])
 
 	useEffect(() => {
 		const timer = setTimeout(() => {
@@ -94,22 +113,151 @@ export function Preview({ body, onToggleTask }: PreviewProps): React.JSX.Element
 			if (!host) return
 			host.innerHTML = marked.parse(body, { async: false })
 			upgradeAlerts(host)
-			// checkboxes click back into the source via the editor
-			host.querySelectorAll('li input[type="checkbox"]').forEach((box, index) => {
-				const input = box as HTMLInputElement
-				input.disabled = false
-				input.addEventListener('change', () => toggleRef.current(index))
+			if (!showInstructions) {
+				for (const block of host.querySelectorAll('blockquote')) {
+					if (/^\s*#\s*!(Instructions|Example)/i.test(block.textContent ?? '')) {
+						;(block as HTMLElement).style.display = 'none'
+					}
+				}
+			}
+			host.querySelectorAll<HTMLInputElement>('li input[type="checkbox"]').forEach((box, index) => {
+				box.disabled = false
+				box.addEventListener('change', () => callbacks.current.onToggleTask(index))
 			})
-			// links open in the system browser, never in the preview
-			host.querySelectorAll('a[href]').forEach((anchor) => {
+			host.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((anchor) => {
 				anchor.addEventListener('click', (event) => {
-					event.preventDefault()
-					window.open((anchor as HTMLAnchorElement).href, '_blank')
+					const raw = decodeURIComponent(anchor.getAttribute('href') ?? '')
+					const clean = (raw.split('#')[0] ?? '').replace(/^\.\//, '')
+					const match = notes.find(
+						(note) => note.path === clean || note.path.endsWith(`/${clean}`)
+					)
+					if (clean.endsWith('.md') && match) {
+						event.preventDefault()
+						callbacks.current.onOpenNote(match.path)
+					} else {
+						event.preventDefault()
+						window.open(anchor.href, '_blank')
+					}
 				})
 			})
+			host.querySelectorAll<HTMLImageElement>('img').forEach((image) => {
+				image.draggable = false
+				const handle = document.createElement('span')
+				handle.className = 'image-resize-handle'
+				handle.title = 'Drag to resize'
+				image.insertAdjacentElement('afterend', handle)
+				let startX = 0
+				let startWidth = 0
+				const move = (event: PointerEvent): void => {
+					image.style.width = `${Math.max(40, startWidth + event.clientX - startX)}px`
+				}
+				const up = (): void => {
+					document.removeEventListener('pointermove', move)
+					document.removeEventListener('pointerup', up)
+					const width = Math.round(image.getBoundingClientRect().width)
+					image.style.width = ''
+					callbacks.current.onResizeImage(image.getAttribute('src') ?? '', width)
+				}
+				handle.addEventListener('pointerdown', (event) => {
+					event.preventDefault()
+					startX = event.clientX
+					startWidth = image.getBoundingClientRect().width
+					document.addEventListener('pointermove', move)
+					document.addEventListener('pointerup', up)
+				})
+			})
+			if (findQuery.trim()) {
+	const found: HTMLElement[] = []
+	const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
+	const nodes: Text[] = []
+	while (walker.nextNode()) nodes.push(walker.currentNode as Text)
+	for (const node of nodes) {
+		const text = node.textContent ?? ''
+		const lower = text.toLowerCase()
+		const needle = findQuery.toLowerCase()
+		const positions: number[] = []
+		let start = 0
+		while (start < text.length) {
+			const at = lower.indexOf(needle, start)
+			if (at < 0) break
+			positions.push(at)
+			start = at + needle.length
+		}
+		// wrap from the end so earlier offsets stay valid
+		for (const at of positions.reverse()) {
+			const range = document.createRange()
+			range.setStart(node, at)
+			range.setEnd(node, at + needle.length)
+			const mark = document.createElement('mark')
+			mark.className = 'preview-hit'
+			range.surroundContents(mark)
+			found.push(mark)
+		}
+	}
+				setHits(found)
+			}
 		}, RENDER_DEBOUNCE_MS)
 		return () => clearTimeout(timer)
-	}, [body])
+	}, [body, notes, showInstructions, findQuery])
 
-	return <div className="preview" ref={hostRef} />
+	useEffect(() => {
+		const active = findQuery.trim() ? hits : []
+	active.forEach((hit, index) => hit.classList.toggle('current', index === findIndex))
+	active[findIndex]?.scrollIntoView({ block: 'nearest' })
+	}, [hits, findIndex, findQuery])
+
+	useEffect(() => {
+		if (!apiRef) return undefined
+		apiRef.current = {
+			getScrollRatio: () => {
+				const host = hostRef.current
+				if (!host) return 0
+				const max = host.scrollHeight - host.clientHeight
+				return max > 0 ? host.scrollTop / max : 0
+			},
+			setScrollRatio: (ratio: number) => {
+				const host = hostRef.current
+				if (!host) return
+				host.scrollTop = ratio * (host.scrollHeight - host.clientHeight)
+			}
+		}
+		return () => {
+			apiRef.current = null
+		}
+	}, [apiRef])
+
+	return (
+		<div className="preview-wrap">
+			{findOpen && (
+				<div className="find-bar preview-find">
+					<input
+						aria-label="Find in preview"
+						placeholder="Find in preview"
+						value={findQuery}
+						onChange={(event) => {
+							setFindQuery(event.target.value)
+							setFindIndex(0)
+						}}
+					/>
+					<span className="find-count">{findQuery.trim() && hits.length ? `${findIndex + 1}/${hits.length}` : '0'}</span>
+					<button type="button" onClick={() => setFindIndex((i) => (i - 1 + hits.length) % Math.max(1, hits.length))} disabled={!findQuery.trim() || !hits.length}>↑</button>
+					<button type="button" onClick={() => setFindIndex((i) => (i + 1) % Math.max(1, hits.length))} disabled={!findQuery.trim() || !hits.length}>↓</button>
+					<button type="button" onClick={() => setFindOpen(false)}>×</button>
+				</div>
+			)}
+			<div
+				className="preview"
+				ref={hostRef}
+				style={{ fontSize: `${fontSize}px`, paddingBottom: scrollPastEnd ? '40vh' : undefined }}
+			/>
+			<button
+				type="button"
+				className="preview-find-toggle"
+				title="Find in preview"
+				onClick={() => setFindOpen((open) => !open)}
+			>
+				Find
+			</button>
+		</div>
+	)
 }
