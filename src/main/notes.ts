@@ -85,10 +85,17 @@ export function buildNoteMeta(relPath: string, raw: string, born: Date, modified
 		typeof data['title'] === 'string' && data['title'].trim()
 			? data['title'].trim()
 			: (firstHeading(content) ?? fallbackTitle)
+	const template = data['_template']
+	const description =
+		typeof template === 'object' && template !== null && typeof (template as Record<string, unknown>)['description'] === 'string'
+			? ((template as Record<string, unknown>)['description'] as string)
+			: undefined
 	return {
 		path: relPath,
 		notebook: dirname(relPath) === '.' ? '' : dirname(relPath),
 		title,
+		description,
+		template: typeof data['template'] === 'string' ? data['template'] : undefined,
 		tags: normalizeTags(data['tags']),
 		status: normalizeStatus(data['status']),
 		pinned: data['pinned'] === true,
@@ -106,6 +113,46 @@ export function byUpdatedDesc(a: NoteMeta, b: NoteMeta): number {
 export function splitNote(raw: string): { frontmatter: Record<string, unknown>; body: string } {
 	const parsed = matter(raw)
 	return { frontmatter: parsed.data, body: parsed.content }
+}
+
+/** Merge frontmatter fields into a raw file, leaving the body verbatim. */
+export function applyFrontmatter(raw: string, patch: Record<string, unknown>): string {
+	const parsed = matter(raw)
+	const data: Record<string, unknown> = { ...parsed.data }
+	for (const [key, value] of Object.entries(patch)) {
+		if (value === undefined) delete data[key]
+		else data[key] = value
+	}
+	return matter.stringify(parsed.content, data)
+}
+
+/** Plain words from a body, used by the in-memory full-text index. */
+export function searchableText(body: string): string {
+	return body
+		.replace(/```[\s\S]*?```/g, ' ')
+		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+		.replace(/[*_~`>#|[\]()]/g, ' ')
+		.toLowerCase()
+}
+
+/** Read every note's full text to build the search index. */
+export async function scanFull(root: string): Promise<Array<{ path: string; text: string }>> {
+	const out: Array<{ path: string; text: string }> = []
+	async function walk(rel: string): Promise<void> {
+		for (const entry of await readdir(join(root, rel), { withFileTypes: true })) {
+			if (entry.name.startsWith('.')) continue
+			const child = rel ? `${rel}/${entry.name}` : entry.name
+			if (entry.isDirectory()) await walk(child)
+			else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') {
+				const raw = await readFile(join(root, child), 'utf8')
+				const { data, content } = matter(raw)
+				const title = typeof data['title'] === 'string' ? data['title'] : ''
+				out.push({ path: child, text: `${title} ${searchableText(content)}`.toLowerCase() })
+			}
+		}
+	}
+	await walk('')
+	return out
 }
 
 /** Notes in one directory (used for `.trash/` and `.vault/templates/`). */

@@ -1,21 +1,31 @@
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
-import { resolve } from 'node:path'
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import matter from 'gray-matter'
-import { buildNoteMeta, scanDirectory, scanVault, slugifyFilename, uniquePath } from './notes'
+import {
+	applyFrontmatter,
+	buildNoteMeta,
+	scanDirectory,
+	scanFull,
+	scanVault,
+	searchableText,
+	slugifyFilename,
+	uniquePath
+} from './notes'
 import type { NoteMeta } from '../shared/types'
 
 const SELF_WRITE_WINDOW_MS = 2000
 const CHANGE_DEBOUNCE_MS = 150
 
-/** Owns one open vault: scans, note operations, and the external-edit watcher. */
+/** Owns one open vault: scans, note operations, search index and the watcher. */
 export class VaultStore {
 	private root: string
 	private watcher: FSWatcher | null = null
 	/** Absolute paths main itself just wrote — their watcher events are ours. */
 	private selfWrites = new Map<string, number>()
 	private debounce: ReturnType<typeof setTimeout> | null = null
+	/** The only state kept purely in memory, rebuilt from disk on open. */
+	private index = new Map<string, string>()
 
 	constructor(
 		root: string,
@@ -29,21 +39,23 @@ export class VaultStore {
 	}
 
 	open(): void {
+		void this.rebuildIndex()
 		this.watcher = watch(this.root, {
 			ignoreInitial: true,
 			ignored: /(^|[/\\])\./ // dot-dirs: .trash, .git, …
 		})
 		this.watcher.on('all', (_event, absPath) => {
 			if (this.isSelfWrite(absPath)) return
+			void this.reindexPath(this.rel(absPath))
 			this.scheduleChange()
 		})
 	}
 
 	close(): void {
-		return void this.watcher?.close()
+		void this.watcher?.close()
 	}
 
-	// ── operations ───────────────────────────────────────────────────────────
+	// ── listing and search ──────────────────────────────────────────────────
 
 	async list(): Promise<NoteMeta[]> {
 		return scanVault(this.root)
@@ -59,9 +71,43 @@ export class VaultStore {
 		return scanDirectory(this.root, '.vault/templates')
 	}
 
+	/** Tag colors and notebook icons live in small JSON files under `.vault/`. */
+	async readMeta(kind: 'tags' | 'notebooks'): Promise<Record<string, string>> {
+		try {
+			const parsed: unknown = JSON.parse(await readFile(join(this.root, '.vault', `${kind}.json`), 'utf8'))
+			if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
+			return Object.fromEntries(
+				Object.entries(parsed).filter(([, value]) => typeof value === 'string')
+			) as Record<string, string>
+		} catch {
+			return {}
+		}
+	}
+
+	async writeMeta(kind: 'tags' | 'notebooks', values: Record<string, string>): Promise<void> {
+		const dir = join(this.root, '.vault')
+		await mkdir(dir, { recursive: true })
+		await writeFile(join(dir, `${kind}.json`), JSON.stringify(values, null, '\t') + '\n', 'utf8')
+	}
+
+	/** Full-text search over title + body; every term must be present. */
+	async search(query: string): Promise<NoteMeta[]> {
+		const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+		if (terms.length === 0) return []
+		const hits = new Set(
+			[...this.index]
+				.filter(([, text]) => terms.every((term) => text.includes(term)))
+				.map(([path]) => path)
+		)
+		const notes = [...(await this.list()), ...(await this.listTrash())]
+		return notes.filter((note) => hits.has(note.path))
+	}
+
 	async read(relPath: string): Promise<string> {
 		return readFile(this.abs(relPath), 'utf8')
 	}
+
+	// ── note operations ─────────────────────────────────────────────────────
 
 	/**
 	 * Replace a note's body, preserving its frontmatter and bumping `updated`.
@@ -71,15 +117,15 @@ export class VaultStore {
 		const abs = this.abs(relPath)
 		let frontmatter: Record<string, unknown> = {}
 		try {
-			const raw = await readFile(abs, 'utf8')
-			frontmatter = matter(raw).data
+			frontmatter = matter(await readFile(abs, 'utf8')).data
 		} catch {
 			// file vanished (trashed/renamed externally) — recreate with fresh frontmatter
 		}
 		frontmatter['updated'] = new Date().toISOString().slice(0, 10)
-		this.markSelfWrite(abs) // before the write: no watcher event can precede the mark
+		this.markSelfWrite(abs)
 		await writeFile(abs, matter.stringify(body, frontmatter), 'utf8')
-		return this.metaFor(this.rel(abs))
+		await this.reindexPath(relPath)
+		return this.metaFor(relPath)
 	}
 
 	/** Create a note in `notebook` (relative dir, '' = vault root). */
@@ -97,30 +143,107 @@ export class VaultStore {
 		})
 		await writeFile(abs, body, 'utf8')
 		this.markSelfWrite(abs)
+		await this.reindexPath(this.rel(abs))
 		return this.metaFor(this.rel(abs))
 	}
 
-	/** Move a note into the vault's `.trash/` directory. */
+	/** Merge fields into frontmatter; `undefined` removes a field. */
+	async updateFrontmatter(relPath: string, patch: Record<string, unknown>): Promise<NoteMeta> {
+		const abs = this.abs(relPath)
+		this.markSelfWrite(abs)
+		await writeFile(abs, applyFrontmatter(await readFile(abs, 'utf8'), patch), 'utf8')
+		await this.reindexPath(relPath)
+		return this.metaFor(relPath)
+	}
+
+	/** Change the title field and the file name together. */
+	async rename(relPath: string, title: string): Promise<NoteMeta> {
+		const from = this.abs(relPath)
+		const dir = dirname(from)
+		const to = await uniquePath(dir, slugifyFilename(title))
+		this.markSelfWrite(from)
+		this.markSelfWrite(to)
+		await rename(from, to)
+		await writeFile(to, applyFrontmatter(await readFile(to, 'utf8'), { title }), 'utf8')
+		this.index.delete(relPath)
+		const next = this.rel(to)
+		await this.reindexPath(next)
+		return this.metaFor(next)
+	}
+
+	/** Copy a note beside itself with a distinct title and filename. */
+	async duplicate(relPath: string): Promise<NoteMeta> {
+		const abs = this.abs(relPath)
+		const meta = await this.metaFor(relPath)
+		const to = await uniquePath(dirname(abs), `${basename(abs, '.md')}-copy`)
+		await copyFile(abs, to)
+		this.markSelfWrite(to)
+		await writeFile(to, applyFrontmatter(await readFile(to, 'utf8'), {
+			title: `${meta.title} (copy)`
+		}), 'utf8')
+		const next = this.rel(to)
+		await this.reindexPath(next)
+		return this.metaFor(next)
+	}
+
+	/** Move a note into the vault's `.trash/`, remembering where it came from. */
 	async trash(relPath: string): Promise<void> {
 		const abs = this.abs(relPath)
 		const trashDir = join(this.root, '.trash')
 		await mkdir(trashDir, { recursive: true })
+		const fromNotebook = dirname(relPath) === '.' ? '' : dirname(relPath)
 		const stem = basename(abs).replace(/\.md$/i, '')
 		const dest = await uniquePath(trashDir, stem)
+		await writeFile(abs, applyFrontmatter(await readFile(abs, 'utf8'), {
+			trashed_from: fromNotebook
+		}), 'utf8')
 		await rename(abs, dest)
 		this.markSelfWrite(abs)
 		this.markSelfWrite(dest)
+		this.index.delete(relPath)
+		await this.reindexPath(this.rel(dest))
 	}
 
-	/** Set or clear `pinned` in frontmatter; the body and `updated` stay put. */
-	async setPinned(relPath: string, pinned: boolean): Promise<NoteMeta> {
+	/** Restore one trashed note to the notebook it came from. */
+	async restore(relPath: string): Promise<NoteMeta> {
+		if (!relPath.startsWith('.trash/')) throw new Error('only trashed notes can be restored')
 		const abs = this.abs(relPath)
 		const parsed = matter(await readFile(abs, 'utf8'))
-		if (pinned) parsed.data['pinned'] = true
-		else delete parsed.data['pinned']
+		const original = typeof parsed.data['trashed_from'] === 'string' ? parsed.data['trashed_from'] : ''
+		if (original && original.split('/').some((part) => part === '..')) {
+			throw new Error(`invalid original notebook: ${original}`)
+		}
+		const dir = original ? join(this.root, original) : this.root
+		await mkdir(dir, { recursive: true })
+		const to = await uniquePath(dir, basename(abs).replace(/\.md$/i, ''))
+		await writeFile(abs, applyFrontmatter(await readFile(abs, 'utf8'), {
+			trashed_from: undefined
+		}), 'utf8')
+		await rename(abs, to)
 		this.markSelfWrite(abs)
-		await writeFile(abs, matter.stringify(parsed.content, parsed.data), 'utf8')
-		return this.metaFor(relPath)
+		this.markSelfWrite(to)
+		this.index.delete(relPath)
+		const next = this.rel(to)
+		await this.reindexPath(next)
+		return this.metaFor(next)
+	}
+
+	/** Delete every note in `.trash/` — not just hide them. */
+	async emptyTrash(): Promise<number> {
+		let entries
+		try {
+			entries = await readdir(join(this.root, '.trash'), { withFileTypes: true })
+		} catch {
+			return 0
+		}
+		let count = 0
+		for (const entry of entries) {
+			if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.md')) continue
+			this.index.delete(`.trash/${entry.name}`)
+			await rm(join(this.root, '.trash', entry.name))
+			count++
+		}
+		return count
 	}
 
 	/** Move a note into another notebook, keeping its name unless it collides. */
@@ -136,7 +259,59 @@ export class VaultStore {
 		await rename(from, to)
 		this.markSelfWrite(from)
 		this.markSelfWrite(to)
-		return this.metaFor(this.rel(to))
+		this.index.delete(relPath)
+		const next = this.rel(to)
+		await this.reindexPath(next)
+		return this.metaFor(next)
+	}
+
+	/** Set or clear `pinned` in frontmatter; the body and `updated` stay put. */
+	async setPinned(relPath: string, pinned: boolean): Promise<NoteMeta> {
+		return this.updateFrontmatter(relPath, { pinned: pinned ? true : undefined })
+	}
+
+	/** A note created from a template loses the template-only frontmatter. */
+	async createFromTemplate(templatePath: string, notebook: string, title: string): Promise<NoteMeta> {
+		const raw = await readFile(this.abs(templatePath), 'utf8')
+		const parsed = matter(raw)
+		delete parsed.data['_template']
+		const today = new Date().toISOString().slice(0, 10)
+		const meta = await this.create(notebook, title)
+		const at = this.abs(meta.path)
+		await writeFile(at, matter.stringify(parsed.content, {
+			...parsed.data,
+			title,
+			created: today,
+			updated: today,
+			status: parsed.data['status'] ?? 'active',
+			template: templatePath
+		}), 'utf8')
+		this.markSelfWrite(at)
+		await this.reindexPath(meta.path)
+		return this.metaFor(meta.path)
+	}
+
+	/** Write a plan into another project's `.plans/active/` directory. */
+	async createPlan(projectDir: string, notePath: string): Promise<string> {
+		const root = resolve(projectDir)
+		if (!(await stat(root)).isDirectory()) throw new Error(`not a directory: ${projectDir}`)
+		const raw = await readFile(this.abs(notePath), 'utf8')
+		const parsed = matter(raw)
+		delete parsed.data['_template']
+		const meta = await this.metaFor(notePath)
+		const dir = join(root, '.plans', 'active')
+		await mkdir(dir, { recursive: true })
+		const slug = meta.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plan'
+		const file = await uniquePath(dir, `${new Date().toISOString().slice(0, 10)}-${slug}`)
+		const frontmatter = {
+			title: meta.title,
+			created: new Date().toISOString().slice(0, 10),
+			updated: new Date().toISOString().slice(0, 10),
+			status: 'active',
+			tags: meta.tags
+		}
+		await writeFile(file, matter.stringify(parsed.content, frontmatter), 'utf8')
+		return file
 	}
 
 	// ── internals ────────────────────────────────────────────────────────────
@@ -157,6 +332,21 @@ export class VaultStore {
 		const abs = this.abs(relPath)
 		const [raw, st] = await Promise.all([readFile(abs, 'utf8'), stat(abs)])
 		return buildNoteMeta(relPath, raw, st.birthtime, st.mtime)
+	}
+
+	private async rebuildIndex(): Promise<void> {
+		const entries = await scanFull(this.root)
+		this.index = new Map(entries.map((entry) => [entry.path, entry.text]))
+	}
+
+	private async reindexPath(relPath: string): Promise<void> {
+		try {
+			const parsed = matter(await readFile(this.abs(relPath), 'utf8'))
+			const title = typeof parsed.data['title'] === 'string' ? parsed.data['title'] : relPath
+			this.index.set(relPath, `${title} ${searchableText(parsed.content)}`)
+		} catch {
+			this.index.delete(relPath)
+		}
 	}
 
 	private markSelfWrite(absPath: string): void {

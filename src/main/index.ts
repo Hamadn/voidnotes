@@ -1,14 +1,25 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'path'
 import { registerIpc } from './ipc'
+import { loadSettings, saveSettings } from './settings'
 
 let mainWindow: BrowserWindow | null = null
 let shutdown: (() => void) | null = null
+let geometryTimer: ReturnType<typeof setTimeout> | null = null
+const settingsFile = join(app.getPath('userData'), 'settings.json')
+
+function saveGeometry(win: BrowserWindow): void {
+	if (win.isDestroyed() || win.isMaximized() || win.isMinimized()) return
+	saveSettings(settingsFile, { ...loadSettings(settingsFile), window: win.getBounds() })
+}
 
 function createWindow(): void {
+	const saved = loadSettings(settingsFile).window
 	const win = new BrowserWindow({
-		width: 1200,
-		height: 800,
+		width: saved?.width ?? 1200,
+		height: saved?.height ?? 800,
+		x: saved?.x,
+		y: saved?.y,
 		minWidth: 720,
 		minHeight: 480,
 		title: 'voidnotes',
@@ -24,6 +35,16 @@ function createWindow(): void {
 	win.on('closed', () => {
 		if (mainWindow === win) mainWindow = null
 	})
+	const schedule = (): void => {
+		if (geometryTimer) clearTimeout(geometryTimer)
+		geometryTimer = setTimeout(() => {
+			geometryTimer = null
+			saveGeometry(win)
+		}, 300)
+	}
+	win.on('resize', schedule)
+	win.on('move', schedule)
+	win.on('close', () => saveGeometry(win))
 
 	// External links open in the system browser, never in the app
 	win.webContents.setWindowOpenHandler(({ url }) => {
@@ -39,7 +60,7 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
-	shutdown = registerIpc(() => mainWindow, join(app.getPath('userData'), 'settings.json'))
+	shutdown = registerIpc(() => mainWindow, settingsFile)
 	createWindow()
 	console.log('[voidnotes] window ready')
 	app.on('activate', () => {

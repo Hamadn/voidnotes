@@ -1,0 +1,85 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { watch, type FSWatcher } from 'chokidar'
+import { DEFAULT_KEYMAP, parseKeymap, type Keymap } from '../shared/keymap'
+
+const SELF_WRITE_WINDOW_MS = 2000
+
+/**
+ * Owns the user's keys.json: creates it on first run, reloads it when it
+ * changes on disk (it is meant to be edited by hand), and broadcasts it.
+ */
+export class KeymapStore {
+	private current: Keymap = structuredClone(DEFAULT_KEYMAP)
+	private watcher: FSWatcher | null = null
+	private listeners = new Set<(keymap: Keymap) => void>()
+	private selfWriteAt = 0
+
+	constructor(private readonly file: string) {}
+
+	get path(): string {
+		return this.file
+	}
+
+	get(): Keymap {
+		return this.current
+	}
+
+	async open(): Promise<void> {
+		let raw: string | null = null
+		try {
+			raw = await readFile(this.file, 'utf8')
+		} catch {
+			// first run — write the documented defaults
+			await this.write(DEFAULT_KEYMAP)
+		}
+		if (raw !== null) {
+			try {
+				this.current = parseKeymap(raw)
+			} catch {
+				// keep the last good map; the file stays untouched for editing
+			}
+		}
+		this.watcher = watch(this.file, { ignoreInitial: true })
+		this.watcher.on('change', () => {
+			if (Date.now() - this.selfWriteAt < SELF_WRITE_WINDOW_MS) return
+			void this.reload()
+		})
+	}
+
+	close(): void {
+		void this.watcher?.close()
+		this.watcher = null
+	}
+
+	onChange(listener: (keymap: Keymap) => void): () => void {
+		this.listeners.add(listener)
+		return () => this.listeners.delete(listener)
+	}
+
+	async reset(): Promise<Keymap> {
+		await this.write(DEFAULT_KEYMAP)
+		this.current = structuredClone(DEFAULT_KEYMAP)
+		this.emit()
+		return this.current
+	}
+
+	private async reload(): Promise<void> {
+		try {
+			this.current = parseKeymap(await readFile(this.file, 'utf8'))
+			this.emit()
+		} catch {
+			// invalid edit — keep the previous map until the user fixes it
+		}
+	}
+
+	private emit(): void {
+		for (const listener of this.listeners) listener(this.current)
+	}
+
+	private async write(keymap: Keymap): Promise<void> {
+		const slash = Math.max(this.file.lastIndexOf('/'), 0)
+		await mkdir(this.file.slice(0, slash), { recursive: true })
+		this.selfWriteAt = Date.now()
+		await writeFile(this.file, JSON.stringify(keymap, null, '\t') + '\n', 'utf8')
+	}
+}

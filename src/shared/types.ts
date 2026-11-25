@@ -3,6 +3,48 @@ export const NOTE_STATUSES = ['none', 'active', 'on-hold', 'completed', 'dropped
 
 export type NoteStatus = (typeof NOTE_STATUSES)[number]
 
+export type ViewMode = 'edit' | 'split' | 'preview'
+
+export interface EditorPreferences {
+	lineNumbers: boolean
+	lineWrapping: boolean
+	readableLineLength: boolean
+	scrollPastEnd: boolean
+	showInvisibles: boolean
+	styleActiveLine: boolean
+	highlightTrailingWhitespace: boolean
+	tabSize: number
+	indentUnit: number
+	fontFamily: string
+	fontSize: number
+	fontWeight: string
+	lineHeight: number
+	cursorScrollMargin: number
+	spellcheck: boolean
+	inlineImages: boolean
+	toolbarHidden: boolean
+}
+
+export const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
+	lineNumbers: false,
+	lineWrapping: true,
+	readableLineLength: false,
+	scrollPastEnd: false,
+	showInvisibles: false,
+	styleActiveLine: true,
+	highlightTrailingWhitespace: false,
+	tabSize: 2,
+	indentUnit: 2,
+	fontFamily: '',
+	fontSize: 15,
+	fontWeight: 'normal',
+	lineHeight: 1.6,
+	cursorScrollMargin: 40,
+	spellcheck: false,
+	inlineImages: true,
+	toolbarHidden: false
+}
+
 /** Everything the note list needs; content is fetched separately. */
 export interface NoteMeta {
 	/** Vault-relative path, e.g. `projects/voidnotes/ideas.md` */
@@ -17,6 +59,10 @@ export interface NoteMeta {
 	pinned: boolean
 	/** One-line summary of the body, whitespace collapsed */
 	excerpt: string
+	/** Template description from `_template.description` */
+	description?: string
+	/** Path of the template this note was created from */
+	template?: string
 	/** ISO date (YYYY-MM-DD); falls back to file stat times */
 	created: string
 	updated: string
@@ -40,9 +86,16 @@ export type SortOrder =
 	| 'updated-desc'
 	| 'updated-asc'
 
-/** Settings persisted next to Electron's userData. */
+/** Settings persisted next to Electron's userData. Note content never lives here. */
 export interface Settings {
 	vaultPath?: string
+	window?: { x: number; y: number; width: number; height: number }
+	appearance?: 'system' | 'dark' | 'light'
+	viewMode?: ViewMode
+	sort?: SortOrder
+	editor?: Partial<EditorPreferences>
+	preview?: { fontSize?: number; scrollPastEnd?: boolean }
+	markdown?: { bullet?: string; wrapping?: 'wrap' | 'prose' }
 }
 
 /** A note split into its frontmatter (parsed YAML) and body. */

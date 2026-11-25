@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { NoteContent, NoteMeta } from '../shared/types'
+import type { Keymap } from '../shared/keymap'
+import type { NoteContent, NoteMeta, Settings } from '../shared/types'
 
 const api = {
 	versions: {
@@ -7,22 +8,60 @@ const api = {
 		electron: process.versions.electron,
 		chrome: process.versions.chrome
 	},
+	settings: {
+		get: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),
+		path: (): Promise<string> => ipcRenderer.invoke('settings:path'),
+		update: (patch: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke('settings:update', patch),
+		reset: (): Promise<Settings> => ipcRenderer.invoke('settings:reset'),
+		chooseDirectory: (title: string): Promise<string | null> =>
+			ipcRenderer.invoke('app:choose-directory', title),
+		openConfigFolder: (): Promise<string> => ipcRenderer.invoke('app:open-config')
+	},
 	vault: {
 		/** Currently open vault path, or null if none chosen yet. */
 		get: (): Promise<string | null> => ipcRenderer.invoke('vault:get'),
 		/** Open a folder picker; persists the choice. Returns the path or null on cancel. */
-		choose: (): Promise<string | null> => ipcRenderer.invoke('vault:choose')
+		choose: (): Promise<string | null> => ipcRenderer.invoke('vault:choose'),
+		meta: (kind: 'tags' | 'notebooks'): Promise<Record<string, string>> =>
+			ipcRenderer.invoke('vault:meta', kind),
+		writeMeta: (kind: 'tags' | 'notebooks', values: Record<string, string>): Promise<void> =>
+			ipcRenderer.invoke('vault:meta:write', kind, values)
+	},
+	keymap: {
+		/** Current keymap, loaded from keys.json (defaults written on first run). */
+		get: (): Promise<Keymap> => ipcRenderer.invoke('keymap:get'),
+		path: (): Promise<string> => ipcRenderer.invoke('keymap:path'),
+		reset: (): Promise<Keymap> => ipcRenderer.invoke('keymap:reset'),
+		/** Edits to keys.json apply live. Returns unsubscribe. */
+		onChanged: (callback: (keymap: Keymap) => void): (() => void) => {
+			const listener = (_event: Electron.IpcRendererEvent, keymap: Keymap): void => callback(keymap)
+			ipcRenderer.on('keymap:changed', listener)
+			return () => ipcRenderer.removeListener('keymap:changed', listener)
+		}
 	},
 	notes: {
 		list: (): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:list'),
 		listTrash: (): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:listTrash'),
 		listTemplates: (): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:listTemplates'),
+		search: (query: string): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:search', query),
 		read: (relPath: string): Promise<NoteContent> => ipcRenderer.invoke('notes:read', relPath),
 		write: (relPath: string, body: string): Promise<NoteMeta> =>
 			ipcRenderer.invoke('notes:write', relPath, body),
 		create: (notebook: string, title: string): Promise<NoteMeta> =>
 			ipcRenderer.invoke('notes:create', notebook, title),
+		createFromTemplate: (templatePath: string, notebook: string, title: string): Promise<NoteMeta> =>
+			ipcRenderer.invoke('notes:fromTemplate', templatePath, notebook, title),
+		plan: (projectDir: string, notePath: string): Promise<string> =>
+			ipcRenderer.invoke('notes:plan', projectDir, notePath),
+		update: (relPath: string, patch: Record<string, unknown>): Promise<NoteMeta> =>
+			ipcRenderer.invoke('notes:update', relPath, patch),
+		rename: (relPath: string, title: string): Promise<NoteMeta> =>
+			ipcRenderer.invoke('notes:rename', relPath, title),
+		duplicate: (relPath: string): Promise<NoteMeta> =>
+			ipcRenderer.invoke('notes:duplicate', relPath),
 		trash: (relPath: string): Promise<void> => ipcRenderer.invoke('notes:trash', relPath),
+		restore: (relPath: string): Promise<NoteMeta> => ipcRenderer.invoke('notes:restore', relPath),
+		emptyTrash: (): Promise<number> => ipcRenderer.invoke('notes:emptyTrash'),
 		setPinned: (relPath: string, pinned: boolean): Promise<NoteMeta> =>
 			ipcRenderer.invoke('notes:setPinned', relPath, pinned),
 		move: (relPath: string, notebook: string): Promise<NoteMeta> =>

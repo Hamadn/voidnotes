@@ -1,8 +1,11 @@
 import { existsSync, statSync } from 'node:fs'
-import { BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
+import { dirname, join } from 'node:path'
+import { BrowserWindow, dialog, ipcMain, shell, type OpenDialogOptions } from 'electron'
 import { VaultStore } from './vault'
+import { KeymapStore } from './keymap'
 import { splitNote } from './notes'
 import { loadSettings, saveSettings } from './settings'
+import type { Settings } from '../shared/types'
 
 /**
  * All filesystem access lives here; the renderer only talks to this surface
@@ -11,6 +14,13 @@ import { loadSettings, saveSettings } from './settings'
  */
 export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: string): () => void {
 	let store: VaultStore | null = null
+	const keymaps = new KeymapStore(join(dirname(settingsFile), 'keys.json'))
+	void keymaps.open()
+	const sendKeymap = (): void => {
+		const win = getWin()
+		if (win && !win.isDestroyed()) win.webContents.send('keymap:changed', keymaps.get())
+	}
+	keymaps.onChange(sendKeymap)
 
 	function openVault(path: string): void {
 		store?.close()
@@ -31,6 +41,33 @@ export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: st
 		}
 	}
 
+	async function chooseDirectory(title: string): Promise<string | null> {
+		const options: OpenDialogOptions = {
+			title,
+			properties: ['openDirectory', 'createDirectory']
+		}
+		const win = getWin()
+		const result = await (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options))
+		if (result.canceled || result.filePaths.length === 0) return null
+		const path = result.filePaths[0]
+		return path && existsSync(path) ? path : null
+	}
+
+	ipcMain.handle('settings:get', () => loadSettings(settingsFile))
+	ipcMain.handle('settings:path', () => settingsFile)
+	ipcMain.handle('settings:update', (_e, patch: Partial<Settings>) => {
+		const next = { ...loadSettings(settingsFile), ...patch }
+		saveSettings(settingsFile, next)
+		return next
+	})
+	ipcMain.handle('settings:reset', () => {
+		const next: Settings = { vaultPath: loadSettings(settingsFile).vaultPath }
+		saveSettings(settingsFile, next)
+		return next
+	})
+	ipcMain.handle('app:choose-directory', (_e, title: string) => chooseDirectory(String(title)))
+	ipcMain.handle('app:open-config', () => shell.openPath(dirname(settingsFile)))
+
 	ipcMain.handle('vault:get', () => {
 		const path = savedVault()
 		if (path && store?.path !== path) openVault(path)
@@ -38,23 +75,27 @@ export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: st
 	})
 
 	ipcMain.handle('vault:choose', async () => {
-		const options: OpenDialogOptions = {
-			title: 'Choose your notes folder',
-			properties: ['openDirectory', 'createDirectory']
-		}
-		const win = getWin()
-		const result = await (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options))
-		if (result.canceled || result.filePaths.length === 0) return null
-		const path = result.filePaths[0]
-		if (!path || !existsSync(path)) return null
-		saveSettings(settingsFile, { vaultPath: path })
+		const path = await chooseDirectory('Choose your notes folder')
+		if (!path) return null
+		saveSettings(settingsFile, { ...loadSettings(settingsFile), vaultPath: path })
 		openVault(path)
 		return path
 	})
 
+	ipcMain.handle('keymap:get', () => keymaps.get())
+	ipcMain.handle('keymap:path', () => keymaps.path)
+	ipcMain.handle('keymap:reset', () => keymaps.reset())
+
 	ipcMain.handle('notes:list', () => store?.list() ?? [])
 	ipcMain.handle('notes:listTrash', () => store?.listTrash() ?? [])
 	ipcMain.handle('notes:listTemplates', () => store?.listTemplates() ?? [])
+	ipcMain.handle('vault:meta', (_e, kind: string) =>
+		store?.readMeta(kind === 'tags' ? 'tags' : 'notebooks') ?? {}
+	)
+	ipcMain.handle('vault:meta:write', (_e, kind: string, values: Record<string, string>) =>
+		store?.writeMeta(kind === 'tags' ? 'tags' : 'notebooks', values)
+	)
+	ipcMain.handle('notes:search', (_e, query: string) => store?.search(String(query)) ?? [])
 	ipcMain.handle('notes:read', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.read(relPath).then((raw) => splitNote(raw))
@@ -67,18 +108,42 @@ export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: st
 		if (!store) throw new Error('no vault open')
 		return store.create(String(notebook), String(title))
 	})
+	ipcMain.handle('notes:fromTemplate', (_e, templatePath: string, notebook: string, title: string) => {
+		if (!store) throw new Error('no vault open')
+		return store.createFromTemplate(String(templatePath), String(notebook), String(title))
+	})
+	ipcMain.handle('notes:plan', (_e, projectDir: string, notePath: string) => {
+		if (!store) throw new Error('no vault open')
+		return store.createPlan(String(projectDir), String(notePath))
+	})
 	ipcMain.handle('notes:trash', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.trash(String(relPath))
 	})
-	ipcMain.handle('notes:setPinned', (_e, relPath: string, pinned: boolean) => {
+	ipcMain.handle('notes:restore', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.setPinned(String(relPath), Boolean(pinned))
+		return store.restore(String(relPath))
+	})
+	ipcMain.handle('notes:emptyTrash', () => store?.emptyTrash() ?? 0)
+	ipcMain.handle('notes:update', (_e, relPath: string, patch: Record<string, unknown>) => {
+		if (!store) throw new Error('no vault open')
+		return store.updateFrontmatter(String(relPath), patch)
+	})
+	ipcMain.handle('notes:rename', (_e, relPath: string, title: string) => {
+		if (!store) throw new Error('no vault open')
+		return store.rename(String(relPath), String(title))
+	})
+	ipcMain.handle('notes:duplicate', (_e, relPath: string) => {
+		if (!store) throw new Error('no vault open')
+		return store.duplicate(String(relPath))
 	})
 	ipcMain.handle('notes:move', (_e, relPath: string, notebook: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.move(String(relPath), String(notebook))
 	})
 
-	return () => store?.close()
+	return () => {
+		store?.close()
+		keymaps.close()
+	}
 }
