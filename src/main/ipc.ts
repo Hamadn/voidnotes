@@ -9,29 +9,35 @@ import { ExportStore, tempHtml } from './export'
 import { KeymapStore } from './keymap'
 import { splitNote } from './notes'
 import { loadSettings, saveSettings } from './settings'
-import type { Settings } from '../shared/types'
+import type { Settings, WindowOptions } from '../shared/types'
 
 /**
  * All filesystem access lives here; the renderer only talks to this surface
  * through the preload bridge. Registers once per app run; returns a cleanup
  * that closes the vault watcher.
  */
-export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: string): () => void {
+export function registerIpc(
+	getWin: () => BrowserWindow | null,
+	settingsFile: string,
+	createWindow: (options?: WindowOptions) => BrowserWindow
+): () => void {
 	let store: VaultStore | null = null
 	const keymaps = new KeymapStore(join(dirname(settingsFile), 'keys.json'))
 	void keymaps.open()
+	const eachWindow = (action: (win: BrowserWindow) => void): void => {
+		for (const win of BrowserWindow.getAllWindows()) {
+			if (!win.isDestroyed()) action(win)
+		}
+	}
 	const sendKeymap = (): void => {
-		const win = getWin()
-		if (win && !win.isDestroyed()) win.webContents.send('keymap:changed', keymaps.get())
+		const map = keymaps.get()
+		eachWindow((win) => win.webContents.send('keymap:changed', map))
 	}
 	keymaps.onChange(sendKeymap)
 
 	function openVault(path: string): void {
 		store?.close()
-		store = new VaultStore(path, () => {
-			const win = getWin()
-			if (win && !win.isDestroyed()) win.webContents.send('vault:changed')
-		})
+		store = new VaultStore(path, () => eachWindow((win) => win.webContents.send('vault:changed')))
 		store.open()
 	}
 
@@ -68,6 +74,10 @@ export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: st
 		const next: Settings = { vaultPath: loadSettings(settingsFile).vaultPath }
 		saveSettings(settingsFile, next)
 		return next
+	})
+	ipcMain.handle('windows:open', (_e, options: WindowOptions) => {
+		createWindow(options)
+		return true
 	})
 	ipcMain.handle('app:choose-directory', (_e, title: string) => chooseDirectory(String(title)))
 	ipcMain.handle('app:open-config', () => shell.openPath(dirname(settingsFile)))

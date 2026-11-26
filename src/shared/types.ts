@@ -86,10 +86,32 @@ export type SortOrder =
 	| 'updated-desc'
 	| 'updated-asc'
 
+export interface WindowBounds {
+	x: number
+	y: number
+	width: number
+	height: number
+}
+
+/** Options passed to a newly created BrowserWindow (Inkdrop-style slots). */
+export interface WindowOptions {
+	notePath?: string
+	newNote?: boolean
+	simple?: boolean
+	viewMode?: ViewMode
+	slot?: number
+}
+
+export interface WindowState {
+	bounds: WindowBounds
+	simple?: boolean
+}
+
 /** Settings persisted next to Electron's userData. Note content never lives here. */
 export interface Settings {
 	vaultPath?: string
-	window?: { x: number; y: number; width: number; height: number }
+	window?: WindowBounds
+	windows?: Record<string, WindowState>
 	appearance?: 'system' | 'dark' | 'light'
 	viewMode?: ViewMode
 	sort?: SortOrder

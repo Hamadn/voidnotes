@@ -1,8 +1,26 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Keymap } from '../shared/keymap'
-import type { HistoryStatus, NoteContent, NoteMeta, Revision, SavedImage, Settings } from '../shared/types'
+import type { HistoryStatus, NoteContent, NoteMeta, Revision, SavedImage, Settings, WindowOptions } from '../shared/types'
+
+/** Window slots are passed as a CLI argument so a second window can open a note. */
+function windowParams(): WindowOptions {
+	const argument = process.argv.find((value) => value.startsWith('--vn-window-options='))
+	if (!argument) return {}
+	try {
+		return JSON.parse(decodeURIComponent(argument.slice('--vn-window-options='.length))) as WindowOptions
+	} catch {
+		return {}
+	}
+}
 
 const api = {
+	windows: {
+		/** Open a new window, optionally showing a note or creating one. */
+		open: (options: WindowOptions = {}): Promise<boolean> =>
+			ipcRenderer.invoke('windows:open', options),
+		/** Options this window was created with. */
+		params: (): WindowOptions => windowParams()
+	},
 	versions: {
 		app: '0.1.0',
 		electron: process.versions.electron,

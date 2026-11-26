@@ -194,7 +194,7 @@ only. Its themes are MIT; use their structure, write our own values.
 - Inline AI assistant / autocomplete (own prompt words; the technique to study
   is one editable region between markers, a caret marker, related notes as
   read-only context, and matching the surrounding GFM construct)
-- Multiple windows, note tabs
+- In-app note tabs
 - Plugins and themes as installable packages
 - A local HTTP server and an MCP server
 - Sync (files make Syncthing / git the zero-effort default)
@@ -300,6 +300,20 @@ only. Its themes are MIT; use their structure, write our own values.
       every command against an in-memory editor
 - [x] E2E uses real clicks, typing, keystrokes and palette commands to check
       the scope class, cell navigation, row creation, alignment and escape
+
+## 16. Multiple windows
+
+- [x] New window, new note in a separate window and open note in a separate
+      window commands, following Inkdrop's simple-window model
+- [x] Window options (note path, new-note flag, simple flag, view mode and
+      slot) are passed to the renderer as a startup argument
+- [x] Each window keeps its own back/forward note history (alt+arrows) and can
+      close the current note
+- [x] Secondary windows remember their bounds in settings; the main window
+      keeps its existing geometry behaviour
+- [x] E2E opens real secondary windows over CDP and checks the note, simple
+      mode, remembered bounds, navigation and close-note state; IPC parity
+      unchanged
 
 ## Reference index
 

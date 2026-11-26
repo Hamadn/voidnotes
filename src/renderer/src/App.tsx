@@ -108,6 +108,9 @@ function App(): React.JSX.Element {
 	const previewApi = useRef<PreviewApi | null>(null)
 	const searchRef = useRef<HTMLInputElement | null>(null)
 	const syncLock = useRef(false)
+	const startupParams = useRef(window.voidnotes.windows.params())
+	const startupHandled = useRef(false)
+	const noteHistory = useRef<{ entries: string[]; index: number }>({ entries: [], index: -1 })
 
 	const viewMode: ViewMode = settings.viewMode ?? 'split'
 
@@ -181,6 +184,25 @@ function App(): React.JSX.Element {
 			unsubscribe()
 		}
 	}, [])
+
+	useEffect(() => {
+		if (!vault || startupHandled.current) return
+		startupHandled.current = true
+		const params = startupParams.current
+		if (params.simple) setDistractionFree(true)
+		if (params.viewMode) updateSettings({ viewMode: params.viewMode })
+		if (params.newNote) {
+			void window.voidnotes.notes.create('', 'Untitled').then(async (created) => {
+				await refresh()
+				setSelectedPath(created.path)
+				setSelectedRows(new Set([created.path]))
+			}).catch((err) => fail(String(err)))
+		} else if (params.notePath) {
+			noteHistory.current = { entries: [params.notePath], index: 0 }
+			setSelectedPath(params.notePath)
+			setSelectedRows(new Set([params.notePath]))
+		}
+	}, [vault, updateSettings, refresh, fail])
 
 	useEffect(() => {
 		const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -345,6 +367,7 @@ function App(): React.JSX.Element {
 	}, [viewMode, readOnly, selectedPath, notes])
 
 	function selectRow(path: string, event: React.MouseEvent): void {
+		pushHistory(path)
 		setSelectedPath(path)
 		if (event.shiftKey) {
 			setSelectedRows(new Set(rangeSelection(display, anchorPath, path)))
@@ -367,8 +390,38 @@ function App(): React.JSX.Element {
 		setQuery('')
 	}
 
+	function pushHistory(path: string): void {
+		const history = noteHistory.current
+		history.entries = [...history.entries.slice(0, history.index + 1), path]
+		history.index = history.entries.length - 1
+	}
+
+	function navigateHistory(direction: 1 | -1): void {
+		const history = noteHistory.current
+		const target = history.index + direction
+		if (target < 0 || target >= history.entries.length) return
+		history.index = target
+		setSelectedPath(history.entries[target] ?? null)
+		setSelectedRows(new Set(history.entries[target] ? [history.entries[target]] : []))
+	}
+
+	function closeNote(): void {
+		setSelectedPath(null)
+		setSelectedRows(new Set())
+	}
+
+	function openInWindow(notePath?: string, newNote = false): void {
+		void window.voidnotes.windows.open({
+			...(notePath ? { notePath } : {}),
+			...(newNote ? { newNote: true } : {}),
+			simple: true,
+			viewMode
+		}).catch((err) => fail(String(err)))
+	}
+
 	function openNote(path: string): void {
 		chooseContext({ kind: 'all' })
+		pushHistory(path)
 		setSelectedPath(path)
 		setSelectedRows(new Set([path]))
 	}
@@ -379,6 +432,7 @@ function App(): React.JSX.Element {
 		if (index < 0) return
 		const next = display[Math.min(display.length - 1, Math.max(0, index + delta))]
 		if (!next) return
+		pushHistory(next.path)
 		setSelectedPath(next.path)
 		setSelectedRows(new Set([next.path]))
 		setAnchorPath(next.path)
@@ -452,6 +506,14 @@ function App(): React.JSX.Element {
 			{ id: 'palette:templates', title: 'New note from template…', category: 'Palette', when: (c) => c.vaultOpen, run: () => { setTemplateForCurrentNote(false); setPalette('templates') } },
 			{ id: 'palette:keybindings', title: 'Keybinding reference', category: 'Palette', run: () => setPalette('bindings') },
 			{ id: 'note:new', title: 'New note', category: 'Note', when: (c) => c.vaultOpen, run: () => { void createNote('Untitled') } },
+			{ id: 'note:new-in-window', title: 'New note in separate window', category: 'Window', when: (c) => c.vaultOpen, run: () => openInWindow(undefined, true) },
+			{ id: 'note:open-in-window', title: 'Open note in separate window', category: 'Window', when: (c) => c.hasNote, run: () => { if (selectedNote) openInWindow(selectedNote.path) } },
+			{ id: 'note:close', title: 'Close note', category: 'Note', when: (c) => c.hasNote, run: closeNote },
+			{ id: 'navigation:back', title: 'Navigate back', category: 'Navigate', run: () => navigateHistory(-1) },
+			{ id: 'navigation:forward', title: 'Navigate forward', category: 'Navigate', run: () => navigateHistory(1) },
+			{ id: 'window:new-window', title: 'New window', category: 'Window', run: () => {
+				void window.voidnotes.windows.open({ viewMode }).catch((err) => fail(String(err)))
+			} },
 			{ id: 'note:toggle-pin', title: selectedNote?.pinned ? 'Unpin note' : 'Pin note', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { if (selectedNote) void togglePinned([selectedNote.path], !selectedNote.pinned) } },
 			{ id: 'note:trash', title: 'Move note to trash', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { void trashNotes(selectedRows.size > 0 ? [...selectedRows] : [selectedNote?.path ?? '']) } },
 			{ id: 'note:restore', title: 'Restore note from trash', category: 'Note', when: (c) => c.hasNote && readOnly && context.kind === 'trash', run: () => { if (selectedNote) void runOnPaths((path) => window.voidnotes.notes.restore(path), [selectedNote.path]) } },
@@ -721,7 +783,9 @@ function App(): React.JSX.Element {
 								<>
 									<button type="button" onClick={() => { setRenameDraft(selectedNote.title); setRenaming(true) }}>Rename</button>
 									<button type="button" onClick={() => void duplicateSelected()}>Duplicate</button>
-									<button type="button" onClick={() => void togglePinned([selectedNote.path], !selectedNote.pinned)}>{selectedNote.pinned ? 'Unpin' : 'Pin'}</button>
+									<button type="button" onClick={() => togglePinned([selectedNote.path], !selectedNote.pinned)}>{selectedNote.pinned ? 'Unpin' : 'Pin'}</button>
+									<button type="button" onClick={() => openInWindow(selectedNote.path)}>Open in window</button>
+									<button type="button" onClick={closeNote}>Close</button>
 									<button type="button" className="row-trash" onClick={() => void trashNotes([selectedNote.path])}>Trash</button>
 								</>
 							)}

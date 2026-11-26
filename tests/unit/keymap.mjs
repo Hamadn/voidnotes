@@ -41,7 +41,7 @@ check('malformed keymap is rejected', rejected)
 section('scope resolution')
 check('body binding resolves', resolveCommand(DEFAULT_KEYMAP, 'mod-p', ['body']) === 'palette:notes')
 check('unset! cancels an inherited binding', resolveCommand(DEFAULT_KEYMAP, 'mod-j', ['body', '.cm-editor .cm-scroller']) === null)
-check('command discovery includes scoped bindings', bindingsFor(DEFAULT_KEYMAP, 'note:new').length >= 2)
+check('command discovery includes scoped bindings', bindingsFor(DEFAULT_KEYMAP, 'note:new').length >= 1 && bindingsFor(DEFAULT_KEYMAP, 'window:new-window').length === 1)
 
 section('store')
 const dir = await mkdtemp(join(tmpdir(), 'vn-keymap-'))

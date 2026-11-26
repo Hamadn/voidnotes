@@ -1,12 +1,12 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 
 /** Connect to the renderer's DevTools endpoint and expose the small helpers the suites use. */
-export async function connect(port) {
+export async function connect(port, match = (page) => page.type === 'page' && page.url.includes('index.html')) {
 	let page = null
 	for (let i = 0; i < 80 && !page; i++) {
 		try {
 			const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
-			page = list.find((p) => p.type === 'page' && p.url.includes('index.html'))
+			page = list.find(match)
 		} catch {
 			// Electron is still starting
 		}
