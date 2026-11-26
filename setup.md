@@ -195,8 +195,7 @@ only. Its themes are MIT; use their structure, write our own values.
   is one editable region between markers, a caret marker, related notes as
   read-only context, and matching the surrounding GFM construct)
 - Table editing mode: cell navigation, column alignment, row / column moves
-- Images: paste / insert, inline widgets in the editor, resize handles in the
-  preview
+- Inline image widgets in the editor
 - Hover previews for internal links
 - Export (HTML, Markdown, PDF / print) and import from a markdown folder
 - Multiple windows, note tabs
@@ -225,6 +224,26 @@ only. Its themes are MIT; use their structure, write our own values.
       `mod-shift-h` opens revisions
 - [x] Tests: HistoryStore unit suite against a temp repo, one E2E flow, IPC
       parity for the new channels
+
+## 11. Images: paste and insert
+
+- [x] Paste an image from the clipboard into the editor: save the bytes inside
+      the vault and insert a relative markdown image link at the caret
+- [x] Drag and drop image files into the editor at the drop position
+- [x] Insert image button in the toolbar and an `image:insert` command backed
+      by an image file picker
+- [x] Images live in `assets/` at the vault root under content-hash filenames;
+      identical bytes reuse the file already there
+- [x] Relative links in pasted markdown resolve in the preview, including
+      notes in nested notebooks
+- [x] Preview resize writes the width into the markdown without changing the
+      link
+- [x] Non-image clipboard content keeps the existing URL-over-selection
+      behavior
+- [x] Images are never written outside the vault; unsupported image types are
+      rejected with a clear error
+- [x] Tests: unit suite for hash naming, dedupe and relative links, one E2E
+      paste / insert flow, IPC parity for the new channels
 
 ## Reference index
 

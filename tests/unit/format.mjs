@@ -7,6 +7,7 @@ const {
 	continuationPrefix,
 	headingEdit,
 	hrEdit,
+	imageWidths,
 	indentEdit,
 	setImageWidth,
 	tableEdit,
@@ -30,7 +31,11 @@ check('quote continuation carries the prefix', continuationPrefix('> quoted') ==
 check('plain line has no continuation', continuationPrefix('plain') === null)
 check('indent adds two spaces', indentEdit('a\nb', 0, 3, false)?.insert === '  a\n  b')
 check('outdent removes two spaces', indentEdit('  a\n  b', 2, 5, true)?.insert === 'a\nb')
-check('image resize writes an explicit width', (setImageWidth('![pic](img.png)', 'img.png', 240) ?? '').includes('width="240"'))
+check('image resize keeps the markdown link', setImageWidth('![pic](img.png)', 'img.png', 240) === '![pic](img.png){width=240}')
+check('resizing twice updates the width', setImageWidth('![pic](img.png){width=240}', 'img.png', 120) === '![pic](img.png){width=120}')
+check('old HTML images migrate back to markdown', setImageWidth('<img src="img.png" alt="pic" width="240">', 'img.png', 120) === '![pic](img.png){width=120}')
 check('image resize ignores unknown images', setImageWidth('![pic](img.png)', 'other.png', 240) === null)
+const prepared = imageWidths('![a](one.png){width=200}\n\n![b](two.png)')
+check('width attributes are stripped for rendering', prepared.body === '![a](one.png)\n\n![b](two.png)' && prepared.widths.get('one.png') === 200 && prepared.widths.has('two.png') === false)
 
 summary()

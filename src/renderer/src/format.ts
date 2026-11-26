@@ -137,20 +137,28 @@ export function indentEdit(doc: string, from: number, to: number, outdent: boole
 	return { from: start, to: end, insert: changed }
 }
 
-/** Replace a markdown image with an HTML one carrying an explicit width. */
+/** Store an image width beside its markdown link without replacing the syntax. */
 export function setImageWidth(body: string, src: string, width: number): string | null {
 	const escaped = src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-	const markdown = new RegExp(`!\\[([^\\]]*)\\]\\(${escaped}\\)(?:\\{[^}]*\\})?`)
-	const match = markdown.exec(body)
-	if (match) {
-		const replacement = `<img src="${src}" alt="${match[1]}" width="${Math.round(width)}">`
-		return body.replace(markdown, replacement)
+	const pixels = Math.round(width)
+	const markdown = new RegExp(`!\\[([^\\]]*)\\]\\(${escaped}\\)(?:\\{width=\\d+\\})?`)
+	if (markdown.test(body)) {
+		return body.replace(markdown, (_, alt: string) => `![${alt}](${src}){width=${pixels}}`)
 	}
-	const html = new RegExp(`<img\\s+src=["']${escaped}["'][^>]*>`)
+	// Notes resized before this attribute existed hold a raw <img> tag; migrate them back.
+	const html = new RegExp(`<img\\s+src=["']${escaped}["']\\s+alt=["']([^"']*)["'][^>]*>`, 'i')
 	if (html.test(body)) {
-		return body.replace(html, (tag) =>
-			tag.replace(/\s+width=["'][^"']*["']/, '').replace(/>$/, ` width="${Math.round(width)}">`)
-		)
+		return body.replace(html, (_, alt: string) => `![${alt}](${src}){width=${pixels}}`)
 	}
 	return null
+}
+
+/** Strip width attributes for the renderer and return them keyed by image src. */
+export function imageWidths(body: string): { body: string; widths: Map<string, number> } {
+	const widths = new Map<string, number>()
+	const stripped = body.replace(/!\[([^\]]*)\]\(([^)\s]+)\)\{width=(\d+)\}/g, (_match, alt: string, src: string, width: string) => {
+		widths.set(src, Number(width))
+		return `![${alt}](${src})`
+	})
+	return { body: stripped, widths }
 }

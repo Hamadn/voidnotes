@@ -455,6 +455,7 @@ function App(): React.JSX.Element {
 			{ id: 'app:choose-vault', title: 'Choose vault folder', category: 'App', run: () => { void chooseVault() } },
 			{ id: 'app:cycle-theme', title: 'Cycle appearance', category: 'App', run: cycleAppearance },
 			{ id: 'app:preferences', title: 'Preferences', category: 'App', run: () => setPreferencesOpen(true) },
+			{ id: 'image:insert', title: 'Insert image…', category: 'Editor', when: (c) => c.canEdit, run: () => editorApi.current?.insertImage() },
 			{ id: 'history:show', title: 'Show revisions', category: 'History', when: (c) => c.vaultOpen && c.hasNote, run: () => setHistoryOpen(true) },
 			{ id: 'history:snapshot', title: 'Snapshot vault now', category: 'History', when: (c) => c.vaultOpen, run: () => {
 				void window.voidnotes.history.status().then(async (status) => {
@@ -714,6 +715,7 @@ function App(): React.JSX.Element {
 							{showPreview && (
 								<Preview
 									body={readOnly && readOnlyPath !== null && readOnlyBody.path === readOnlyPath ? readOnlyBody.body : liveBody}
+									notePath={selectedNote.path}
 									notes={notes}
 									showInstructions={showInstructions}
 									fontSize={settings.preview?.fontSize ?? 15}

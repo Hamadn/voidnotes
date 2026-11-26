@@ -1,8 +1,10 @@
 import { existsSync, statSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell, type OpenDialogOptions } from 'electron'
 import { VaultStore } from './vault'
 import { HistoryStore } from './history'
+import { ImageStore, mimeForExtension } from './images'
 import { KeymapStore } from './keymap'
 import { splitNote } from './notes'
 import { loadSettings, saveSettings } from './settings'
@@ -155,6 +157,32 @@ export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: st
 		if (!store) throw new Error('no vault open')
 		return new HistoryStore(store.path)
 	}
+
+	function images(): ImageStore {
+		if (!store) throw new Error('no vault open')
+		return new ImageStore(store.path)
+	}
+
+	ipcMain.handle('images:save', (_e, notePath: string, bytes: Uint8Array, mime: string) =>
+		images().save(String(notePath), new Uint8Array(bytes), String(mime))
+	)
+	ipcMain.handle('images:read', (_e, notePath: string, src: string) =>
+		images().read(String(notePath), String(src))
+	)
+	ipcMain.handle('images:choose', async (_e, notePath: string) => {
+		const options: OpenDialogOptions = {
+			title: 'Insert image',
+			properties: ['openFile'],
+			filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico'] }]
+		}
+		const win = getWin()
+		const result = await (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options))
+		const file = result.filePaths[0]
+		if (result.canceled || !file) return null
+		const mime = mimeForExtension(file)
+		if (!mime) throw new Error(`unsupported image type: ${file}`)
+		return images().save(String(notePath), await readFile(file), mime)
+	})
 
 	ipcMain.handle('history:status', () => history().status())
 	ipcMain.handle('history:init', () => history().init())

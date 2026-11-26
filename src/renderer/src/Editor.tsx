@@ -158,6 +158,7 @@ function preferenceExtensions(prefs: EditorPreferences): Extension[] {
 /** Imperative handle for the preview and the app to reach into the source. */
 export interface EditorApi {
 	flipTask: (index: number) => void
+	insertImage: () => void
 	setImageWidth: (src: string, width: number) => void
 	focusFind: (query?: string) => void
 	getScrollRatio: () => number
@@ -200,6 +201,18 @@ function findMatches(doc: string, query: string, sensitive: boolean, regex: bool
 	}))
 }
 
+function insertImageMarkdown(view: EditorView, url: string, name: string, from?: number, to?: number): void {
+	const range = view.state.selection.main
+	const start = from ?? range.from
+	const end = to ?? range.to
+	const alt = (name.replace(/\.[^.]+$/, '').replace(/[\[\]\r\n]/g, ' ') || 'image').trim()
+	const markdown = `![${alt}](${url})`
+	view.dispatch({
+		changes: { from: start, to: end, insert: markdown },
+		selection: { anchor: start + markdown.length }
+	})
+}
+
 /**
  * CodeMirror 6 markdown editor. Edits the note body only — frontmatter is
  * preserved by main. The chrome above it (title, notebook, tags, status,
@@ -229,6 +242,7 @@ export function Editor({
 	const pathRef = useRef(path)
 	const saveRef = useRef<() => Promise<void>>(async () => {})
 	const handlersRef = useRef({ onSaved, onError, onBodyChange, onFrontmatter })
+	const insertImageRef = useRef<(file: File, at?: number) => Promise<void>>(async () => {})
 	const [title, setTitle] = useState(note?.title ?? '')
 	const [tags, setTags] = useState<string[]>(note?.tags ?? [])
 	const [tagDraft, setTagDraft] = useState('')
@@ -243,6 +257,31 @@ export function Editor({
 	useEffect(() => {
 		handlersRef.current = { onSaved, onError, onBodyChange, onFrontmatter }
 	}, [onSaved, onError, onBodyChange, onFrontmatter])
+
+	useEffect(() => {
+		insertImageRef.current = async (file, at) => {
+			const view = viewRef.current
+			if (!view) return
+			try {
+				const bytes = new Uint8Array(await file.arrayBuffer())
+				const saved = await window.voidnotes.images.save(pathRef.current, bytes, file.type)
+				insertImageMarkdown(view, saved.url, file.name, at, at)
+			} catch (error) {
+				handlersRef.current.onError(String(error))
+			}
+		}
+	}, [])
+
+	async function insertFromPicker(): Promise<void> {
+		const view = viewRef.current
+		if (!view) return
+		try {
+			const saved = await window.voidnotes.images.choose(pathRef.current)
+			if (saved) insertImageMarkdown(view, saved.url, 'image')
+		} catch (error) {
+			handlersRef.current.onError(String(error))
+		}
+	}
 
 	useEffect(() => {
 		if (!hostRef.current) return
@@ -286,6 +325,15 @@ export function Editor({
 					prefsCompartment.current.of(preferenceExtensions(prefs)),
 					EditorView.domEventHandlers({
 						paste(event, target) {
+							const image = [...(event.clipboardData?.items ?? [])].find(
+								(item) => item.kind === 'file' && item.type.startsWith('image/')
+							)
+							const file = image?.getAsFile()
+							if (file) {
+								event.preventDefault()
+								void insertImageRef.current(file)
+								return true
+							}
 							const selected = target.state.sliceDoc(
 								target.state.selection.main.from,
 								target.state.selection.main.to
@@ -295,6 +343,22 @@ export function Editor({
 							event.preventDefault()
 							const edit = linkEdit(target.state.doc.toString(), target.state.selection.main.from, target.state.selection.main.to, text)
 							applyEditTo(target, edit)
+							return true
+						},
+						dragover(event) {
+							if ([...(event.dataTransfer?.types ?? [])].includes('Files')) event.preventDefault()
+							return false
+						},
+						drop(event, target) {
+							const files = [...(event.dataTransfer?.files ?? [])].filter(
+								(file) => file.type.startsWith('image/')
+							)
+							if (files.length === 0) return false
+							event.preventDefault()
+							const at = target.posAtCoords({ x: event.clientX, y: event.clientY }) ?? target.state.selection.main.from
+							void (async () => {
+								for (const file of files) await insertImageRef.current(file, at)
+							})()
 							return true
 						}
 					}),
@@ -385,6 +449,7 @@ export function Editor({
 	useEffect(() => {
 		if (!apiRef) return undefined
 		apiRef.current = {
+			insertImage: () => void insertFromPicker(),
 			flipTask: (index: number) => {
 				const view = viewRef.current
 				if (!view) return
@@ -587,6 +652,7 @@ export function Editor({
 								{item.label}
 							</button>
 						))}
+						<button type="button" title="Insert image" onClick={() => void insertFromPicker()}>Image</button>
 						<select
 							className="alert-menu"
 							aria-label="Insert alert"

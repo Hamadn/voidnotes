@@ -2,6 +2,7 @@ import { Marked, type Tokens } from 'marked'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { NoteMeta } from '../../shared/types'
 import { parseCodeBlockInfo } from '../../shared/codeblock'
+import { imageWidths } from './format'
 
 const RENDER_DEBOUNCE_MS = 150
 
@@ -75,6 +76,7 @@ export interface PreviewApi {
 
 interface PreviewProps {
 	body: string
+	notePath: string
 	notes: NoteMeta[]
 	showInstructions: boolean
 	fontSize: number
@@ -87,6 +89,7 @@ interface PreviewProps {
 
 export function Preview({
 	body,
+	notePath,
 	notes,
 	showInstructions,
 	fontSize,
@@ -111,7 +114,8 @@ export function Preview({
 		const timer = setTimeout(() => {
 			const host = hostRef.current
 			if (!host) return
-			host.innerHTML = marked.parse(body, { async: false })
+			const { body: renderedBody, widths } = imageWidths(body)
+			host.innerHTML = marked.parse(renderedBody, { async: false })
 			upgradeAlerts(host)
 			if (!showInstructions) {
 				for (const block of host.querySelectorAll('blockquote')) {
@@ -141,6 +145,22 @@ export function Preview({
 				})
 			})
 			host.querySelectorAll<HTMLImageElement>('img').forEach((image) => {
+				const src = image.getAttribute('src') ?? ''
+				let width = widths.get(src)
+				if (width === undefined) {
+					try {
+						width = widths.get(decodeURIComponent(src))
+					} catch {
+						// malformed escape — leave the natural width alone
+					}
+				}
+				if (width) image.style.width = `${width}px`
+				if (src && !/^(?:https?:|data:|blob:|file:)/i.test(src)) {
+					image.dataset.vnSrc = src
+					void window.voidnotes.images.read(notePath, src).then(({ mime, base64 }) => {
+						image.src = `data:${mime};base64,${base64}`
+					}).catch(() => {})
+				}
 				image.draggable = false
 				const handle = document.createElement('span')
 				handle.className = 'image-resize-handle'
@@ -156,7 +176,7 @@ export function Preview({
 					document.removeEventListener('pointerup', up)
 					const width = Math.round(image.getBoundingClientRect().width)
 					image.style.width = ''
-					callbacks.current.onResizeImage(image.getAttribute('src') ?? '', width)
+					callbacks.current.onResizeImage(image.dataset.vnSrc ?? image.getAttribute('src') ?? '', width)
 				}
 				handle.addEventListener('pointerdown', (event) => {
 					event.preventDefault()
@@ -198,7 +218,7 @@ export function Preview({
 			}
 		}, RENDER_DEBOUNCE_MS)
 		return () => clearTimeout(timer)
-	}, [body, notes, showInstructions, findQuery])
+	}, [body, notePath, notes, showInstructions, findQuery])
 
 	useEffect(() => {
 		const active = findQuery.trim() ? hits : []

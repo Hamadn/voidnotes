@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Keymap } from '../shared/keymap'
-import type { HistoryStatus, NoteContent, NoteMeta, Revision, Settings } from '../shared/types'
+import type { HistoryStatus, NoteContent, NoteMeta, Revision, SavedImage, Settings } from '../shared/types'
 
 const api = {
 	versions: {
@@ -38,6 +38,14 @@ const api = {
 			ipcRenderer.on('keymap:changed', listener)
 			return () => ipcRenderer.removeListener('keymap:changed', listener)
 		}
+	},
+	images: {
+		save: (notePath: string, bytes: Uint8Array, mime: string): Promise<SavedImage> =>
+			ipcRenderer.invoke('images:save', notePath, bytes, mime),
+		choose: (notePath: string): Promise<SavedImage | null> =>
+			ipcRenderer.invoke('images:choose', notePath),
+		read: (notePath: string, src: string): Promise<{ mime: string; base64: string }> =>
+			ipcRenderer.invoke('images:read', notePath, src)
 	},
 	history: {
 		status: (): Promise<HistoryStatus> => ipcRenderer.invoke('history:status'),

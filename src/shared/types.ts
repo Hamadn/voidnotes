@@ -114,6 +114,13 @@ export interface Revision {
 	subject: string
 }
 
+/** An image saved inside the vault, with a URL relative to the note. */
+export interface SavedImage {
+	relPath: string
+	url: string
+	reused: boolean
+}
+
 export interface HistoryStatus {
 	git: boolean
 	repo: boolean
