@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Keymap } from '../shared/keymap'
-import type { NoteContent, NoteMeta, Settings } from '../shared/types'
+import type { HistoryStatus, NoteContent, NoteMeta, Revision, Settings } from '../shared/types'
 
 const api = {
 	versions: {
@@ -38,6 +38,20 @@ const api = {
 			ipcRenderer.on('keymap:changed', listener)
 			return () => ipcRenderer.removeListener('keymap:changed', listener)
 		}
+	},
+	history: {
+		status: (): Promise<HistoryStatus> => ipcRenderer.invoke('history:status'),
+		init: (): Promise<HistoryStatus> => ipcRenderer.invoke('history:init'),
+		commits: (relPath: string): Promise<Revision[]> => ipcRenderer.invoke('history:commits', relPath),
+		dirty: (relPath: string): Promise<boolean> => ipcRenderer.invoke('history:dirty', relPath),
+		diff: (relPath: string, revision: string): Promise<string> =>
+			ipcRenderer.invoke('history:diff', relPath, revision),
+		show: (relPath: string, revision: string): Promise<string | null> =>
+			ipcRenderer.invoke('history:show', relPath, revision),
+		restore: (relPath: string, revision: string): Promise<void> =>
+			ipcRenderer.invoke('history:restore', relPath, revision),
+		snapshot: (message?: string): Promise<Revision | null> =>
+			ipcRenderer.invoke('history:snapshot', message)
 	},
 	notes: {
 		list: (): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:list'),

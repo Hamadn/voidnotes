@@ -2,6 +2,7 @@ import { existsSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell, type OpenDialogOptions } from 'electron'
 import { VaultStore } from './vault'
+import { HistoryStore } from './history'
 import { KeymapStore } from './keymap'
 import { splitNote } from './notes'
 import { loadSettings, saveSettings } from './settings'
@@ -149,6 +150,28 @@ export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: st
 		if (!store) throw new Error('no vault open')
 		return store.setPinned(String(relPath), Boolean(pinned))
 	})
+
+	function history(): HistoryStore {
+		if (!store) throw new Error('no vault open')
+		return new HistoryStore(store.path)
+	}
+
+	ipcMain.handle('history:status', () => history().status())
+	ipcMain.handle('history:init', () => history().init())
+	ipcMain.handle('history:commits', (_e, relPath: string) => history().commits(String(relPath)))
+	ipcMain.handle('history:dirty', (_e, relPath: string) => history().dirty(String(relPath)))
+	ipcMain.handle('history:diff', (_e, relPath: string, revision: string) =>
+		history().diff(String(relPath), String(revision))
+	)
+	ipcMain.handle('history:show', (_e, relPath: string, revision: string) =>
+		history().show(String(relPath), String(revision))
+	)
+	ipcMain.handle('history:restore', (_e, relPath: string, revision: string) =>
+		history().restore(String(relPath), String(revision))
+	)
+	ipcMain.handle('history:snapshot', (_e, message?: string) =>
+		history().snapshot(message === undefined ? undefined : String(message))
+	)
 
 	return () => {
 		store?.close()

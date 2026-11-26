@@ -27,8 +27,12 @@ node tests/e2e/palette.mjs   # one suite, if the app is already built
 | `helpers/cdp.mjs` | Renderer helpers: `js`, `press`, `type`, `setSelect`, `click`, `waitFor` |
 | `helpers/app.mjs` | Starts Electron with a throwaway vault, userData and random debug port |
 | `helpers/vault.mjs` | The fixed fixture vault shared by every UI suite |
-| `unit/` | Data layer, pure helpers, keymap, IPC parity |
+| `unit/` | Data layer, pure helpers, keymap, history, IPC parity |
 | `e2e/` | One Electron process per suite, so state cannot leak |
+
+The history suites need a `git` binary; `unit/history.mjs` skips itself when
+git is missing. The history E2E suite initializes git inside its throwaway
+vault, so it never touches a repository on your machine.
 
 Scratch output goes to `tests/tmp/` (gitignored). It deliberately has no
 dot-prefixed segment: `VaultStore` ignores dot-paths in its watcher, so a vault

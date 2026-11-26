@@ -1,0 +1,93 @@
+// Revision history UI: initialize, snapshot, diff, versions and restore.
+import { readFile, writeFile } from 'node:fs/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { join } from 'node:path'
+import { startApp } from '../helpers/app.mjs'
+import { check, summary } from '../helpers/check.mjs'
+
+const app = await startApp('history')
+const { vault } = app
+const { js, press, type, click, clickText, send } = app.cdp
+const notePath = join(vault, 'work', 'alpha.md')
+
+await js(`[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('Alpha note'))?.click()`)
+for (let i = 0; i < 40 && !(await js(`!!document.querySelector('.title-input')`)); i++) await sleep(100)
+
+console.log('open the panel:')
+await press('h', { ctrl: true, shift: true })
+await sleep(200)
+check('Ctrl+Shift+H opens revision history', await js(`document.querySelector('.history')?.getAttribute('aria-label') === 'Revision history'`))
+check('a plain vault offers initialization', await js(`!!document.querySelector('.history-empty button')`))
+check('snapshot stays disabled without a repo', await js(`[...document.querySelectorAll('.history-foot button')].find(e=>e.textContent==='Snapshot now')?.disabled`))
+
+console.log('initialize and browse:')
+await click('Initialize history', '.history-empty button')
+for (let i = 0; i < 40 && !(await js(`!!document.querySelector('.history-item')`)); i++) await sleep(100)
+check('initial revision is listed', await js(`document.querySelectorAll('.history-item').length === 1 && document.querySelector('.history-subject')?.textContent === 'Initial snapshot'`))
+check('snapshot is disabled while the tree is clean', await js(`[...document.querySelectorAll('.history-foot button')].find(e=>e.textContent==='Snapshot now')?.disabled`))
+check('commit shows date and author', await js(`!!document.querySelector('.history-date')?.textContent && !!document.querySelector('.history-author')?.textContent`))
+await sleep(200)
+check('diff shows the added note', (await js(`document.querySelector('.history-patch')?.textContent ?? ''`)).includes('+Alpha summary'))
+await click('Version', '.history-tabs button')
+await sleep(200)
+check('past version is readable', (await js(`document.querySelector('.history-patch')?.textContent ?? ''`)).includes('Alpha summary'))
+await click('Diff', '.history-tabs button')
+
+console.log('snapshot an edit:')
+let raw = await readFile(notePath, 'utf8')
+await writeFile(notePath, raw.replace('Alpha summary for the list.', 'Changed summary by history test.'))
+await sleep(500)
+check('uncommitted edit raises a warning', await js(`!!document.querySelector('.history-warning')`))
+check('snapshot is enabled once the vault changes', await js(`!([...document.querySelectorAll('.history-foot button')].find(e=>e.textContent==='Snapshot now')?.disabled)`))
+await click('Snapshot now', '.history-foot button')
+for (let i = 0; i < 40 && !(await js(`document.querySelectorAll('.history-item').length === 2`)); i++) await sleep(100)
+check('snapshot adds a revision', await js(`document.querySelectorAll('.history-item').length === 2`))
+check('newest revision is selected', await js(`document.querySelector('.history-item.active .history-subject')?.textContent !== 'Initial snapshot'`))
+await sleep(200)
+const patch = await js(`document.querySelector('.history-patch')?.textContent ?? ''`)
+check('diff marks the edit', patch.includes('+Changed summary') && patch.includes('-Alpha summary'), patch)
+check('added and removed lines are colored', await js(`!!document.querySelector('.history-patch .line-add') && !!document.querySelector('.history-patch .line-del')`))
+
+console.log('restore:')
+const oldHash = await js(`[...document.querySelectorAll('.history-item')].at(-1)?.querySelector('.history-hash')?.textContent`)
+await js(`[...document.querySelectorAll('.history-item')].at(-1)?.click()`)
+await sleep(250)
+check('older revision can be selected', await js(`!!document.querySelector('.history-item.active')`))
+await click('Restore this version', '.history-restore button')
+check('restore asks for confirmation', await js(`!!document.querySelector('.history-confirm')`))
+await click('Restore', '.history-confirm button')
+for (let i = 0; i < 40 && !(await js(`!!document.querySelector('.cm-content')?.textContent.includes('Alpha summary for the list.')`)); i++) await sleep(100)
+check('restore writes the older body back', (await readFile(notePath, 'utf8')).includes('Alpha summary for the list.'))
+check('editor reloads the restored note', await js(`document.querySelector('.cm-content')?.textContent.includes('Alpha summary for the list.')`))
+check('restore is a two-step action', !(await js(`!!document.querySelector('.history-confirm')`)))
+
+console.log('commands and layout:')
+await js(`document.querySelector('.history-close')?.click()`)
+await sleep(150)
+check('close button hides the panel', await js(`!document.querySelector('.history')`))
+await press('p', { ctrl: true, shift: true })
+await sleep(150)
+await type('revision')
+await sleep(150)
+const revisions = await js(`JSON.stringify([...document.querySelectorAll('.palette-item')].map(e=>e.textContent))`)
+check('palette exposes Show revisions', revisions.includes('Show revisions'), revisions)
+await type('snapshot')
+await sleep(150)
+const snapshots = await js(`JSON.stringify([...document.querySelectorAll('.palette-item')].map(e=>e.textContent))`)
+check('palette exposes Snapshot vault now', snapshots.includes('Snapshot vault now'), snapshots)
+await type('initialize history')
+await sleep(150)
+const init = await js(`JSON.stringify([...document.querySelectorAll('.palette-item')].map(e=>e.textContent))`)
+check('palette exposes Initialize history', init.includes('Initialize history'), init)
+await press('Escape', {}, '.palette input')
+
+await press('h', { ctrl: true, shift: true })
+await sleep(200)
+await send('Emulation.setDeviceMetricsOverride', { width: 700, height: 800, deviceScaleFactor: 1, mobile: false })
+await sleep(200)
+const overflow = await js(`JSON.stringify(['.history','.history-head','.history-body','.history-list','.history-detail','.history-foot'].flatMap(s=>[...document.querySelectorAll(s)].map(e=>({s,sw:e.scrollWidth,cw:e.clientWidth}))).filter(x=>x.sw>x.cw+1))`)
+check('no horizontal overflow at 700px', overflow === '[]', overflow)
+await send('Emulation.clearDeviceMetricsOverride')
+
+await app.close()
+summary()

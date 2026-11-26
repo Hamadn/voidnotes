@@ -24,6 +24,7 @@ import { contextNotes, rangeSelection, searchNotes, sortNotes, splitPinned } fro
 import { Palette, type PaletteItem, type PaletteMode } from './Palette'
 import { NoteList } from './NoteList'
 import { Preferences } from './Preferences'
+import { HistoryPanel } from './HistoryPanel'
 import { Preview, type PreviewApi } from './Preview'
 import { Sidebar, buildNotebookTree } from './Sidebar'
 import { applyPalette, defaultDark, defaultLight } from './theme'
@@ -60,6 +61,7 @@ function App(): React.JSX.Element {
 	const [keymap, setKeymap] = useState<Keymap>({})
 	const [palette, setPalette] = useState<PaletteMode | null>(null)
 	const [preferencesOpen, setPreferencesOpen] = useState(false)
+	const [historyOpen, setHistoryOpen] = useState(false)
 	const [floating, setFloating] = useState(false)
 	const [distractionFree, setDistractionFree] = useState(false)
 	const [showInstructions, setShowInstructions] = useState(false)
@@ -452,7 +454,20 @@ function App(): React.JSX.Element {
 			{ id: 'trash:empty', title: 'Empty trash', category: 'Trash', when: (c) => c.vaultOpen, run: () => { void runOnPaths(async () => { await window.voidnotes.notes.emptyTrash() }, ['']) } },
 			{ id: 'app:choose-vault', title: 'Choose vault folder', category: 'App', run: () => { void chooseVault() } },
 			{ id: 'app:cycle-theme', title: 'Cycle appearance', category: 'App', run: cycleAppearance },
-			{ id: 'app:preferences', title: 'Preferences', category: 'App', run: () => setPreferencesOpen(true) }
+			{ id: 'app:preferences', title: 'Preferences', category: 'App', run: () => setPreferencesOpen(true) },
+			{ id: 'history:show', title: 'Show revisions', category: 'History', when: (c) => c.vaultOpen && c.hasNote, run: () => setHistoryOpen(true) },
+			{ id: 'history:snapshot', title: 'Snapshot vault now', category: 'History', when: (c) => c.vaultOpen, run: () => {
+				void window.voidnotes.history.status().then(async (status) => {
+					if (!status.repo) {
+						setHistoryOpen(true)
+						return
+					}
+					await window.voidnotes.history.snapshot()
+				}).catch((err) => fail(String(err)))
+			} },
+			{ id: 'history:init', title: 'Initialize history', category: 'History', when: (c) => c.vaultOpen, run: () => {
+				void window.voidnotes.history.init().then(() => refresh()).catch((err) => fail(String(err)))
+			} }
 		]
 		return registerCommands(commands)
 	})
@@ -776,6 +791,19 @@ function App(): React.JSX.Element {
 						</div>
 					</div>
 				</div>
+			)}
+
+			{historyOpen && (
+				<HistoryPanel
+					key={selectedNote?.path ?? 'none'}
+					note={selectedNote}
+					onClose={() => setHistoryOpen(false)}
+					onRestored={() => {
+						setEditorVersion((version) => version + 1)
+						void refresh()
+					}}
+					onError={fail}
+				/>
 			)}
 
 			{preferencesOpen && (

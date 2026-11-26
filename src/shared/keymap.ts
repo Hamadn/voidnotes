@@ -13,6 +13,7 @@ export const DEFAULT_KEYMAP: Keymap = {
 		'mod-shift-b': 'palette:notebooks',
 		'mod-shift-t': 'palette:tags',
 		'mod-shift-k': 'palette:keybindings',
+		'mod-shift-h': 'history:show',
 		'mod-shift-n': 'note:new',
 		'mod-shift-f': 'notes:search',
 		'mod-d': 'view:toggle-preview',

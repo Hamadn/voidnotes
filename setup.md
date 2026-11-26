@@ -194,8 +194,6 @@ only. Its themes are MIT; use their structure, write our own values.
 - Inline AI assistant / autocomplete (own prompt words; the technique to study
   is one editable region between markers, a caret marker, related notes as
   read-only context, and matching the surrounding GFM construct)
-- Revision history via git (`git log -p -- <file>`) with a field-level diff
-  view
 - Table editing mode: cell navigation, column alignment, row / column moves
 - Images: paste / insert, inline widgets in the editor, resize handles in the
   preview
@@ -206,6 +204,27 @@ only. Its themes are MIT; use their structure, write our own values.
 - A local HTTP server and an MCP server
 - Sync (files make Syncthing / git the zero-effort default)
 - Mobile, publish / export
+
+## 10. Revision history
+
+- [x] History lives in the vault's own git repo — no separate snapshot store;
+      `.git` stays out of the watcher, search index and note list
+- [x] Revisions panel for the selected note: short hash, date, author and
+      subject, newest first
+- [x] Diff view for a selected commit, with added / removed lines marked
+- [x] Open a past version read-only
+- [x] Restore a past version into the current file; warn when the working tree
+      has uncommitted changes, then refresh editor, list and search
+- [x] Snapshot now: commit all vault changes with a generated message;
+      disabled when the tree is clean
+- [x] Initialize history: `git init` plus a first snapshot when the vault is
+      not a repo
+- [x] Explicit empty / error states: git missing, not a repo, no commits for
+      this note, note not yet tracked
+- [x] Commands: History: Show revisions, Snapshot now, Initialize history;
+      `mod-shift-h` opens revisions
+- [x] Tests: HistoryStore unit suite against a temp repo, one E2E flow, IPC
+      parity for the new channels
 
 ## Reference index
 

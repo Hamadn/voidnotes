@@ -103,3 +103,22 @@ export interface NoteContent {
 	frontmatter: Record<string, unknown>
 	body: string
 }
+
+/** One commit touching a note in the vault's own git repository. */
+export interface Revision {
+	hash: string
+	short: string
+	author: string
+	email: string
+	date: string
+	subject: string
+}
+
+export interface HistoryStatus {
+	git: boolean
+	repo: boolean
+	branch: string | null
+	commits: number
+	/** Uncommitted changes anywhere in the vault. */
+	dirty: boolean
+}
