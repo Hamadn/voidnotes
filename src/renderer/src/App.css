@@ -558,6 +558,23 @@ button:focus-visible {
 	color: var(--vn-syntax-link);
 }
 
+.preview table {
+	border-collapse: collapse;
+	margin: 0.75rem 0;
+	max-width: 100%;
+}
+
+.preview th,
+.preview td {
+	border: 1px solid var(--vn-border-strong);
+	padding: 0.35rem 0.6rem;
+}
+
+.preview th {
+	background: var(--vn-bg-tertiary);
+	font-weight: 600;
+}
+
 .preview code {
 	background: var(--vn-code-bg);
 	padding: 0.05rem 0.3rem;
