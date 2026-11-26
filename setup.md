@@ -194,7 +194,6 @@ only. Its themes are MIT; use their structure, write our own values.
 - Inline AI assistant / autocomplete (own prompt words; the technique to study
   is one editable region between markers, a caret marker, related notes as
   read-only context, and matching the surrounding GFM construct)
-- Table editing mode: cell navigation, column alignment, row / column moves
 - Multiple windows, note tabs
 - Plugins and themes as installable packages
 - A local HTTP server and an MCP server
@@ -284,6 +283,23 @@ only. Its themes are MIT; use their structure, write our own values.
 - [x] Cancelled dialogs and empty folders are no-ops with no partial writes
 - [x] Tests: unit suite for HTML rendering and path helpers, E2E command
       availability, IPC parity for the new channels
+
+## 15. Table editing mode
+
+- [x] Table editing follows Inkdrop's structure: a cell/row/table model with
+      raw text and padding, a line-based `TextEditor` adapter, a command engine
+      and a CodeMirror view plugin that owns the `.table-editor-active` scope
+- [x] Formatting is alignment-aware (left / right / center), respects display
+      width for wide characters, preserves escaped pipes, backtick spans and
+      row margins, and inserts a missing separator row
+- [x] `table-editor:*` commands (Tab, Enter, mod+arrows, palette) format the
+      table as part of each operation; plain typing leaves it alone, as in
+      Inkdrop
+- [x] The toolbar's Table action inserts a table with aligned columns
+- [x] Unit tests cover parsing, display width, formatting, the line diff and
+      every command against an in-memory editor
+- [x] E2E uses real clicks, typing, keystrokes and palette commands to check
+      the scope class, cell navigation, row creation, alignment and escape
 
 ## Reference index
 

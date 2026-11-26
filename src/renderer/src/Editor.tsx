@@ -24,6 +24,7 @@ import {
 	type Edit
 } from './format'
 import { findImages } from './inline-images'
+import { runTableCommand, tableExtensions } from './table'
 
 const SAVE_DEBOUNCE_MS = 400
 
@@ -280,6 +281,7 @@ function preferenceExtensions(prefs: EditorPreferences, path: string): Extension
 /** Imperative handle for the preview and the app to reach into the source. */
 export interface EditorApi {
 	flipTask: (index: number) => void
+	tableCommand: (id: string) => void
 	insertImage: () => void
 	setImageWidth: (src: string, width: number) => void
 	focusFind: (query?: string) => void
@@ -432,11 +434,19 @@ export function Editor({
 							},
 							{
 								key: 'Tab',
-								run: (target) => applyEditTo(target, indentEdit(target.state.doc.toString(), target.state.selection.main.from, target.state.selection.main.to, false))
+								run: (target) =>
+									applyEditTo(
+										target,
+										indentEdit(target.state.doc.toString(), target.state.selection.main.from, target.state.selection.main.to, false)
+									)
 							},
 							{
 								key: 'Shift-Tab',
-								run: (target) => applyEditTo(target, indentEdit(target.state.doc.toString(), target.state.selection.main.from, target.state.selection.main.to, true))
+								run: (target) =>
+									applyEditTo(
+										target,
+										indentEdit(target.state.doc.toString(), target.state.selection.main.from, target.state.selection.main.to, true)
+									)
 							}
 						])
 					),
@@ -444,6 +454,7 @@ export function Editor({
 					editorTheme,
 					showInstructionsField,
 					instructionPlugin,
+					...tableExtensions(),
 					prefsCompartment.current.of(preferenceExtensions(prefs, path)),
 					EditorView.domEventHandlers({
 						paste(event, target) {
@@ -461,11 +472,13 @@ export function Editor({
 								target.state.selection.main.to
 							)
 							const text = event.clipboardData?.getData('text/plain') ?? ''
-							if (!selected || !/^https?:\/\/\S+$/.test(text)) return false
-							event.preventDefault()
-							const edit = linkEdit(target.state.doc.toString(), target.state.selection.main.from, target.state.selection.main.to, text)
-							applyEditTo(target, edit)
-							return true
+							if (selected && /^https?:\/\/\S+$/.test(text)) {
+								event.preventDefault()
+								const edit = linkEdit(target.state.doc.toString(), target.state.selection.main.from, target.state.selection.main.to, text)
+								applyEditTo(target, edit)
+								return true
+							}
+							return false
 						},
 						dragover(event) {
 							if ([...(event.dataTransfer?.types ?? [])].includes('Files')) event.preventDefault()
@@ -571,6 +584,10 @@ export function Editor({
 	useEffect(() => {
 		if (!apiRef) return undefined
 		apiRef.current = {
+			tableCommand: (id: string) => {
+				const view = viewRef.current
+				if (view) runTableCommand(view, id)
+			},
 			insertImage: () => void insertFromPicker(),
 			flipTask: (index: number) => {
 				const view = viewRef.current

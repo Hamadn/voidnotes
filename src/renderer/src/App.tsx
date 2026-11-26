@@ -29,6 +29,34 @@ import { Preview, type PreviewApi } from './Preview'
 import { Sidebar, buildNotebookTree } from './Sidebar'
 import { applyPalette, defaultDark, defaultLight } from './theme'
 
+const TABLE_COMMANDS: Array<[string, string]> = [
+	['table-editor:next-cell', 'Table: Next cell'],
+	['table-editor:previous-cell', 'Table: Previous cell'],
+	['table-editor:next-row', 'Table: Next row'],
+	['table-editor:escape', 'Table: Leave table'],
+	['table-editor:move-left', 'Table: Move left'],
+	['table-editor:move-right', 'Table: Move right'],
+	['table-editor:move-up', 'Table: Move up'],
+	['table-editor:move-down', 'Table: Move down'],
+	['table-editor:align-left', 'Table: Align left'],
+	['table-editor:align-right', 'Table: Align right'],
+	['table-editor:align-center', 'Table: Align center'],
+	['table-editor:align-none', 'Table: Align none'],
+	['table-editor:move-row-up', 'Table: Move row up'],
+	['table-editor:move-row-down', 'Table: Move row down'],
+	['table-editor:move-column-left', 'Table: Move column left'],
+	['table-editor:move-column-right', 'Table: Move column right'],
+	['table-editor:delete-row', 'Table: Delete row'],
+	['table-editor:delete-column', 'Table: Delete column'],
+	['table-editor:insert-row', 'Table: Insert row'],
+	['table-editor:add-row', 'Table: Add row'],
+	['table-editor:insert-column', 'Table: Insert column'],
+	['table-editor:add-column', 'Table: Add column'],
+	['table-editor:select-cell', 'Table: Select cell'],
+	['table-editor:format', 'Table: Format table'],
+	['table-editor:format-all', 'Table: Format all tables']
+]
+
 const PALETTE_TITLES: Record<PaletteMode, string> = {
 	commands: 'Commands',
 	notebooks: 'Go to notebook',
@@ -470,6 +498,13 @@ function App(): React.JSX.Element {
 			{ id: 'import:notes', title: 'Import markdown folder…', category: 'File', when: (c) => c.vaultOpen, run: () => {
 				void window.voidnotes.exporter.import().then(() => refresh()).catch((err) => fail(String(err)))
 			} },
+			...TABLE_COMMANDS.map(([id, title]): Command => ({
+				id,
+				title,
+				category: 'Table',
+				when: (c) => c.canEdit,
+				run: () => editorApi.current?.tableCommand(id)
+			})),
 			{ id: 'image:insert', title: 'Insert image…', category: 'Editor', when: (c) => c.canEdit, run: () => editorApi.current?.insertImage() },
 			{ id: 'history:show', title: 'Show revisions', category: 'History', when: (c) => c.vaultOpen && c.hasNote, run: () => setHistoryOpen(true) },
 			{ id: 'history:snapshot', title: 'Snapshot vault now', category: 'History', when: (c) => c.vaultOpen, run: () => {

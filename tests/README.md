@@ -27,7 +27,7 @@ node tests/e2e/palette.mjs   # one suite, if the app is already built
 | `helpers/cdp.mjs` | Renderer helpers: `js`, `press`, `type`, `setSelect`, `click`, `waitFor` |
 | `helpers/app.mjs` | Starts Electron with a throwaway vault, userData and random debug port |
 | `helpers/vault.mjs` | The fixed fixture vault shared by every UI suite |
-| `unit/` | Data layer, pure helpers, keymap, history, images, inline images, export, IPC parity |
+| `unit/` | Data layer, pure helpers, keymap, history, images, inline images, export, tables, IPC parity |
 | `e2e/` | One Electron process per suite, so state cannot leak |
 
 Preview images are loaded through `images:read` as `data:` URLs rather than

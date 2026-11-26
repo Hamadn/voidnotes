@@ -37,6 +37,26 @@ export const DEFAULT_KEYMAP: Keymap = {
 	},
 	'.palette input': {
 		'mod-shift-p': 'unset!'
+	},
+	'.cm-editor.table-editor-active .cm-scroller': {
+		tab: 'table-editor:next-cell',
+		'shift-tab': 'table-editor:previous-cell',
+		enter: 'table-editor:next-row',
+		'mod-enter': 'table-editor:escape',
+		'mod-left': 'table-editor:move-left',
+		'mod-right': 'table-editor:move-right',
+		'mod-up': 'table-editor:move-up',
+		'mod-down': 'table-editor:move-down',
+		'mod-alt-left': 'table-editor:align-left',
+		'mod-alt-right': 'table-editor:align-right',
+		'mod-alt-up': 'table-editor:align-center',
+		'mod-alt-down': 'table-editor:align-none',
+		'mod-alt-shift-up': 'table-editor:move-row-up',
+		'mod-alt-shift-down': 'table-editor:move-row-down',
+		'mod-alt-shift-left': 'table-editor:move-column-left',
+		'mod-alt-shift-right': 'table-editor:move-column-right',
+		'mod-alt-backspace': 'table-editor:delete-column',
+		'alt-enter': 'table-editor:insert-row'
 	}
 }
 
