@@ -1,6 +1,6 @@
-import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, Prec, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
 import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language'
-import { Decoration, EditorView, ViewPlugin, highlightActiveLine, highlightSpecialChars, keymap, type DecorationSet } from '@codemirror/view'
+import { Decoration, EditorView, ViewPlugin, WidgetType, highlightActiveLine, highlightSpecialChars, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
 import { tags as t } from '@lezer/highlight'
@@ -23,6 +23,7 @@ import {
 	wrapEdit,
 	type Edit
 } from './format'
+import { findImages } from './inline-images'
 
 const SAVE_DEBOUNCE_MS = 400
 
@@ -125,7 +126,127 @@ const trailingSpacePlugin = ViewPlugin.fromClass(
 	{ decorations: (plugin) => plugin.decorations }
 )
 
-function preferenceExtensions(prefs: EditorPreferences): Extension[] {
+const loadedImages = StateEffect.define<{ src: string; url: string }>()
+const imageUrlField = StateField.define<Map<string, string>>({
+	create: () => new Map(),
+	update(value, transaction) {
+		let next = value
+		for (const effect of transaction.effects) {
+			if (effect.is(loadedImages)) {
+				next = new Map(next)
+				next.set(effect.value.src, effect.value.url)
+			}
+		}
+		return next
+	}
+})
+
+class ImageWidget extends WidgetType {
+	constructor(
+		readonly src: string,
+		readonly url: string,
+		readonly alt: string,
+		readonly width?: number
+	) {
+		super()
+	}
+
+	eq(other: ImageWidget): boolean {
+		return other.url === this.url && other.alt === this.alt && other.width === this.width
+	}
+
+	toDOM(): HTMLElement {
+		const image = document.createElement('img')
+		image.src = this.url
+		image.alt = this.alt
+		image.className = 'vn-inline-image'
+		image.dataset.vnSrc = this.src
+		if (this.width) image.style.width = `${this.width}px`
+		return image
+	}
+}
+
+const pendingImages = new Set<string>()
+
+/** Render markdown images as widgets when the inlineImages preference is on. */
+function inlineImageExtensions(path: string): Extension[] {
+	return [
+		imageUrlField,
+		ViewPlugin.fromClass(class {
+			decorations: DecorationSet
+
+			constructor(view: EditorView) {
+				this.decorations = this.build(view)
+			}
+
+			update(update: ViewUpdate): void {
+				if (
+					update.docChanged ||
+					update.viewportChanged ||
+					update.transactions.some((transaction) =>
+						transaction.effects.some((effect) => effect.is(loadedImages))
+					)
+				) {
+					this.decorations = this.build(update.view)
+				}
+			}
+
+			build(view: EditorView): DecorationSet {
+				const builder = new RangeSetBuilder<Decoration>()
+				const cache = view.state.field(imageUrlField)
+				const text = view.state.doc.toString()
+				const ranges = view.visibleRanges
+				const missing: string[] = []
+				const images = findImages(
+					text,
+					ranges[0]?.from ?? 0,
+					ranges[ranges.length - 1]?.to ?? text.length
+				)
+				for (const image of images) {
+					const url = cache.get(image.src)
+					if (!url) {
+						if (!pendingImages.has(image.src)) {
+							pendingImages.add(image.src)
+							missing.push(image.src)
+						}
+						continue
+					}
+					builder.add(image.from, image.to, Decoration.replace({
+						widget: new ImageWidget(image.src, url, image.alt, image.width)
+					}))
+				}
+				if (missing.length > 0) {
+					queueMicrotask(() => {
+						void Promise.all(missing.map(async (src) => {
+							try {
+								const { mime, base64 } = await window.voidnotes.images.read(path, src)
+								return { src, url: `data:${mime};base64,${base64}` }
+							} catch {
+								pendingImages.delete(src)
+								return { src, url: '' }
+							}
+						})).then((results) => {
+							for (const result of results) pendingImages.delete(result.src)
+							const effects = results
+								.filter((result) => result.url)
+								.map((result) => loadedImages.of(result))
+							if (effects.length > 0) {
+								try {
+									view.dispatch({ effects })
+								} catch {
+									// the editor was replaced while the image was loading
+								}
+							}
+						})
+					})
+				}
+				return builder.finish()
+			}
+		}, { decorations: (plugin) => plugin.decorations })
+	]
+}
+
+function preferenceExtensions(prefs: EditorPreferences, path: string): Extension[] {
 	const extensions: Extension[] = [
 		EditorState.tabSize.of(prefs.tabSize),
 		indentUnit.of(prefs.indentUnit > 0 ? ' '.repeat(prefs.indentUnit) : '\t'),
@@ -152,6 +273,7 @@ function preferenceExtensions(prefs: EditorPreferences): Extension[] {
 			'& .cm-content': { paddingBottom: `${prefs.cursorScrollMargin}px` }
 		})
 	)
+	if (prefs.inlineImages) extensions.push(...inlineImageExtensions(path))
 	return extensions
 }
 
@@ -322,7 +444,7 @@ export function Editor({
 					editorTheme,
 					showInstructionsField,
 					instructionPlugin,
-					prefsCompartment.current.of(preferenceExtensions(prefs)),
+					prefsCompartment.current.of(preferenceExtensions(prefs, path)),
 					EditorView.domEventHandlers({
 						paste(event, target) {
 							const image = [...(event.clipboardData?.items ?? [])].find(
@@ -399,8 +521,8 @@ export function Editor({
 	}, [])
 
 	useEffect(() => {
-		viewRef.current?.dispatch({ effects: prefsCompartment.current.reconfigure(preferenceExtensions(prefs)) })
-	}, [prefs])
+		viewRef.current?.dispatch({ effects: prefsCompartment.current.reconfigure(preferenceExtensions(prefs, path)) })
+	}, [prefs, path])
 
 	useEffect(() => {
 		viewRef.current?.dispatch({ effects: showInstructionsEffect.of(showInstructions) })

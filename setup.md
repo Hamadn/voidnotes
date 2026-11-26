@@ -195,7 +195,6 @@ only. Its themes are MIT; use their structure, write our own values.
   is one editable region between markers, a caret marker, related notes as
   read-only context, and matching the surrounding GFM construct)
 - Table editing mode: cell navigation, column alignment, row / column moves
-- Inline image widgets in the editor
 - Export (HTML, Markdown, PDF / print) and import from a markdown folder
 - Multiple windows, note tabs
 - Plugins and themes as installable packages
@@ -258,6 +257,18 @@ only. Its themes are MIT; use their structure, write our own values.
       app
 - [x] The card stays inside the viewport at narrow widths
 - [x] Tests: an E2E hover / focus / dismiss flow and no new IPC surface
+
+## 13. Inline image widgets
+
+- [x] When the `inlineImages` preference is on, the editor renders images
+      inline instead of showing their raw `![alt](src)` markdown
+- [x] The widget uses the width stored by preview resize
+- [x] Turning the preference off restores the raw markdown immediately
+- [x] Images use the same vault-safe loader as the preview, not `file:` URLs
+- [x] Editing around a widget keeps the markdown source intact and saving
+      still works
+- [x] Tests: a unit suite for image-range scanning, one E2E toggle flow, IPC
+      parity unchanged
 
 ## Reference index
 

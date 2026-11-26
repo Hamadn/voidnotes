@@ -1,5 +1,5 @@
 // Pasted and dropped images become content-addressed assets with note-relative links.
-import { readdir } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { join } from 'node:path'
 import { startApp } from '../helpers/app.mjs'
@@ -7,12 +7,14 @@ import { check, summary } from '../helpers/check.mjs'
 
 const app = await startApp('images')
 const { vault } = app
+const notePath = join(vault, 'work', 'alpha.md')
 const { js, press, type, send } = app.cdp
 
 const png = (hex) => Buffer.from(hex, 'base64')
 const first = png('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==')
 const second = png('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
-const doc = () => js(`document.querySelector('.cm-content')?.textContent ?? ''`)
+const widgets = async () => JSON.parse(await js(`JSON.stringify([...document.querySelectorAll('.cm-content img.vn-inline-image')].map(i => ({ src: i.dataset.vnSrc, alt: i.alt })))`))
+const disk = () => readFile(notePath, 'utf8')
 
 async function dispatchImage(kind, name, bytes) {
 	await js(`(() => {
@@ -35,9 +37,9 @@ for (let i = 0; i < 40 && !(await js(`!!document.querySelector('.title-input')`)
 console.log('paste:')
 await dispatchImage('paste', 'shot.png', first)
 for (let i = 0; i < 40 && !(await js(`!!document.querySelector('.cm-content')?.textContent.includes('![')`)); i++) await sleep(100)
-const pasted = await doc()
-check('paste inserts a markdown image', pasted.includes('![shot]('), pasted)
-check('link is relative to the nested note', pasted.includes('../assets/'), pasted)
+const pasted = await widgets()
+check('paste inserts an image widget', pasted.length === 1 && pasted[0].alt === 'shot', JSON.stringify(pasted))
+check('link is relative to the nested note', pasted[0]?.src?.includes('../assets/'), JSON.stringify(pasted))
 check('asset is stored in the vault', (await readdir(join(vault, 'assets'))).length === 1)
 check('toolbar has an Insert image button', await js(`[...document.querySelectorAll('.editor-toolbar button')].some(e=>e.textContent==='Image')`))
 
@@ -45,14 +47,14 @@ console.log('dedupe and plain text:')
 await dispatchImage('paste', 'again.png', first)
 await sleep(400)
 check('identical bytes reuse the asset', (await readdir(join(vault, 'assets'))).length === 1)
-const beforeText = ((await doc()).match(/!\[/g) ?? []).length
+const beforeText = (await widgets()).length
 await js(`(() => {
 	const data = new DataTransfer()
 	data.setData('text/plain', 'plain text')
 	document.querySelector('.cm-content').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
 })()`)
 await sleep(200)
-check('plain text paste leaves images alone', ((await doc()).match(/!\[/g) ?? []).length === beforeText)
+check('plain text paste leaves images alone', (await widgets()).length === beforeText)
 
 console.log('preview:')
 await js(`window.voidnotes.settings.update({ viewMode: 'split' })`)
@@ -72,17 +74,18 @@ await js(`(() => {
 	document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
 })()`)
 await sleep(400)
-const resized = await doc()
+await sleep(300)
+const resized = await disk()
 check('resize writes a width into the markdown', resized.includes('{width='), resized)
-check('resize keeps the markdown image syntax', resized.startsWith('![shot]('), resized)
+check('resize keeps the markdown image syntax', resized.includes('![shot]('), resized)
 check('resize keeps the asset link', resized.includes('../assets/'), resized)
 check('preview applies the stored width', await js(`(document.querySelector('.preview img')?.getBoundingClientRect().width ?? 0) > 10`))
 
 console.log('drop and commands:')
-const beforeDrop = ((await doc()).match(/!\[/g) ?? []).length
+const beforeDrop = (await widgets()).length
 await dispatchImage('drop', 'dropped.png', second)
 await sleep(500)
-check('drop inserts a second image', ((await doc()).match(/!\[/g) ?? []).length === beforeDrop + 1)
+check('drop inserts a second image', (await widgets()).length === beforeDrop + 1)
 check('different bytes get a separate asset', (await readdir(join(vault, 'assets'))).length === 2)
 await press('p', { ctrl: true, shift: true })
 await sleep(150)
