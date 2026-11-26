@@ -1,0 +1,173 @@
+import { randomUUID } from 'node:crypto'
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, extname, join, resolve, sep } from 'node:path'
+import { Marked } from 'marked'
+import { scanVault, slugifyFilename, splitNote, uniquePath } from './notes'
+import { ImageStore } from './images'
+
+const marked = new Marked({ gfm: true })
+
+const STYLE = `
+:root { color-scheme: light; }
+body { margin: 3rem auto; max-width: 46rem; padding: 0 1.5rem; font: 16px/1.7 system-ui, sans-serif; color: #22272e; }
+h1, h2, h3 { line-height: 1.25; }
+pre { background: #f3f4f6; padding: 0.8rem; overflow-x: auto; border-radius: 6px; }
+code { font-family: ui-monospace, monospace; }
+blockquote { border-left: 3px solid #aab2bd; margin-left: 0; padding-left: 1rem; color: #57606a; }
+img { max-width: 100%; height: auto; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #d0d7de; padding: 0.35rem 0.6rem; }
+a { color: #0969da; }
+`
+
+function escapeHtml(text: string): string {
+	return text.replace(/[&<>"']/g, (char) => ({
+		'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+	}[char] ?? char))
+}
+
+/** A standalone HTML document for one note. */
+export function renderHtml(title: string, bodyHtml: string): string {
+	return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>${escapeHtml(title)}</title>
+<style>${STYLE}</style>
+</head>
+<body>
+<article>
+<h1>${escapeHtml(title)}</h1>
+${bodyHtml}
+</article>
+</body>
+</html>
+`
+}
+
+/** Width attributes are an editor hint; convert them to inline styles for export. */
+export function stripWidths(body: string): { body: string; widths: Map<string, number> } {
+	const widths = new Map<string, number>()
+	const stripped = body.replace(/!\[([^\]]*)\]\(([^)\s]+)\)\{width=(\d+)\}/g, (_match, alt: string, src: string, width: string) => {
+		widths.set(src, Number(width))
+		return `![${alt}](${src})`
+	})
+	return { body: stripped, widths }
+}
+
+function applyWidths(html: string, widths: Map<string, number>): string {
+	if (widths.size === 0) return html
+	return html.replace(/<img\s+src="([^"]+)"([^>]*)>/g, (tag, src: string, attrs: string) => {
+		let decoded = src
+		try {
+			decoded = decodeURIComponent(src)
+		} catch {
+			// keep the raw source
+		}
+		const width = widths.get(src) ?? widths.get(decoded)
+		return width ? `<img src="${src}"${attrs} style="width:${width}px">` : tag
+	})
+}
+
+/**
+ * Large notes with embedded images exceed Chromium's data-URL limit, so the
+ * offscreen print window loads a real temp file instead.
+ */
+export async function tempHtml(html: string): Promise<string> {
+	const file = join(tmpdir(), `voidnotes-export-${randomUUID()}.html`)
+	await writeFile(file, html, 'utf8')
+	return file
+}
+
+/** All markdown files under a folder, as vault-relative POSIX paths. */
+export async function listMarkdownFiles(root: string, rel = ''): Promise<string[]> {
+	const out: string[] = []
+	for (const entry of await readdir(join(root, rel), { withFileTypes: true })) {
+		if (entry.name.startsWith('.')) continue
+		const child = rel ? `${rel}/${entry.name}` : entry.name
+		if (entry.isDirectory()) out.push(...await listMarkdownFiles(root, child))
+		else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') out.push(child)
+	}
+	return out.sort()
+}
+
+export class ExportStore {
+	private root: string
+
+	constructor(root: string) {
+		this.root = resolve(root)
+	}
+
+	async markdown(relPath: string): Promise<string> {
+		return readFile(join(this.root, this.safe(relPath)), 'utf8')
+	}
+
+	async html(relPath: string): Promise<string> {
+		const raw = await this.markdown(relPath)
+		const { frontmatter, body } = splitNote(raw)
+		const title = typeof frontmatter['title'] === 'string' && frontmatter['title'].trim()
+			? frontmatter['title']
+			: basename(relPath, extname(relPath))
+		const { body: plain, widths } = stripWidths(body)
+		let html = applyWidths(String(await marked.parse(plain, { async: false })), widths)
+		const images = new ImageStore(this.root)
+		const sources = [...html.matchAll(/<img\s+src="([^"]+)"/g)].map((match) => match[1] ?? '')
+		for (const src of sources) {
+			if (/^(?:https?:|data:|blob:)/i.test(src)) continue
+			try {
+				const { mime, base64 } = await images.read(relPath, src)
+				html = html.replace(`src="${src}"`, `src="data:${mime};base64,${base64}"`)
+			} catch {
+				// leave a broken image reference rather than failing the whole export
+			}
+		}
+		return renderHtml(title, html)
+	}
+
+	async write(target: string, contents: string): Promise<void> {
+		await mkdir(dirname(target), { recursive: true })
+		await writeFile(target, contents, 'utf8')
+	}
+
+	async allMarkdown(destination: string): Promise<number> {
+		const notes = await scanVault(this.root)
+		let count = 0
+		for (const note of notes) {
+			const folder = join(destination, dirname(note.path))
+			const target = await uniquePath(folder, basename(note.path, '.md'))
+			await mkdir(dirname(target), { recursive: true })
+			await copyFile(join(this.root, note.path), target)
+			count++
+		}
+		return count
+	}
+
+	async importFolder(source: string): Promise<number> {
+		const files = await listMarkdownFiles(source)
+		let count = 0
+		for (const rel of files) {
+			const folder = resolve(this.root, dirname(rel))
+			if (folder !== this.root && !folder.startsWith(this.root + sep)) continue
+			await mkdir(folder, { recursive: true })
+			const target = await uniquePath(folder, basename(rel, '.md'))
+			await copyFile(join(source, rel), target)
+			count++
+		}
+		return count
+	}
+
+	async saveName(relPath: string, extension: string): Promise<string> {
+		const raw = await this.markdown(relPath)
+		const { frontmatter } = splitNote(raw)
+		const title = typeof frontmatter['title'] === 'string' ? frontmatter['title'] : basename(relPath, '.md')
+		return `${slugifyFilename(title)}.${extension}`
+	}
+
+	private safe(relPath: string): string {
+		if (!relPath || relPath.startsWith('/') || relPath.includes('..')) {
+			throw new Error(`invalid note path: ${relPath}`)
+		}
+		return relPath
+	}
+}

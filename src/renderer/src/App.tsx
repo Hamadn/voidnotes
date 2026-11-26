@@ -455,6 +455,21 @@ function App(): React.JSX.Element {
 			{ id: 'app:choose-vault', title: 'Choose vault folder', category: 'App', run: () => { void chooseVault() } },
 			{ id: 'app:cycle-theme', title: 'Cycle appearance', category: 'App', run: cycleAppearance },
 			{ id: 'app:preferences', title: 'Preferences', category: 'App', run: () => setPreferencesOpen(true) },
+			{ id: 'export:markdown', title: 'Export note as Markdown…', category: 'Export', when: (c) => c.hasNote, run: () => {
+				if (selectedNote) void window.voidnotes.exporter.note(selectedNote.path, 'md').catch((err) => fail(String(err)))
+			} },
+			{ id: 'export:html', title: 'Export note as HTML…', category: 'Export', when: (c) => c.hasNote, run: () => {
+				if (selectedNote) void window.voidnotes.exporter.note(selectedNote.path, 'html').catch((err) => fail(String(err)))
+			} },
+			{ id: 'export:pdf', title: 'Export note as PDF…', category: 'Export', when: (c) => c.hasNote, run: () => {
+				if (selectedNote) void window.voidnotes.exporter.note(selectedNote.path, 'pdf').catch((err) => fail(String(err)))
+			} },
+			{ id: 'export:vault', title: 'Export all notes as Markdown…', category: 'Export', when: (c) => c.vaultOpen, run: () => {
+				void window.voidnotes.exporter.vault().catch((err) => fail(String(err)))
+			} },
+			{ id: 'import:notes', title: 'Import markdown folder…', category: 'File', when: (c) => c.vaultOpen, run: () => {
+				void window.voidnotes.exporter.import().then(() => refresh()).catch((err) => fail(String(err)))
+			} },
 			{ id: 'image:insert', title: 'Insert image…', category: 'Editor', when: (c) => c.canEdit, run: () => editorApi.current?.insertImage() },
 			{ id: 'history:show', title: 'Show revisions', category: 'History', when: (c) => c.vaultOpen && c.hasNote, run: () => setHistoryOpen(true) },
 			{ id: 'history:snapshot', title: 'Snapshot vault now', category: 'History', when: (c) => c.vaultOpen, run: () => {

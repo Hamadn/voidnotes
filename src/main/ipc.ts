@@ -1,10 +1,11 @@
 import { existsSync, statSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell, type OpenDialogOptions } from 'electron'
 import { VaultStore } from './vault'
 import { HistoryStore } from './history'
 import { ImageStore, mimeForExtension } from './images'
+import { ExportStore, tempHtml } from './export'
 import { KeymapStore } from './keymap'
 import { splitNote } from './notes'
 import { loadSettings, saveSettings } from './settings'
@@ -157,6 +158,68 @@ export function registerIpc(getWin: () => BrowserWindow | null, settingsFile: st
 		if (!store) throw new Error('no vault open')
 		return new HistoryStore(store.path)
 	}
+
+	function exporter(): ExportStore {
+		if (!store) throw new Error('no vault open')
+		return new ExportStore(store.path)
+	}
+
+	ipcMain.handle('export:note', async (_e, relPath: string, format: string) => {
+		const path = String(relPath)
+		const kind = ['md', 'html', 'pdf'].includes(format) ? format : 'md'
+		const name = await exporter().saveName(path, kind)
+		const filters = kind === 'pdf'
+			? [{ name: 'PDF', extensions: ['pdf'] }]
+			: kind === 'html'
+				? [{ name: 'HTML', extensions: ['html'] }]
+				: [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
+		const options = { title: `Export ${kind.toUpperCase()}`, defaultPath: name, filters }
+		const win = getWin()
+		const result = await (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options))
+		if (result.canceled || !result.filePath) return null
+		if (kind === 'md') {
+			await mkdir(dirname(result.filePath), { recursive: true })
+			await writeFile(result.filePath, await exporter().markdown(path), 'utf8')
+		} else if (kind === 'html') {
+			await exporter().write(result.filePath, await exporter().html(path))
+		} else {
+			const html = await exporter().html(path)
+			const source = await tempHtml(html)
+			const document = new BrowserWindow({
+				show: false,
+				webPreferences: { offscreen: true, nodeIntegration: false, contextIsolation: true }
+			})
+			try {
+				await document.loadFile(source)
+				const pdf = await document.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+				await mkdir(dirname(result.filePath), { recursive: true })
+				await writeFile(result.filePath, pdf)
+			} finally {
+				document.destroy()
+				await rm(source, { force: true }).catch(() => {})
+			}
+		}
+		return result.filePath
+	})
+
+	async function chooseFolder(title: string): Promise<string | null> {
+		const options: OpenDialogOptions = {
+			title,
+			properties: ['openDirectory', 'createDirectory']
+		}
+		const win = getWin()
+		const result = await (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options))
+		return result.canceled ? null : result.filePaths[0] ?? null
+	}
+
+	ipcMain.handle('export:vault', async () => {
+		const destination = await chooseFolder('Export notes to folder')
+		return destination ? exporter().allMarkdown(destination) : 0
+	})
+	ipcMain.handle('import:notes', async () => {
+		const source = await chooseFolder('Import markdown folder')
+		return source ? exporter().importFolder(source) : 0
+	})
 
 	function images(): ImageStore {
 		if (!store) throw new Error('no vault open')

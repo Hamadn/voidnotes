@@ -195,7 +195,6 @@ only. Its themes are MIT; use their structure, write our own values.
   is one editable region between markers, a caret marker, related notes as
   read-only context, and matching the surrounding GFM construct)
 - Table editing mode: cell navigation, column alignment, row / column moves
-- Export (HTML, Markdown, PDF / print) and import from a markdown folder
 - Multiple windows, note tabs
 - Plugins and themes as installable packages
 - A local HTTP server and an MCP server
@@ -269,6 +268,22 @@ only. Its themes are MIT; use their structure, write our own values.
       still works
 - [x] Tests: a unit suite for image-range scanning, one E2E toggle flow, IPC
       parity unchanged
+
+## 14. Export and import
+
+- [x] Palette commands to export the current note as Markdown, HTML and PDF,
+      each with a save dialog
+- [x] Exported HTML is self-contained: rendered note, preview styling and
+      images embedded as data URLs
+- [x] PDF export uses Electron's `printToPDF`, without a print dialog
+- [x] Export all notes as plain markdown to a chosen folder, preserving
+      notebook folders and skipping trash, templates and metadata
+- [x] Import copies `.md` files from a chosen folder into the vault with
+      collision-safe names and never overwrites existing notes
+- [x] Imported notes appear in the list and search index after a refresh
+- [x] Cancelled dialogs and empty folders are no-ops with no partial writes
+- [x] Tests: unit suite for HTML rendering and path helpers, E2E command
+      availability, IPC parity for the new channels
 
 ## Reference index
 

@@ -39,6 +39,12 @@ const api = {
 			return () => ipcRenderer.removeListener('keymap:changed', listener)
 		}
 	},
+	exporter: {
+		note: (relPath: string, format: 'md' | 'html' | 'pdf'): Promise<string | null> =>
+			ipcRenderer.invoke('export:note', relPath, format),
+		vault: (): Promise<number> => ipcRenderer.invoke('export:vault'),
+		import: (): Promise<number> => ipcRenderer.invoke('import:notes')
+	},
 	images: {
 		save: (notePath: string, bytes: Uint8Array, mime: string): Promise<SavedImage> =>
 			ipcRenderer.invoke('images:save', notePath, bytes, mime),
