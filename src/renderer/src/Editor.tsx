@@ -234,6 +234,7 @@ export function Editor({
 	const [tagDraft, setTagDraft] = useState('')
 	const [findOpen, setFindOpen] = useState(false)
 	const [findQuery, setFindQuery] = useState('')
+	const [replaceText, setReplaceText] = useState('')
 	const [caseSensitive, setCaseSensitive] = useState(false)
 	const [useRegex, setUseRegex] = useState(false)
 	const [matchIndex, setMatchIndex] = useState(0)
@@ -447,13 +448,13 @@ export function Editor({
 		const view = viewRef.current
 		const match = matches[matchIndex]
 		if (!view || !match) return
-		view.dispatch({ changes: { from: match.from, to: match.to, insert: findQuery } })
+		view.dispatch({ changes: { from: match.from, to: match.to, insert: replaceText } })
 	}
 
 	function replaceAll(): void {
 		const view = viewRef.current
 		if (!view || matches.length === 0) return
-		view.dispatch({ changes: matches.map((match) => ({ from: match.from, to: match.to, insert: findQuery })) })
+		view.dispatch({ changes: matches.map((match) => ({ from: match.from, to: match.to, insert: replaceText })) })
 	}
 
 	async function updateFrontmatter(patch: Record<string, unknown>): Promise<void> {
@@ -618,6 +619,12 @@ export function Editor({
 								setFindQuery(event.target.value)
 								setMatchIndex(0)
 							}}
+						/>
+						<input
+							aria-label="Replace with"
+							placeholder="Replace with"
+							value={replaceText}
+							onChange={(event) => setReplaceText(event.target.value)}
 						/>
 						<span className="find-count">
 							{matches.length > 0 ? `${matchIndex + 1}/${matches.length}` : '0'}
