@@ -49,13 +49,17 @@ export async function startApp(name, options = {}) {
 	]
 	const useXvfb = !process.env.DISPLAY
 	const command = useXvfb ? 'xvfb-run' : electron
-	const commandArgs = useXvfb ? ['-a', electron, ...args] : args
+	const commandArgs = useXvfb
+		? ['-a', '-s', '-screen 0 1280x900x24', electron, ...args, '--ozone-platform=x11']
+		: args
+	const env = { ...process.env, TZ: 'UTC' }
+	if (useXvfb) delete env.WAYLAND_DISPLAY
 
 	const proc = spawn(command, commandArgs, {
 		cwd: root,
 		detached: true,
 		stdio: ['ignore', 'pipe', 'pipe'],
-		env: { ...process.env, TZ: 'UTC' }
+		env
 	})
 	let log = ''
 	proc.stdout.on('data', (chunk) => (log += chunk))
