@@ -422,6 +422,7 @@ function App(): React.JSX.Element {
 			{ id: 'palette:templates', title: 'New note from template…', category: 'Palette', when: (c) => c.vaultOpen, run: () => { setTemplateForCurrentNote(false); setPalette('templates') } },
 			{ id: 'palette:keybindings', title: 'Keybinding reference', category: 'Palette', run: () => setPalette('bindings') },
 			{ id: 'note:new', title: 'New note', category: 'Note', when: (c) => c.vaultOpen, run: () => { void createNote('Untitled') } },
+			{ id: 'note:toggle-pin', title: selectedNote?.pinned ? 'Unpin note' : 'Pin note', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { if (selectedNote) void togglePinned([selectedNote.path], !selectedNote.pinned) } },
 			{ id: 'note:trash', title: 'Move note to trash', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { void trashNotes(selectedRows.size > 0 ? [...selectedRows] : [selectedNote?.path ?? '']) } },
 			{ id: 'note:restore', title: 'Restore note from trash', category: 'Note', when: (c) => c.hasNote && readOnly && context.kind === 'trash', run: () => { if (selectedNote) void runOnPaths((path) => window.voidnotes.notes.restore(path), [selectedNote.path]) } },
 			{ id: 'note:duplicate', title: 'Duplicate note', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { void duplicateSelected() } },
@@ -592,6 +593,7 @@ function App(): React.JSX.Element {
 				notes={notes}
 				trashed={trashed}
 				templates={templates}
+				pinnedCount={notes.filter((note) => note.pinned).length}
 				context={context}
 				tagColors={tagColors}
 				notebookIcons={notebookIcons}
@@ -653,6 +655,7 @@ function App(): React.JSX.Element {
 								<>
 									<button type="button" onClick={() => { setRenameDraft(selectedNote.title); setRenaming(true) }}>Rename</button>
 									<button type="button" onClick={() => void duplicateSelected()}>Duplicate</button>
+									<button type="button" onClick={() => void togglePinned([selectedNote.path], !selectedNote.pinned)}>{selectedNote.pinned ? 'Unpin' : 'Pin'}</button>
 									<button type="button" className="row-trash" onClick={() => void trashNotes([selectedNote.path])}>Trash</button>
 								</>
 							)}

@@ -6,6 +6,7 @@ import {
 	AllNotesIcon,
 	ChevronIcon,
 	FolderIcon,
+	PinIcon,
 	TemplateIcon,
 	TrashIcon
 } from './icons'
@@ -86,6 +87,7 @@ interface SidebarProps {
 	notes: NoteMeta[]
 	trashed: NoteMeta[]
 	templates: NoteMeta[]
+	pinnedCount: number
 	context: ListContext
 	tagColors: Record<string, string>
 	notebookIcons: Record<string, string>
@@ -127,6 +129,7 @@ export function Sidebar({
 	notes,
 	trashed,
 	templates,
+	pinnedCount,
 	context,
 	tagColors,
 	notebookIcons,
@@ -154,6 +157,14 @@ export function Sidebar({
 				depth: 0,
 				count: notes.length,
 				icon: <AllNotesIcon />
+			},
+			{
+				id: 'pinned',
+				label: 'Pinned',
+				context: { kind: 'pinned' },
+				depth: 0,
+				count: pinnedCount,
+				icon: <PinIcon />
 			}
 		]
 		flattenTree(tree, 0, collapsed, out, notebookIcons)
@@ -189,7 +200,7 @@ export function Sidebar({
 			icon: <TrashIcon />
 		})
 		return out
-	}, [tree, notes, trashed.length, templates.length, collapsed, tagColors, notebookIcons])
+	}, [tree, notes, trashed.length, templates.length, pinnedCount, collapsed, tagColors, notebookIcons])
 
 	const active = contextKey(context)
 
