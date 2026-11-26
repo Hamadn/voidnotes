@@ -87,6 +87,17 @@ interface PreviewProps {
 	apiRef?: RefObject<PreviewApi | null>
 }
 
+function findLinkNote(notes: NoteMeta[], href: string): NoteMeta | null {
+	try {
+		const raw = decodeURIComponent(href)
+		const clean = (raw.split('#')[0] ?? '').replace(/^\.\//, '')
+		if (!clean.endsWith('.md')) return null
+		return notes.find((note) => note.path === clean || note.path.endsWith(`/${clean}`)) ?? null
+	} catch {
+		return null
+	}
+}
+
 export function Preview({
 	body,
 	notePath,
@@ -105,6 +116,10 @@ export function Preview({
 	const [findQuery, setFindQuery] = useState('')
 	const [findIndex, setFindIndex] = useState(0)
 	const [hits, setHits] = useState<HTMLElement[]>([])
+	const [hover, setHover] = useState<{ note: NoteMeta; x: number; y: number } | null>(null)
+	const showTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const suppressScrollUntil = useRef(0)
 
 	useEffect(() => {
 		callbacks.current = { onToggleTask, onOpenNote, onResizeImage }
@@ -128,20 +143,44 @@ export function Preview({
 				box.disabled = false
 				box.addEventListener('change', () => callbacks.current.onToggleTask(index))
 			})
+			const showCard = (note: NoteMeta, anchor: HTMLAnchorElement, immediate: boolean): void => {
+				if (showTimer.current) clearTimeout(showTimer.current)
+				if (hideTimer.current) clearTimeout(hideTimer.current)
+				const box = anchor.getBoundingClientRect()
+				const place = (): void => setHover({
+					note,
+					x: Math.max(8, Math.min(box.left, window.innerWidth - 296)),
+					y: Math.max(8, Math.min(box.bottom + 8, window.innerHeight - 180))
+				})
+				if (immediate) {
+					// Focusing can scroll the link into view; that scroll must not dismiss the card.
+					suppressScrollUntil.current = Date.now() + 500
+					place()
+				} else {
+					showTimer.current = setTimeout(place, 250)
+				}
+			}
+			const hideCard = (): void => {
+				if (showTimer.current) clearTimeout(showTimer.current)
+				if (hideTimer.current) clearTimeout(hideTimer.current)
+				hideTimer.current = setTimeout(() => setHover(null), 180)
+			}
 			host.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((anchor) => {
+				const href = anchor.getAttribute('href') ?? ''
+				const match = findLinkNote(notes, href)
 				anchor.addEventListener('click', (event) => {
-					const raw = decodeURIComponent(anchor.getAttribute('href') ?? '')
-					const clean = (raw.split('#')[0] ?? '').replace(/^\.\//, '')
-					const match = notes.find(
-						(note) => note.path === clean || note.path.endsWith(`/${clean}`)
-					)
-					if (clean.endsWith('.md') && match) {
-						event.preventDefault()
-						callbacks.current.onOpenNote(match.path)
-					} else {
-						event.preventDefault()
-						window.open(anchor.href, '_blank')
-					}
+					event.preventDefault()
+					if (match) callbacks.current.onOpenNote(match.path)
+					else window.open(anchor.href, '_blank')
+				})
+				if (!match) return
+				anchor.addEventListener('mouseenter', () => showCard(match, anchor, false))
+				anchor.addEventListener('mouseleave', hideCard)
+				anchor.addEventListener('focus', () => showCard(match, anchor, true))
+				anchor.addEventListener('blur', () => {
+					if (showTimer.current) clearTimeout(showTimer.current)
+					if (hideTimer.current) clearTimeout(hideTimer.current)
+					setHover(null)
 				})
 			})
 			host.querySelectorAll<HTMLImageElement>('img').forEach((image) => {
@@ -221,6 +260,25 @@ export function Preview({
 	}, [body, notePath, notes, showInstructions, findQuery])
 
 	useEffect(() => {
+		const dismiss = (event?: Event): void => {
+			if (event?.type === 'scroll' && Date.now() < suppressScrollUntil.current) return
+			if (event instanceof KeyboardEvent && event.key !== 'Escape') return
+			if (showTimer.current) clearTimeout(showTimer.current)
+			if (hideTimer.current) clearTimeout(hideTimer.current)
+			setHover(null)
+		}
+		const onKey = (event: KeyboardEvent): void => dismiss(event)
+		window.addEventListener('scroll', dismiss, true)
+		window.addEventListener('keydown', onKey)
+		return () => {
+			window.removeEventListener('scroll', dismiss, true)
+			window.removeEventListener('keydown', onKey)
+			if (showTimer.current) clearTimeout(showTimer.current)
+			if (hideTimer.current) clearTimeout(hideTimer.current)
+		}
+	}, [])
+
+	useEffect(() => {
 		const active = findQuery.trim() ? hits : []
 	active.forEach((hit, index) => hit.classList.toggle('current', index === findIndex))
 	active[findIndex]?.scrollIntoView({ block: 'nearest' })
@@ -278,6 +336,32 @@ export function Preview({
 			>
 				Find
 			</button>
+			{hover && (
+				<div
+					className="link-preview"
+					style={{ left: hover.x, top: hover.y }}
+					onMouseEnter={() => {
+						if (showTimer.current) clearTimeout(showTimer.current)
+						if (hideTimer.current) clearTimeout(hideTimer.current)
+					}}
+					onMouseLeave={() => {
+						hideTimer.current = setTimeout(() => setHover(null), 120)
+					}}
+				>
+					<strong>{hover.note.title}</strong>
+					<span className="link-preview-path">{hover.note.notebook || 'Vault root'}</span>
+					<p className="link-preview-excerpt">{hover.note.excerpt || 'No excerpt.'}</p>
+					{hover.note.tags.length > 0 && (
+						<div className="link-preview-tags">
+							{hover.note.tags.map((tag) => <span key={tag}>#{tag}</span>)}
+						</div>
+					)}
+					<button type="button" onClick={() => {
+						setHover(null)
+						callbacks.current.onOpenNote(hover.note.path)
+					}}>Open note</button>
+				</div>
+			)}
 		</div>
 	)
 }

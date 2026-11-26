@@ -196,7 +196,6 @@ only. Its themes are MIT; use their structure, write our own values.
   read-only context, and matching the surrounding GFM construct)
 - Table editing mode: cell navigation, column alignment, row / column moves
 - Inline image widgets in the editor
-- Hover previews for internal links
 - Export (HTML, Markdown, PDF / print) and import from a markdown folder
 - Multiple windows, note tabs
 - Plugins and themes as installable packages
@@ -244,6 +243,21 @@ only. Its themes are MIT; use their structure, write our own values.
       rejected with a clear error
 - [x] Tests: unit suite for hash naming, dedupe and relative links, one E2E
       paste / insert flow, IPC parity for the new channels
+
+## 12. Link hover previews
+
+- [x] Hovering an internal markdown link in the preview shows a card with the
+      target note's title, notebook, tags and excerpt
+- [x] The card appears after a short delay and stays open while the pointer
+      moves onto it
+- [x] Scrolling, moving away or pressing Escape closes the card
+- [x] Keyboard focus on a link shows the same card
+- [x] External links, missing notes and links in trash / templates do not
+      show a card
+- [x] The card has a read-only Open note button that opens the target in the
+      app
+- [x] The card stays inside the viewport at narrow widths
+- [x] Tests: an E2E hover / focus / dismiss flow and no new IPC surface
 
 ## Reference index
 
