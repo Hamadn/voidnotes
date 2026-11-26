@@ -1,0 +1,95 @@
+import { writeFile } from 'node:fs/promises'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { startApp } from '../helpers/app.mjs'
+import { check, summary } from '../helpers/check.mjs'
+
+const app = await startApp('palette')
+const { vault, userData, keysPath } = app
+const { send, js, press, type, setSelect, click, clickText, dialogs } = app.cdp
+for (let i = 0; i < 60; i++) {
+	if (await js('!!document.querySelector(".shell")')) break
+	await sleep(200)
+}
+await sleep(300)
+
+console.log('palette:')
+check('Commands button is in the sidebar', await js(`[...document.querySelectorAll('.sidebar-actions button')].some(e=>e.textContent==='Commands')`))
+await js(`[...document.querySelectorAll('.sidebar-actions button')].find(e=>e.textContent==='Commands').click()`)
+await sleep(150)
+check('palette opens with commands', await js(`!!document.querySelector('.palette') && document.querySelector('.palette-prefix').textContent === 'Commands'`))
+check('palette shows bound keystrokes', await js(`[...document.querySelectorAll('.palette-item')].some(e=>e.textContent.includes('Command palette') && e.textContent.includes('Ctrl+Shift+P'))`))
+check('commands are grouped by category', await js(`[...document.querySelectorAll('.palette-detail')].map(e=>e.textContent).includes('Palette')`))
+await type('keybinding')
+await press('Enter', {}, '.palette input')
+await sleep(150)
+check('keybinding reference is reachable from the palette', await js(`document.querySelector('.palette-prefix')?.textContent === 'Keybindings' && [...document.querySelectorAll('.palette-item')].some(e=>e.textContent.includes('Ctrl+Shift+P'))`))
+await press('Escape', {}, '.palette input')
+await sleep(100)
+check('Escape closes the palette', await js(`!document.querySelector('.palette')`))
+
+console.log('\nkeyboard and pickers:')
+await press('p', { ctrl: true, shift: true })
+await sleep(150)
+check('Ctrl+Shift+P opens the palette', await js(`document.querySelector('.palette-prefix')?.textContent === 'Commands'`))
+await press('Escape', {}, '.palette input')
+await sleep(100)
+await press('b', { ctrl: true, shift: true })
+await sleep(150)
+check('Ctrl+Shift+B opens the notebook picker', await js(`document.querySelector('.palette-prefix')?.textContent === 'Go to notebook'`))
+await type('work')
+await press('Enter', {}, '.palette input')
+await sleep(150)
+check('notebook picker changes context', await js(`document.querySelector('.list-title strong').textContent === 'work'`))
+await press('t', { ctrl: true, shift: true })
+await sleep(150)
+await type('planning')
+await press('Enter', {}, '.palette input')
+await sleep(150)
+check('tag picker changes context', await js(`document.querySelector('.list-title strong').textContent === '#planning'`))
+await press('p', { ctrl: true })
+await sleep(150)
+check('Ctrl+P opens the note picker', await js(`document.querySelector('.palette-prefix')?.textContent === 'Go to note'`))
+await type('Beta')
+await press('Enter', {}, '.palette input')
+await sleep(150)
+check('note picker opens the note', await js(`document.querySelector('.viewer-bar h2')?.textContent === 'Beta note'`))
+
+console.log('\nrecency and unset:')
+for (let n = 0; n < 2; n++) {
+	await press('p', { ctrl: true, shift: true })
+	await sleep(100)
+	await type('cycle')
+	await press('Enter', {}, '.palette input')
+	await sleep(150)
+}
+await press('p', { ctrl: true, shift: true })
+await sleep(150)
+check('recent commands rank first', await js(`document.querySelector('.palette-item .palette-label')?.textContent === 'Cycle appearance'`))
+await press('Escape', {}, '.palette input')
+await sleep(100)
+const before = await js(`document.querySelector('.list-title .count').textContent`)
+await js(`document.querySelector('.cm-content')?.focus()`)
+await press('n', { ctrl: true, alt: true }, '.cm-content')
+await sleep(300)
+check('unset! protects editor keys', (await js(`document.querySelector('.list-title .count').textContent`)) === before)
+
+console.log('\nlive keymap reload:')
+await js(`document.querySelector('.rows > .row')?.click()`)
+await sleep(150)
+await writeFile(keysPath, JSON.stringify({ body: { 'mod-g': 'view:toggle-preview' } }))
+await sleep(2400) // watcher reload + own-write window
+const modeBefore = await js(`window.voidnotes.settings.get().then(s=>s.viewMode ?? 'split')`)
+await press('g', { ctrl: true })
+await sleep(300)
+const modeAfter = await js(`window.voidnotes.settings.get().then(s=>s.viewMode ?? 'split')`)
+check('edited keys.json applies without restart', modeBefore !== modeAfter, `${modeBefore} -> ${modeAfter}`)
+
+console.log('\nlayout with palette open:')
+await send('Emulation.setDeviceMetricsOverride', { width: 700, height: 800, deviceScaleFactor: 1, mobile: false })
+await press('p', { ctrl: true, shift: true })
+await sleep(150)
+const overflow = await js(`JSON.stringify(['.palette','.palette-field','.palette-item','.palette-results'].flatMap(s=>[...document.querySelectorAll(s)].map(e=>({s,sw:e.scrollWidth,cw:e.clientWidth}))).filter(x=>x.sw>x.cw+1))`)
+check('palette fits a narrow window', overflow === '[]', overflow)
+await send('Emulation.clearDeviceMetricsOverride')
+await app.close()
+summary()

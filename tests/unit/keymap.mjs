@@ -1,0 +1,68 @@
+// Keystroke parsing, scope resolution and the forward-compatible keys.json store.
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { loadModule } from '../helpers/bundle.mjs'
+import { check, section, summary } from '../helpers/check.mjs'
+
+const {
+	DEFAULT_KEYMAP,
+	bindingsFor,
+	formatKeystroke,
+	isMac,
+	normalizeKeystroke,
+	parseKeymap,
+	resolveCommand,
+	strokeFromEvent
+} = await loadModule('keymap-shared', 'src/shared/keymap.ts')
+const { KeymapStore } = await loadModule('keymap-store', 'src/main/keymap.ts')
+
+section('defaults and parsing')
+check('default keymap has preferences, distraction-free and statuses',
+	DEFAULT_KEYMAP.body['mod-,'] === 'app:preferences' &&
+		DEFAULT_KEYMAP.body['mod-shift-d'] === 'view:distraction-free' &&
+		DEFAULT_KEYMAP.body['mod-ctrl-3'] === 'note:status-on-hold')
+const mod = isMac() ? 'meta' : 'ctrl'
+check('mod maps to the platform modifier', normalizeKeystroke('Mod+Shift+P') === `${mod}+shift+p`)
+check('modifier order is canonical', normalizeKeystroke('shift+alt+ctrl+p') === 'ctrl+alt+shift+p')
+check('DOM key aliases are normalized',
+	strokeFromEvent({ key: 'Escape', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }) === 'esc' &&
+	strokeFromEvent({ key: 'ArrowUp', ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }) === 'ctrl+up')
+check('formatted keystroke uses the platform modifier', formatKeystroke('mod-p').toLowerCase().includes(isMac() ? 'cmd' : 'ctrl'))
+check('valid keymap parses', parseKeymap('{"body":{"mod-x":"my:command"}}').body['mod-x'] === 'my:command')
+let rejected = false
+try {
+	parseKeymap('{"body":["not an object"]}')
+} catch {
+	rejected = true
+}
+check('malformed keymap is rejected', rejected)
+
+section('scope resolution')
+check('body binding resolves', resolveCommand(DEFAULT_KEYMAP, 'mod-p', ['body']) === 'palette:notes')
+check('unset! cancels an inherited binding', resolveCommand(DEFAULT_KEYMAP, 'mod-j', ['body', '.cm-editor .cm-scroller']) === null)
+check('command discovery includes scoped bindings', bindingsFor(DEFAULT_KEYMAP, 'note:new').length >= 2)
+
+section('store')
+const dir = await mkdtemp(join(tmpdir(), 'vn-keymap-'))
+const file = join(dir, 'keys.json')
+
+const fresh = new KeymapStore(file)
+await fresh.open()
+check('first run writes the defaults', JSON.parse(await readFile(file, 'utf8')).body['mod-,'] === 'app:preferences')
+fresh.close()
+
+await writeFile(file, JSON.stringify({ body: { 'mod-shift-p': 'palette:toggle', 'mod-x': 'my:custom' } }, null, 2))
+const upgraded = new KeymapStore(file)
+await upgraded.open()
+const merged = upgraded.get()
+check('old keymap gains missing defaults', merged.body['mod-,'] === 'app:preferences' && merged.body['mod-ctrl-3'] === 'note:status-on-hold')
+check('custom bindings survive the merge', merged.body['mod-x'] === 'my:custom' && merged.body['mod-shift-p'] === 'palette:toggle')
+const onDisk = JSON.parse(await readFile(file, 'utf8'))
+check('merged keymap is written back', onDisk.body['mod-,'] === 'app:preferences' && onDisk.body['mod-x'] === 'my:custom')
+await upgraded.reset()
+check('reset restores the defaults', (await readFile(file, 'utf8')).includes('"mod-,"') && !(await readFile(file, 'utf8')).includes('my:custom'))
+upgraded.close()
+await rm(dir, { recursive: true, force: true })
+
+summary()

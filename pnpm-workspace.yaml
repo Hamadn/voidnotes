@@ -1,5 +1,5 @@
+allowBuilds:
+  electron: true
+  esbuild: true
 minimumReleaseAgeExclude:
   - marked@18.2.1
-onlyBuiltDependencies:
-  - electron
-  - esbuild

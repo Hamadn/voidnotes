@@ -1,0 +1,79 @@
+// Store operations: search index, frontmatter, rename/duplicate/move,
+// trash/restore/empty, templates/plans and the .vault meta files.
+import { mkdir, rm, readFile, writeFile, readdir } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { loadModule } from '../helpers/bundle.mjs'
+import { check, summary } from '../helpers/check.mjs'
+import { tmpDir } from '../helpers/paths.mjs'
+
+const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
+
+const root = join(tmpDir, 'unit-vault', 'vault')
+const project = join(tmpDir, 'unit-vault', 'project')
+
+const ex = (p) => existsSync(p)
+await rm(root, { recursive: true, force: true })
+await rm(project, { recursive: true, force: true })
+await mkdir(`${root}/work`, { recursive: true })
+await mkdir(`${root}/work/deep`, { recursive: true })
+await mkdir(`${root}/.trash`, { recursive: true })
+await mkdir(`${root}/.vault/templates`, { recursive: true })
+await mkdir(project, { recursive: true })
+await writeFile(`${root}/work/note.md`, '---\ntitle: Alpha note\ntags: [work]\nstatus: active\n---\n\nUnique word zebra here.\n')
+await writeFile(`${root}/work/deep/other.md`, '---\ntitle: Other\n---\n\nNothing special.\n')
+await writeFile(`${root}/.trash/old.md`, '---\ntitle: Old\ntrashed_from: work\n---\n\nOld body.\n')
+await writeFile(`${root}/.vault/templates/t.md`, '---\n_template:\n  title: Plan\ntags: [planning]\n---\n\n## Requirements\n\n- One\n')
+
+const store = new VaultStore(root, () => {})
+store.open()
+await new Promise((r) => setTimeout(r, 200))
+
+console.log('search index:')
+check('search matches body words', (await store.search('zebra')).some((n) => n.path === 'work/note.md'))
+check('search matches titles', (await store.search('alpha')).some((n) => n.path === 'work/note.md'))
+check('search requires all terms', (await store.search('zebra missing')).length === 0)
+check('search is case-insensitive', (await store.search('ZEBRA')).length === 1)
+await store.write('work/note.md', 'Body replaced with pangolin.\n')
+check('index follows in-app edits', (await store.search('pangolin')).length === 1 && (await store.search('zebra')).length === 0)
+
+console.log('\nfrontmatter operations:')
+const status = await store.updateFrontmatter('work/note.md', { status: 'completed', pinned: true })
+check('status and pinned are written', status.status === 'completed' && status.pinned === true)
+const cleared = await store.updateFrontmatter('work/note.md', { pinned: undefined })
+check('undefined removes a frontmatter key', cleared.pinned === false && !(await readFile(`${root}/work/note.md`, 'utf8')).includes('pinned'))
+
+console.log('\nrename / duplicate / move:')
+const renamed = await store.rename('work/note.md', 'Renamed Note')
+check('rename changes filename and title', renamed.path === 'work/Renamed Note.md' && renamed.title === 'Renamed Note' && !ex(`${root}/work/note.md`))
+const copy = await store.duplicate(renamed.path)
+check('duplicate creates a distinct note', copy.path.endsWith('-copy.md') && copy.title.includes('(copy)'))
+const moved = await store.move(copy.path, 'work/deep')
+check('move relocates across notebooks', moved.path === 'work/deep/Renamed Note-copy.md')
+
+console.log('\ntrash / restore / empty:')
+await store.trash(renamed.path)
+check('trash records the original notebook', ex(`${root}/.trash/Renamed Note.md`) && (await readFile(`${root}/.trash/Renamed Note.md`, 'utf8')).includes('trashed_from: work'))
+const restored = await store.restore('.trash/Renamed Note.md')
+check('restore returns the note to its notebook', restored.path === 'work/Renamed Note.md' && !ex(`${root}/.trash/Renamed Note.md`) && !(await readFile(`${root}/${restored.path}`, 'utf8')).includes('trashed_from'))
+await store.trash(renamed.path)
+const count = await store.emptyTrash()
+check('empty trash deletes files', count >= 1 && (await readdir(`${root}/.trash`)).length === 0, `count=${count}`)
+
+console.log('\ntemplates and plans:')
+const fromTemplate = await store.createFromTemplate('.vault/templates/t.md', '', 'My plan')
+const raw = await readFile(`${root}/${fromTemplate.path}`, 'utf8')
+check('template body is preserved', raw.includes('## Requirements') && raw.includes('- One'))
+check('template metadata is replaced', !raw.includes('_template:') && raw.includes('template: .vault/templates/t.md') && raw.includes('title: My plan'))
+const plan = await store.createPlan(project, fromTemplate.path)
+check('plan lands in .plans/active', plan.includes('/.plans/active/') && plan.endsWith('-my-plan.md'))
+const planRaw = await readFile(plan, 'utf8')
+check('plan keeps body, drops template fields', planRaw.includes('## Requirements') && !planRaw.includes('_template:'))
+
+console.log('\nvault meta files:')
+await store.writeMeta('tags', { work: 'teal' })
+await store.writeMeta('notebooks', { work: 'star' })
+check('tag colors round-trip', (await store.readMeta('tags')).work === 'teal')
+check('notebook icons round-trip', (await store.readMeta('notebooks')).work === 'star')
+store.close()
+summary()

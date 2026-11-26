@@ -10,7 +10,10 @@
 		"build": "electron-vite build",
 		"start": "electron-vite preview",
 		"typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-		"lint": "eslint ."
+		"lint": "eslint .",
+		"test": "node tests/run.mjs",
+		"test:unit": "node tests/run.mjs --unit",
+		"test:e2e": "node tests/run.mjs --e2e"
 	},
 	"dependencies": {
 		"@codemirror/lang-markdown": "6.5.2",
@@ -33,6 +36,7 @@
 		"@vitejs/plugin-react": "^6.3.0",
 		"electron": "^45.3.3",
 		"electron-vite": "^6.0.0",
+		"esbuild": "0.28.2",
 		"eslint": "^10.15.0",
 		"eslint-plugin-react-hooks": "^7.1.1",
 		"prettier": "^3.10.1",

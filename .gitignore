@@ -4,3 +4,5 @@ dist/
 *.log
 *.tsbuildinfo
 .trash/
+
+tests/tmp/

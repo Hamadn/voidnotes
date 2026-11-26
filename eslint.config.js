@@ -11,6 +11,13 @@ export default tseslint.config(
 		}
 	},
 	{
-		ignores: ['out/**', 'node_modules/**']
+		files: ['tests/**/*.mjs'],
+		rules: {
+			// Suite headers bind a standard set of helpers; not every suite uses all of them.
+			'@typescript-eslint/no-unused-vars': 'off'
+		}
+	},
+	{
+		ignores: ['out/**', 'node_modules/**', 'tests/tmp/**']
 	}
 )

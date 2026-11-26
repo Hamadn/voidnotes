@@ -1,0 +1,60 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+import { startApp } from '../helpers/app.mjs'
+import { check, summary } from '../helpers/check.mjs'
+
+const app = await startApp('editor')
+const { vault, userData } = app
+const { send, js, press, type, setSelect, click, clickText, dialogs } = app.cdp
+console.log('editor chrome:')
+await js(`[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('Alpha note'))?.click()`)
+for (let i = 0; i < 40 && !(await js(`!!document.querySelector('.title-input')`)); i++) await sleep(100)
+check('title bar, tags bar, status and toolbar render', await js(`!!document.querySelector('.title-input') && !!document.querySelector('.tags-bar input') && !!document.querySelector('.editor-meta select') && document.querySelectorAll('.editor-toolbar button').length >= 15`))
+
+await type('Alpha renamed', '.title-input')
+await js(`document.querySelector('.title-input').dispatchEvent(new FocusEvent('focusout',{bubbles:true}))`)
+await sleep(350)
+check('editing the title writes frontmatter and refreshes the list', await js(`[...document.querySelectorAll('.row-name')].some(e=>e.textContent==='Alpha renamed')`))
+
+await type('newtag', '.tags-bar input')
+await press('Enter', {}, '.tags-bar input')
+await sleep(350)
+check('tags bar adds a chip and the sidebar tag section', await js(`!!document.querySelector('.tags-bar .tag-chip') && [...document.querySelectorAll('.sidebar-body .tree-row')].some(e=>e.textContent.includes('#newtag'))`))
+
+await setSelect('completed', 'select[aria-label="Status"]')
+await sleep(250)
+await press('3', { ctrl: true })
+await sleep(250)
+check('status picker and status shortcut work', await js(`document.querySelector('select[aria-label="Status"]')?.value === 'on-hold' || [...document.querySelectorAll('.chip')].some(e=>e.textContent.includes('on-hold'))`))
+
+await js(`document.querySelector('.cm-content')?.focus()`)
+await clickText('.editor-toolbar button', 'H2')
+await sleep(200)
+check('toolbar applies a heading', await js(`document.querySelector('.cm-content')?.textContent.includes('##')`))
+
+console.log('\nfind, instructions, view modes:')
+await js(`[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('Search target'))?.click()`)
+await sleep(300)
+await press('f', { ctrl: true })
+await sleep(150)
+check('editor find bar opens', await js(`!!document.querySelector('.editor-chrome .find-bar')`))
+await type('zebra', '.editor-chrome .find-bar input')
+await sleep(250)
+check('find counts matches', await js(`document.querySelector('.editor-chrome .find-count')?.textContent !== '0'`))
+
+await js(`document.querySelector('.shell').dispatchEvent(new MouseEvent('mousemove',{bubbles:true}))`)
+await sleep(100)
+check('floating view toggles appear', await js(`!!document.querySelector('.floating-view')`))
+await clickText('.floating-view button', 'Preview')
+await sleep(200)
+check('preview-only mode hides the editor', await js(`!document.querySelector('.editor-shell') && !!document.querySelector('.preview')`))
+await clickText('.floating-view button', 'Split')
+await sleep(200)
+check('split mode restores the editor', await js(`!!document.querySelector('.editor-shell') && !!document.querySelector('.preview')`))
+
+await press('d', { ctrl: true, shift: true })
+await sleep(150)
+check('distraction-free hides the rails', await js(`document.querySelector('.shell').classList.contains('distraction') && getComputedStyle(document.querySelector('.sidebar')).display === 'none'`))
+await press('d', { ctrl: true, shift: true })
+await sleep(150)
+await app.close()
+summary()
