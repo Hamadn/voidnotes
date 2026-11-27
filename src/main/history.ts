@@ -20,9 +20,11 @@ interface Run {
 /** Revision history over the vault's own git repository. */
 export class HistoryStore {
 	private root: string
+	private writer?: (relPath: string, raw: string) => Promise<void>
 
-	constructor(root: string) {
+	constructor(root: string, writer?: (relPath: string, raw: string) => Promise<void>) {
 		this.root = resolve(root)
+		this.writer = writer
 	}
 
 	get path(): string {
@@ -171,7 +173,8 @@ export class HistoryStore {
 	async restore(relPath: string, revision: string): Promise<void> {
 		const content = await this.show(relPath, revision)
 		if (content === null) throw new Error('that version has no content for this note')
-		await writeFile(resolve(this.root, this.rel(relPath)), content, 'utf8')
+		if (this.writer) await this.writer(relPath, content)
+		else await writeFile(resolve(this.root, this.rel(relPath)), content, 'utf8')
 	}
 
 	async snapshot(message?: string): Promise<Revision | null> {

@@ -132,6 +132,15 @@ export class VaultStore {
 		return this.metaFor(relPath)
 	}
 
+	/** Replace a file's raw contents (used by history restore), keeping the index fresh. */
+	async writeRaw(relPath: string, raw: string): Promise<NoteMeta> {
+		const abs = this.abs(relPath)
+		this.markSelfWrite(abs)
+		await writeFile(abs, raw, 'utf8')
+		await this.reindexPath(relPath)
+		return this.metaFor(relPath)
+	}
+
 	/** Create a note in `notebook` (relative dir, '' = vault root). */
 	async create(notebook: string, title: string): Promise<NoteMeta> {
 		const dir = this.abs(notebook)

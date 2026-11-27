@@ -70,5 +70,13 @@ try {
 check('invalid revision hashes are rejected', rejected)
 check('unknown note has no revisions', (await store.commits('missing.md')).length === 0)
 
+const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
+const vaultStore = new VaultStore(vault, () => {})
+vaultStore.open()
+const indexed = new HistoryStore(vault, (path, raw) => vaultStore.writeRaw(path, raw).then(() => {}))
+await indexed.restore(note, all[1].hash)
+check('restore reindexes through the vault store', (await vaultStore.search('first body')).some((n) => n.path === note))
+vaultStore.close()
+
 await rm(vault, { recursive: true, force: true })
 summary()

@@ -216,7 +216,8 @@ export function registerIpc(
 
 	function history(): HistoryStore {
 		if (!store) throw new Error('no vault open')
-		return new HistoryStore(store.path)
+		const active = store
+		return new HistoryStore(active.path, (path, raw) => active.writeRaw(path, raw).then(() => {}))
 	}
 
 	function exporter(): ExportStore {
