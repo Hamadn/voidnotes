@@ -165,7 +165,9 @@ export class ExportStore {
 	}
 
 	private safe(relPath: string): string {
-		if (!relPath || relPath.startsWith('/') || relPath.includes('..')) {
+		if (!relPath) throw new Error(`invalid note path: ${relPath}`)
+		const abs = resolve(this.root, relPath)
+		if (abs !== this.root && !abs.startsWith(this.root + sep)) {
 			throw new Error(`invalid note path: ${relPath}`)
 		}
 		return relPath

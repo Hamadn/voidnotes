@@ -41,6 +41,14 @@ await writeFile(join(vault, 'one.md'), '---\ntitle: Existing\n---\n\nExisting bo
 const store = new ExportStore(vault)
 
 check('markdown export reads the original file', (await store.markdown('work/note.md')).includes('![pic]'))
+const outside = join(base, 'outside.md')
+await writeFile(outside, 'secret')
+let escaped = false
+try { await store.markdown('../outside.md') } catch { escaped = true }
+check('export rejects paths outside the vault', escaped)
+await writeFile(join(vault, 'notes..md'), 'dots are fine')
+check('dots inside a filename are allowed', (await store.markdown('notes..md')) === 'dots are fine')
+await rm(join(vault, 'notes..md'))
 const exported = await store.html('work/note.md')
 check('html export embeds images as data URLs', exported.includes('data:image/png;base64,'), exported)
 check('html export applies the stored width', exported.includes('style="width:120px"'), exported)
