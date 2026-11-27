@@ -1,0 +1,67 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { NoteMeta } from '../../shared/types'
+
+/** Vault selection, the note lists and their shared watcher/metadata. */
+export function useVault(onError: (message: string | null) => void) {
+	const [vault, setVault] = useState<string | null>(null)
+	const [notes, setNotes] = useState<NoteMeta[]>([])
+	const [trashed, setTrashed] = useState<NoteMeta[]>([])
+	const [templates, setTemplates] = useState<NoteMeta[]>([])
+	const [tagColors, setTagColors] = useState<Record<string, string>>({})
+	const [notebookIcons, setNotebookIcons] = useState<Record<string, string>>({})
+
+	const refresh = useCallback(async (): Promise<void> => {
+		try {
+			const [all, trash, tmpl] = await Promise.all([
+				window.voidnotes.notes.list(),
+				window.voidnotes.notes.listTrash(),
+				window.voidnotes.notes.listTemplates()
+			])
+			setNotes(all)
+			setTrashed(trash)
+			setTemplates(tmpl)
+			onError(null)
+		} catch (err) {
+			onError(String(err))
+		}
+	}, [onError])
+
+	useEffect(() => {
+		let disposed = false
+		void window.voidnotes.vault.meta('tags').then((value) => {
+			if (!disposed) setTagColors(value)
+		})
+		void window.voidnotes.vault.meta('notebooks').then((value) => {
+			if (!disposed) setNotebookIcons(value)
+		})
+		void window.voidnotes.vault.get().then((path) => {
+			if (disposed) return
+			setVault(path)
+			if (path) void refresh()
+		})
+		const unsubscribe = window.voidnotes.notes.onChanged(() => {
+			void refresh()
+		})
+		return () => {
+			disposed = true
+			unsubscribe()
+		}
+	}, [refresh])
+
+	function setTagColor(tag: string, color: string): void {
+		const next = { ...tagColors, [tag]: color }
+		setTagColors(next)
+		void window.voidnotes.vault.writeMeta('tags', next).catch((err) => onError(String(err)))
+	}
+
+	function setNotebookIcon(path: string, icon: string): void {
+		const next = { ...notebookIcons, [path]: icon }
+		setNotebookIcons(next)
+		void window.voidnotes.vault.writeMeta('notebooks', next).catch((err) => onError(String(err)))
+	}
+
+	return {
+		vault, setVault, notes, trashed, templates, tagColors, notebookIcons,
+		refresh, setTagColor, setNotebookIcon
+	}
+}
