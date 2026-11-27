@@ -78,6 +78,7 @@ function App(): React.JSX.Element {
 	const [tagColors, setTagColors] = useState<Record<string, string>>({})
 	const [notebookIcons, setNotebookIcons] = useState<Record<string, string>>({})
 	const [error, setError] = useState<string | null>(null)
+	const [pendingDelete, setPendingDelete] = useState<{ message: string; action: () => void } | null>(null)
 	const [draft, setDraft] = useState('')
 	const [context, setContext] = useState<ListContext>({ kind: 'all' })
 	const [query, setQuery] = useState('')
@@ -363,6 +364,18 @@ function App(): React.JSX.Element {
 		await runOnPaths((path) => window.voidnotes.notes.trash(path), paths)
 	}
 
+	function confirmEmptyTrash(): void {
+		void window.voidnotes.notes.listTrash().then((trashed) => {
+			const count = trashed.length
+			setPendingDelete({
+				message: count === 1
+					? 'Permanently delete 1 note from trash?'
+					: `Permanently delete ${count} notes from trash?`,
+				action: () => { void runOnPaths(async () => { await window.voidnotes.notes.emptyTrash() }, ['']) }
+			})
+		}).catch((err) => fail(String(err)))
+	}
+
 	const tree = useMemo(() => buildNotebookTree(notes), [notes])
 	const notebooks = useMemo(() => {
 		function paths(nodes: typeof tree, prefix = ''): string[] {
@@ -616,7 +629,7 @@ function App(): React.JSX.Element {
 			{ id: 'notebook:all', title: 'Show all notes', category: 'Notebook', when: (c) => c.vaultOpen, run: () => chooseContext({ kind: 'all' }) },
 			{ id: 'notebook:go-to', title: 'Go to notebook…', category: 'Notebook', when: (c) => c.vaultOpen, run: () => setPalette('notebooks') },
 			{ id: 'tag:go-to', title: 'Go to tag…', category: 'Tag', when: (c) => c.vaultOpen, run: () => setPalette('tags') },
-			{ id: 'trash:empty', title: 'Empty trash', category: 'Trash', when: (c) => c.vaultOpen, run: () => { void runOnPaths(async () => { await window.voidnotes.notes.emptyTrash() }, ['']) } },
+			{ id: 'trash:empty', title: 'Empty trash', category: 'Trash', when: (c) => c.vaultOpen, run: confirmEmptyTrash },
 			{ id: 'app:choose-vault', title: 'Choose vault folder', category: 'App', run: () => { void chooseVault() } },
 			{ id: 'app:cycle-theme', title: 'Cycle appearance', category: 'App', run: cycleAppearance },
 			{ id: 'app:preferences', title: 'Preferences', category: 'App', run: () => setPreferencesOpen(true) },
@@ -833,7 +846,7 @@ function App(): React.JSX.Element {
 				onTogglePinned={(paths, pinned) => void togglePinned(paths, pinned)}
 				onMove={(paths, notebook) => void moveNotes(paths, notebook)}
 				onTrash={(paths) => void trashNotes(paths)}
-				onEmptyTrash={() => void runOnPaths(async () => { await window.voidnotes.notes.emptyTrash() }, [''])}
+				onEmptyTrash={confirmEmptyTrash}
 				draft={draft}
 				onDraft={setDraft}
 				onCreate={() => void createNote()}
@@ -873,9 +886,7 @@ function App(): React.JSX.Element {
 							{context.kind === 'trash' && (
 								<>
 									<button type="button" onClick={() => void runOnPaths((p) => window.voidnotes.notes.restore(p), [selectedNote.path])}>Restore</button>
-									<button type="button" className="row-trash" onClick={() => void runOnPaths(async () => {
-										await window.voidnotes.notes.emptyTrash()
-									}, [''])}>Delete forever</button>
+									<button type="button" className="row-trash" onClick={confirmEmptyTrash}>Delete forever</button>
 								</>
 							)}
 						</div>
@@ -1043,6 +1054,27 @@ function App(): React.JSX.Element {
 					onNotebookIcon={setNotebookIcon}
 					onClose={() => setPreferencesOpen(false)}
 				/>
+			)}
+			{pendingDelete && (
+				<div className="modal-backdrop" onMouseDown={() => setPendingDelete(null)}>
+					<div
+						className="confirm-dialog"
+						role="alertdialog"
+						aria-modal="true"
+						aria-label="Confirm deletion"
+						onKeyDown={(event) => { if (event.key === 'Escape') setPendingDelete(null) }}
+					>
+						<p>{pendingDelete.message}</p>
+						<div className="dialog-actions">
+							<button type="button" autoFocus onClick={() => setPendingDelete(null)}>Cancel</button>
+							<button type="button" className="danger" onClick={() => {
+								const action = pendingDelete.action
+								setPendingDelete(null)
+								action()
+							}}>Delete forever</button>
+						</div>
+					</div>
+				</div>
 			)}
 		</main>
 	)

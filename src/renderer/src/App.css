@@ -963,6 +963,35 @@ button:focus-visible {
 	white-space: nowrap;
 }
 
+.modal-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 100;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: rgb(0 0 0 / 55%);
+}
+.confirm-dialog {
+	max-width: 24rem;
+	padding: 1rem 1.2rem;
+	border: 1px solid var(--vn-border-strong);
+	border-radius: var(--vn-radius);
+	background: var(--vn-bg-elevated);
+	box-shadow: var(--vn-shadow);
+}
+.confirm-dialog p {
+	margin: 0 0 1rem;
+}
+.dialog-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 0.5rem;
+}
+.dialog-actions .danger {
+	color: var(--vn-error);
+}
+
 .conflict-banner {
 	display: flex;
 	align-items: center;
