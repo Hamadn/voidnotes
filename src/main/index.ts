@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, session, shell } from 'electron'
 import { join } from 'path'
 import { registerIpc } from './ipc'
 import { loadSettings, saveSettings } from './settings'
@@ -116,7 +116,25 @@ function restoreRememberedWindows(): void {
 	}
 }
 
+/** YouTube treats Electron's default user-agent as a bot in some regions. */
+function useBrowserAgentForYouTube(): void {
+	const agent = session.defaultSession.getUserAgent().replace(/\sElectron\/[\d.]+/, '')
+	session.defaultSession.webRequest.onBeforeSendHeaders({
+		urls: [
+			'*://*.youtube.com/*',
+			'*://*.youtube-nocookie.com/*',
+			'*://*.ytimg.com/*',
+			'*://*.googlevideo.com/*'
+		]
+	}, (details, callback) => {
+		callback({
+			requestHeaders: { ...details.requestHeaders, 'User-Agent': agent }
+		})
+	})
+}
+
 app.whenReady().then(() => {
+	useBrowserAgentForYouTube()
 	shutdown = registerIpc(
 		() => BrowserWindow.getFocusedWindow() ?? getMainWindow(),
 		settingsFile,

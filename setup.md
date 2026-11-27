@@ -377,6 +377,17 @@ only. Its themes are MIT; use their structure, write our own values.
 - [x] Unit tests cover the transforms and E2E checks preview rendering and the
       insert command; IPC parity unchanged
 
+## 21. YouTube embeds
+
+- [x] Standalone YouTube links in the preview and exported HTML render as
+      privacy-enhanced video embeds
+- [x] `youtube.com/watch?v=`, `youtu.be/` and `youtube.com/embed/` links are
+      supported; malformed links remain ordinary text
+- [x] Embeds use a responsive frame and load no scripts or third-party wrapper
+- [x] YouTube requests use a normal browser user-agent, and every embed has a
+      "Watch on YouTube" fallback link for player or bot checks
+- [x] Unit tests cover URL parsing and rendering; E2E checks the preview frame
+
 ## Reference index
 
 Where to look when a step needs detail:

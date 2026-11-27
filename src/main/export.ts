@@ -20,6 +20,10 @@ img { max-width: 100%; height: auto; }
 table { border-collapse: collapse; }
 th, td { border: 1px solid #d0d7de; padding: 0.35rem 0.6rem; }
 a { color: #0969da; }
+.vn-embed-youtube { width: 100%; max-width: 40rem; margin: 0.75rem 0; }
+.vn-embed-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; }
+.vn-embed-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.vn-embed-link { display: inline-block; margin-top: 0.35rem; font-size: 0.85em; }
 `
 
 function escapeHtml(text: string): string {

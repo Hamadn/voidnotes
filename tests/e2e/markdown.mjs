@@ -19,6 +19,8 @@ await writeFile(join(app.vault, 'work', 'render.md'), [
 	'line two $x^2$',
 	'',
 	'$$y^2$$',
+	'',
+	'https://youtu.be/dQw4w9WgXcQ',
 	''
 ].join('\n'))
 
@@ -38,6 +40,9 @@ check('emoji shortcode renders', await js(`document.querySelector('.preview').te
 check('inline math renders as MathML', await js(`!!document.querySelector('.preview .vn-math math')`))
 check('display math renders as a block', await js(`!!document.querySelector('.preview .vn-math-block math')`))
 check('single newline becomes a break', await js(`!!document.querySelector('.preview p br')`))
+check('youtube link becomes a privacy embed', await js(`document.querySelector('.preview iframe')?.src.includes('youtube-nocookie.com/embed/dQw4w9WgXcQ')`))
+check('CSP allows the youtube frame', await js(`document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content.includes('youtube-nocookie.com')`))
+check('youtube embed has a fallback link', await js(`document.querySelector('.preview .vn-embed-link')?.href.includes('youtube.com/watch?v=dQw4w9WgXcQ')`))
 
 console.log('\ntable of contents command:')
 await js(`document.querySelector('.cm-content')?.focus()`)

@@ -3,7 +3,7 @@ import katex from 'katex'
 
 /** Lines that start a block where a single newline is already meaningful. */
 function structural(line: string): boolean {
-	return /^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\||:::)/.test(line)
+	return /^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\||:::|<)/.test(line)
 }
 
 function inFence(line: string, fence: string | null): string | null {
@@ -43,6 +43,50 @@ export function expandEmoji(body: string): string {
 	}).join('\n')
 }
 
+/** Extract an 11-character video id from a supported YouTube URL. */
+export function youtubeId(url: string): string | null {
+	let parsed: URL
+	try {
+		parsed = new URL(url)
+	} catch {
+		return null
+	}
+	const host = parsed.hostname.toLowerCase().replace(/^www\./, '')
+	let id = ''
+	if (host === 'youtu.be') {
+		id = parsed.pathname.split('/')[1] ?? ''
+	} else if (host === 'youtube.com' || host === 'm.youtube.com') {
+		if (parsed.pathname === '/watch') id = parsed.searchParams.get('v') ?? ''
+		else {
+			const match = /^\/(?:embed|shorts)\/([^/]+)/.exec(parsed.pathname)
+			id = match?.[1] ?? ''
+		}
+	} else {
+		return null
+	}
+	try {
+		id = decodeURIComponent(id)
+	} catch {
+		return null
+	}
+	return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null
+}
+
+/** Turn standalone YouTube links into responsive privacy-enhanced frames. */
+export function youtubeEmbed(body: string): string {
+	return body.split('\n').map((line) => {
+		const id = youtubeId(line.trim())
+		if (!id) return line
+		return `<div class="vn-embed vn-embed-youtube">` +
+			`<div class="vn-embed-frame"><iframe ` +
+			`src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}" ` +
+			`title="YouTube video" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" ` +
+			`allowfullscreen></iframe></div>` +
+			`<a class="vn-embed-link" href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a>` +
+			`</div>`
+	}).join('\n')
+}
+
 export interface MathReplace {
 	body: string
 	restore: (html: string) => string
@@ -79,7 +123,7 @@ export function replaceMath(body: string): MathReplace {
 
 /** Apply all preview/export transforms in a single pass. */
 export function prepareMarkdown(body: string): MathReplace {
-	return replaceMath(expandEmoji(applyBreaks(body)))
+	return replaceMath(expandEmoji(applyBreaks(youtubeEmbed(body))))
 }
 
 function slug(text: string): string {

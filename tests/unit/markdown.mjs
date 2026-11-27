@@ -7,7 +7,9 @@ const {
 	expandEmoji,
 	replaceMath,
 	prepareMarkdown,
-	tableOfContents
+	tableOfContents,
+	youtubeId,
+	youtubeEmbed
 } = await loadModule('markdown', 'src/shared/markdown.ts')
 
 console.log('line breaks:')
@@ -57,5 +59,15 @@ const toc = tableOfContents([
 check('headings are listed with nesting', toc.includes('- [One](#one)') && toc.includes('    - [Deep](#deep)') && toc.includes('  - [Two](#two)'))
 check('fenced headings are ignored', !toc.includes('Not a heading'))
 check('no headings yields empty result', tableOfContents('just text') === '')
+
+console.log('\nyoutube embeds:')
+check('watch URL yields the video id', youtubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10') === 'dQw4w9WgXcQ')
+check('short URL yields the video id', youtubeId('https://youtu.be/dQw4w9WgXcQ') === 'dQw4w9WgXcQ')
+check('embed URL yields the video id', youtubeId('https://www.youtube.com/embed/dQw4w9WgXcQ') === 'dQw4w9WgXcQ')
+check('invalid links are rejected', youtubeId('https://example.com/watch?v=dQw4w9WgXcQ') === null && youtubeId('https://youtu.be/short') === null)
+const embedded = youtubeEmbed('before\nhttps://youtu.be/dQw4w9WgXcQ\nafter\n[link](https://youtu.be/dQw4w9WgXcQ)')
+check('standalone link becomes an embed', embedded.includes('youtube-nocookie.com/embed/dQw4w9WgXcQ') && embedded.includes('vn-embed-youtube'))
+check('embed includes a fallback link', embedded.includes('href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"'))
+check('markdown links are left alone', embedded.includes('[link](https://youtu.be/dQw4w9WgXcQ)'))
 
 summary()
