@@ -85,5 +85,13 @@ await js(`document.querySelector('.sidebar-body').focus()`)
 await js(`(() => { const b=document.querySelector('.sidebar-body'); b.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true})); })()`)
 await sleep(50)
 check('sidebar arrows move focus', await js(`document.activeElement?.className.includes('tree-row')`))
+
+console.log('\nnavigation guard:')
+const appUrl = await js('location.href')
+await js(`location.href = 'file:///etc/hostname'`)
+await sleep(400)
+const afterUrl = await js('location.href')
+check('main frame cannot navigate away', afterUrl === appUrl && await js('!!document.querySelector(".shell")'), `${appUrl} -> ${afterUrl}`)
+
 await app.close()
 summary()

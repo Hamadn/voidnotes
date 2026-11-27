@@ -1,5 +1,6 @@
 import { app, BrowserWindow, session, shell } from 'electron'
 import { join } from 'path'
+import { pathToFileURL } from 'url'
 import { registerIpc } from './ipc'
 import { loadSettings, saveSettings } from './settings'
 import type { Settings, WindowOptions, WindowState } from '../shared/types'
@@ -30,6 +31,37 @@ function saveWindowGeometry(win: BrowserWindow, slot: number): void {
 	if (!previous) return
 	existing[String(slot)] = { ...previous, bounds: win.getBounds() }
 	saveSettings(settingsFile, { ...settings, windows: existing })
+}
+
+/** Open http(s)/mailto in the system browser; ignore every other scheme. */
+function openExternal(raw: string): void {
+	let url: URL
+	try {
+		url = new URL(raw)
+	} catch {
+		return
+	}
+	if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:') return
+	void shell.openExternal(url.toString())
+}
+
+/** True only for the app document: the dev-server origin or the packaged index.html. */
+function isAppUrl(raw: string): boolean {
+	let url: URL
+	try {
+		url = new URL(raw)
+	} catch {
+		return false
+	}
+	const dev = process.env['ELECTRON_RENDERER_URL']
+	if (dev) {
+		try {
+			return url.origin === new URL(dev).origin
+		} catch {
+			return false
+		}
+	}
+	return url.href === pathToFileURL(join(__dirname, '../renderer/index.html')).href
 }
 
 function createWindow(options: WindowOptions = {}): BrowserWindow {
@@ -94,8 +126,15 @@ function createWindow(options: WindowOptions = {}): BrowserWindow {
 
 	// External links open in the system browser, never in the app
 	win.webContents.setWindowOpenHandler(({ url }) => {
-		void shell.openExternal(url)
+		openExternal(url)
 		return { action: 'deny' }
+	})
+
+	// A note must never be able to navigate the window away from the app.
+	win.webContents.on('will-navigate', (event, url) => {
+		if (isAppUrl(url)) return
+		event.preventDefault()
+		openExternal(url)
 	})
 
 	if (process.env['ELECTRON_RENDERER_URL']) {
