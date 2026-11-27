@@ -1,0 +1,29 @@
+// IPC payload schemas: valid renderer calls pass, hostile shapes are rejected.
+import { loadModule } from '../helpers/bundle.mjs'
+import { check, summary } from '../helpers/check.mjs'
+
+const { SettingsPatch, FrontmatterPatch, NotePath, MetaKind, MetaValues, asString } =
+	await loadModule('schemas', 'src/shared/schemas.ts')
+
+console.log('settings patches:')
+check('valid patch parses', SettingsPatch.safeParse({ viewMode: 'split', editor: { fontSize: 15 } }).success)
+check('unknown keys are rejected', !SettingsPatch.safeParse({ vaultPath: '/x', evil: true }).success)
+check('bad enum is rejected', !SettingsPatch.safeParse({ appearance: 'neon' }).success)
+check('non-loopback bind is rejected', !SettingsPatch.safeParse({ localServer: { bind: '0.0.0.0' } }).success)
+
+console.log('\nfrontmatter patches:')
+check('valid patch parses', FrontmatterPatch.safeParse({ status: 'active', pinned: true, tags: ['a'] }).success)
+check('undefined removes a key', FrontmatterPatch.safeParse({ pinned: undefined }).success)
+check('prototype keys are rejected', !FrontmatterPatch.safeParse(JSON.parse('{"__proto__":{}}')).success)
+check('nested objects are rejected', !FrontmatterPatch.safeParse({ title: { x: 1 } }).success)
+
+console.log('\npaths and strings:')
+check('traversal is rejected', !NotePath.safeParse('a/../b.md').success)
+check('normal path parses', NotePath.safeParse('work/a.md').success)
+check('meta kind is constrained', !MetaKind.safeParse('trash').success)
+check('non-string meta values are rejected', !MetaValues.safeParse({ a: 1 }).success)
+check('asString rejects numbers', (() => {
+	try { asString(1); return false } catch { return true }
+})())
+
+summary()

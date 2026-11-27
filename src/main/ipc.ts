@@ -12,6 +12,7 @@ import { PackageStore } from './packages'
 import { ThemeCatalog } from './theme-catalog'
 import { LocalServer } from './server'
 import { loadSettings, saveSettings } from './settings'
+import { asString, FrontmatterPatch, MetaKind, MetaValues, NotePath, SettingsPatch } from '../shared/schemas'
 import type { Settings, WindowOptions } from '../shared/types'
 
 /**
@@ -84,7 +85,8 @@ export function registerIpc(
 
 	ipcMain.handle('settings:get', () => loadSettings(settingsFile))
 	ipcMain.handle('settings:path', () => settingsFile)
-	ipcMain.handle('settings:update', (_e, patch: Partial<Settings>) => {
+	ipcMain.handle('settings:update', (_e, raw: unknown) => {
+		const patch = SettingsPatch.parse(raw)
 		const next = { ...loadSettings(settingsFile), ...patch }
 		saveSettings(settingsFile, next)
 		applyServer(next)
@@ -102,7 +104,7 @@ export function registerIpc(
 		createWindow(options)
 		return true
 	})
-	ipcMain.handle('app:choose-directory', (_e, title: string) => chooseDirectory(String(title)))
+	ipcMain.handle('app:choose-directory', (_e, title: string) => chooseDirectory(asString(title)))
 	ipcMain.handle('app:open-config', () => shell.openPath(dirname(settingsFile)))
 
 	ipcMain.handle('vault:get', () => {
@@ -134,14 +136,14 @@ export function registerIpc(
 		return info
 	})
 	ipcMain.handle('packages:uninstall', async (_e, id: string) => {
-		await packages.uninstall(String(id))
+		await packages.uninstall(asString(id))
 		sendPackages()
 		return true
 	})
 
 	ipcMain.handle('themes:list', () => themeCatalog.list())
 	ipcMain.handle('themes:import', async (_e, id: string) => {
-		const info = await themeCatalog.import(String(id))
+		const info = await themeCatalog.import(asString(id))
 		sendPackages()
 		return info
 	})
@@ -152,62 +154,64 @@ export function registerIpc(
 	ipcMain.handle('vault:meta', (_e, kind: string) =>
 		store?.readMeta(kind === 'tags' ? 'tags' : 'notebooks') ?? {}
 	)
-	ipcMain.handle('vault:meta:write', (_e, kind: string, values: Record<string, string>) =>
-		store?.writeMeta(kind === 'tags' ? 'tags' : 'notebooks', values)
+	ipcMain.handle('vault:meta:write', (_e, kind: unknown, values: unknown) =>
+		store?.writeMeta(MetaKind.parse(kind), MetaValues.parse(values))
 	)
-	ipcMain.handle('notes:search', (_e, query: string) => store?.search(String(query)) ?? [])
+	ipcMain.handle('notes:search', (_e, query: string) => store?.search(asString(query)) ?? [])
 	ipcMain.handle('notes:read', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.read(relPath).then((raw) => splitNote(raw))
 	})
 	ipcMain.handle('notes:write', (_e, relPath: string, body: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.write(String(relPath), String(body))
+		return store.write(asString(relPath), String(body))
 	})
 	ipcMain.handle('notes:create', (_e, notebook: string, title: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.create(String(notebook), String(title))
+		return store.create(asString(notebook), asString(title))
 	})
 	ipcMain.handle('notes:fromTemplate', (_e, templatePath: string, notebook: string, title: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.createFromTemplate(String(templatePath), String(notebook), String(title))
+		return store.createFromTemplate(asString(templatePath), asString(notebook), asString(title))
 	})
 	ipcMain.handle('notes:applyTemplate', (_e, relPath: string, templatePath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.applyTemplate(String(relPath), String(templatePath))
+		return store.applyTemplate(asString(relPath), asString(templatePath))
 	})
 	ipcMain.handle('notes:plan', (_e, projectDir: string, notePath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.createPlan(String(projectDir), String(notePath))
+		return store.createPlan(asString(projectDir), asString(notePath))
 	})
 	ipcMain.handle('notes:trash', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.trash(String(relPath))
+		return store.trash(asString(relPath))
 	})
 	ipcMain.handle('notes:restore', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.restore(String(relPath))
+		return store.restore(asString(relPath))
 	})
 	ipcMain.handle('notes:emptyTrash', () => store?.emptyTrash() ?? 0)
-	ipcMain.handle('notes:update', (_e, relPath: string, patch: Record<string, unknown>) => {
+	ipcMain.handle('notes:update', (_e, relPath: unknown, raw: unknown) => {
 		if (!store) throw new Error('no vault open')
-		return store.updateFrontmatter(String(relPath), patch)
+		const path = NotePath.parse(relPath)
+		const patch = FrontmatterPatch.parse(raw)
+		return store.updateFrontmatter(path, patch)
 	})
 	ipcMain.handle('notes:rename', (_e, relPath: string, title: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.rename(String(relPath), String(title))
+		return store.rename(asString(relPath), asString(title))
 	})
 	ipcMain.handle('notes:duplicate', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.duplicate(String(relPath))
+		return store.duplicate(asString(relPath))
 	})
 	ipcMain.handle('notes:move', (_e, relPath: string, notebook: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.move(String(relPath), String(notebook))
+		return store.move(asString(relPath), asString(notebook))
 	})
 	ipcMain.handle('notes:setPinned', (_e, relPath: string, pinned: boolean) => {
 		if (!store) throw new Error('no vault open')
-		return store.setPinned(String(relPath), Boolean(pinned))
+		return store.setPinned(asString(relPath), Boolean(pinned))
 	})
 
 	function history(): HistoryStore {
@@ -221,7 +225,7 @@ export function registerIpc(
 	}
 
 	ipcMain.handle('export:note', async (_e, relPath: string, format: string) => {
-		const path = String(relPath)
+		const path = asString(relPath)
 		const kind = ['md', 'html', 'pdf'].includes(format) ? format : 'md'
 		const name = await exporter().saveName(path, kind)
 		const filters = kind === 'pdf'
@@ -283,10 +287,10 @@ export function registerIpc(
 	}
 
 	ipcMain.handle('images:save', (_e, notePath: string, bytes: Uint8Array, mime: string) =>
-		images().save(String(notePath), new Uint8Array(bytes), String(mime))
+		images().save(asString(notePath), new Uint8Array(bytes), asString(mime))
 	)
 	ipcMain.handle('images:read', (_e, notePath: string, src: string) =>
-		images().read(String(notePath), String(src))
+		images().read(asString(notePath), asString(src))
 	)
 	ipcMain.handle('images:choose', async (_e, notePath: string) => {
 		const options: OpenDialogOptions = {
@@ -300,24 +304,24 @@ export function registerIpc(
 		if (result.canceled || !file) return null
 		const mime = mimeForExtension(file)
 		if (!mime) throw new Error(`unsupported image type: ${file}`)
-		return images().save(String(notePath), await readFile(file), mime)
+		return images().save(asString(notePath), await readFile(file), mime)
 	})
 
 	ipcMain.handle('history:status', () => history().status())
 	ipcMain.handle('history:init', () => history().init())
-	ipcMain.handle('history:commits', (_e, relPath: string) => history().commits(String(relPath)))
-	ipcMain.handle('history:dirty', (_e, relPath: string) => history().dirty(String(relPath)))
+	ipcMain.handle('history:commits', (_e, relPath: string) => history().commits(asString(relPath)))
+	ipcMain.handle('history:dirty', (_e, relPath: string) => history().dirty(asString(relPath)))
 	ipcMain.handle('history:diff', (_e, relPath: string, revision: string) =>
-		history().diff(String(relPath), String(revision))
+		history().diff(asString(relPath), asString(revision))
 	)
 	ipcMain.handle('history:show', (_e, relPath: string, revision: string) =>
-		history().show(String(relPath), String(revision))
+		history().show(asString(relPath), asString(revision))
 	)
 	ipcMain.handle('history:restore', (_e, relPath: string, revision: string) =>
-		history().restore(String(relPath), String(revision))
+		history().restore(asString(relPath), asString(revision))
 	)
 	ipcMain.handle('history:snapshot', (_e, message?: string) =>
-		history().snapshot(message === undefined ? undefined : String(message))
+		history().snapshot(message === undefined ? undefined : asString(message))
 	)
 
 	return () => {

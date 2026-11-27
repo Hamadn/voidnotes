@@ -1,0 +1,62 @@
+import { z } from 'zod'
+
+/** Every field is optional because the renderer sends partial patches. */
+export const SettingsPatch = z.object({
+	vaultPath: z.string().optional(),
+	window: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }).optional(),
+	windows: z.record(z.string(), z.object({
+		bounds: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }),
+		simple: z.boolean().optional()
+	})).optional(),
+	appearance: z.enum(['system', 'dark', 'light']).optional(),
+	viewMode: z.enum(['edit', 'split', 'preview']).optional(),
+	sort: z.enum([
+		'title-asc', 'title-desc', 'created-desc', 'created-asc', 'updated-desc', 'updated-asc'
+	]).optional(),
+	editor: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+	preview: z.object({ fontSize: z.number(), scrollPastEnd: z.boolean() }).partial().optional(),
+	markdown: z.object({ bullet: z.string(), wrapping: z.enum(['wrap', 'prose']) }).partial().optional(),
+	theme: z.string().optional(),
+	disabledPackages: z.array(z.string()).optional(),
+	localServer: z.object({
+		enabled: z.boolean().optional(),
+		port: z.number().int().min(1).max(65535).optional(),
+		bind: z.enum(['127.0.0.1', '::1', '::ffff:127.0.0.1']).optional(),
+		username: z.string().optional(),
+		password: z.string().optional()
+	}).optional()
+}).strict()
+
+const FRONTMATTER_VALUE = z.union([
+	z.string(), z.number(), z.boolean(), z.null(), z.undefined(), z.array(z.string())
+])
+
+/** Frontmatter patches accept only YAML-safe primitives and reject prototype keys. */
+export const FrontmatterPatch = z.unknown()
+	.superRefine((input, ctx) => {
+		if (!input || typeof input !== 'object' || Array.isArray(input)) {
+			ctx.addIssue({ code: 'custom', message: 'frontmatter patch must be an object' })
+			return
+		}
+		// Check the input: a parsed record would already have lost __proto__.
+		for (const key of Object.keys(input)) {
+			if (key === '__proto__' || key === 'prototype' || key === 'constructor') {
+				ctx.addIssue({ code: 'custom', message: `unsafe frontmatter key: ${key}` })
+			}
+		}
+	})
+	.pipe(z.record(z.string(), FRONTMATTER_VALUE))
+
+/** Vault-relative path: never allow `..`, even before VaultStore.abs() sees it. */
+export const NotePath = z.string().min(1).refine(
+	(value) => !value.split('/').includes('..'),
+	{ message: 'note path must not contain ..' }
+)
+
+export const MetaKind = z.enum(['tags', 'notebooks'])
+export const MetaValues = z.record(z.string(), z.string())
+
+/** Validate an IPC string argument instead of coercing arbitrary values. */
+export function asString(value: unknown): string {
+	return z.string().parse(value)
+}
