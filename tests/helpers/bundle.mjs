@@ -23,7 +23,7 @@ export async function loadModule(name, entry) {
 		platform: 'node',
 		format: 'esm',
 		target: 'node22',
-		external: ['electron', 'chokidar', 'gray-matter'],
+		external: ['electron', 'chokidar', 'gray-matter', 'mermaid', 'jsdom'],
 		logLevel: 'silent'
 	})
 	const mod = await import(pathToFileURL(outfile).href)

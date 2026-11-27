@@ -388,6 +388,15 @@ only. Its themes are MIT; use their structure, write our own values.
       "Watch on YouTube" fallback link for player or bot checks
 - [x] Unit tests cover URL parsing and rendering; E2E checks the preview frame
 
+## 22. Mermaid diagrams
+
+- [x] Fenced `mermaid` blocks render as SVG diagrams in the preview and in
+      exported HTML
+- [x] Rendering uses Mermaid with strict security and follows light/dark
+      appearance
+- [x] Diagrams never execute scripts and stay within the note width
+- [x] Unit tests cover extraction and rendering; E2E checks the preview SVG
+
 ## Reference index
 
 Where to look when a step needs detail:

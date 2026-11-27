@@ -5,6 +5,7 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { Marked } from 'marked'
 import { scanVault, slugifyFilename, splitNote, uniquePath } from './notes'
 import { prepareMarkdown } from '../shared/markdown'
+import { extractMermaid } from '../shared/mermaid'
 import { ImageStore } from './images'
 
 const marked = new Marked({ gfm: true })
@@ -24,6 +25,8 @@ a { color: #0969da; }
 .vn-embed-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; }
 .vn-embed-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .vn-embed-link { display: inline-block; margin-top: 0.35rem; font-size: 0.85em; }
+.vn-mermaid { max-width: 100%; margin: 0.75rem 0; overflow-x: auto; }
+.vn-mermaid svg { max-width: 100%; height: auto; }
 `
 
 function escapeHtml(text: string): string {
@@ -115,8 +118,10 @@ export class ExportStore {
 			? frontmatter['title']
 			: basename(relPath, extname(relPath))
 		const { body: plain, widths } = stripWidths(body)
-		const prepared = prepareMarkdown(plain)
-		let html = applyWidths(prepared.restore(String(await marked.parse(prepared.body, { async: false }))), widths)
+		const diagrams = extractMermaid(plain)
+		const prepared = prepareMarkdown(diagrams.body)
+		const rendered = await diagrams.render(prepared.restore(String(await marked.parse(prepared.body, { async: false }))))
+		let html = applyWidths(rendered, widths)
 		const images = new ImageStore(this.root)
 		const sources = [...html.matchAll(/<img\s+src="([^"]+)"/g)].map((match) => match[1] ?? '')
 		for (const src of sources) {

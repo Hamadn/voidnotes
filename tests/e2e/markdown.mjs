@@ -21,6 +21,11 @@ await writeFile(join(app.vault, 'work', 'render.md'), [
 	'$$y^2$$',
 	'',
 	'https://youtu.be/dQw4w9WgXcQ',
+	'',
+	'```mermaid',
+	'graph TD;',
+	'A-->B;',
+	'```',
 	''
 ].join('\n'))
 
@@ -29,8 +34,8 @@ for (let i = 0; i < 60; i++) {
 	await sleep(200)
 }
 await js(`[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('Render test'))?.click()`)
-for (let i = 0; i < 40; i++) {
-	if (await js(`!!document.querySelector('.preview .vn-math')`)) break
+for (let i = 0; i < 60; i++) {
+	if (await js(`!!document.querySelector('.preview .vn-mermaid svg')`)) break
 	await sleep(200)
 }
 await sleep(300)
@@ -43,6 +48,7 @@ check('single newline becomes a break', await js(`!!document.querySelector('.pre
 check('youtube link becomes a privacy embed', await js(`document.querySelector('.preview iframe')?.src.includes('youtube-nocookie.com/embed/dQw4w9WgXcQ')`))
 check('CSP allows the youtube frame', await js(`document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content.includes('youtube-nocookie.com')`))
 check('youtube embed has a fallback link', await js(`document.querySelector('.preview .vn-embed-link')?.href.includes('youtube.com/watch?v=dQw4w9WgXcQ')`))
+check('mermaid block renders as SVG', await js(`!!document.querySelector('.preview .vn-mermaid svg')`))
 
 console.log('\ntable of contents command:')
 await js(`document.querySelector('.cm-content')?.focus()`)

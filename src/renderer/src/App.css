@@ -1417,3 +1417,13 @@ mark.preview-hit.current {
 	margin-top: 0.35rem;
 	font-size: 0.85em;
 }
+
+.preview .vn-mermaid {
+	max-width: 100%;
+	margin: 0.75rem 0;
+	overflow-x: auto;
+}
+.preview .vn-mermaid svg {
+	max-width: 100%;
+	height: auto;
+}
