@@ -13,7 +13,7 @@ import {
 	listCommands,
 	recordRecent,
 	recentCommands,
-	registerCommands,
+	registerCommandProvider,
 	runCommand,
 	type Command,
 	type CommandContext
@@ -79,6 +79,7 @@ function App(): React.JSX.Element {
 	const [notebookIcons, setNotebookIcons] = useState<Record<string, string>>({})
 	const [error, setError] = useState<string | null>(null)
 	const [pendingDelete, setPendingDelete] = useState<{ message: string; action: () => void } | null>(null)
+	const commandsRef = useRef<Command[]>([])
 	const [draft, setDraft] = useState('')
 	const [context, setContext] = useState<ListContext>({ kind: 'all' })
 	const [query, setQuery] = useState('')
@@ -577,9 +578,8 @@ function App(): React.JSX.Element {
 		[vault, selectedNote, selectedRows.size, notes.length, readOnly, palette]
 	)
 
-	useEffect(() => {
-		const commands: Command[] = [
-			{ id: 'palette:toggle', title: 'Command palette', category: 'Palette', run: () => setPalette((open) => (open ? null : 'commands')) },
+	const commands: Command[] = [
+		{ id: 'palette:toggle', title: 'Command palette', category: 'Palette', run: () => setPalette((open) => (open ? null : 'commands')) },
 			{ id: 'palette:commands', title: 'Show all commands', category: 'Palette', run: () => setPalette('commands') },
 			{ id: 'palette:notebooks', title: 'Go to notebook…', category: 'Palette', when: (c) => c.vaultOpen, run: () => setPalette('notebooks') },
 			{ id: 'palette:tags', title: 'Go to tag…', category: 'Palette', when: (c) => c.vaultOpen, run: () => setPalette('tags') },
@@ -676,8 +676,9 @@ function App(): React.JSX.Element {
 				run: () => { void runCommand(command.run, commandContext) }
 			}))
 		]
-		return registerCommands(commands)
-	})
+
+	useEffect(() => { commandsRef.current = commands })
+	useEffect(() => registerCommandProvider(() => commandsRef.current), [])
 
 	useEffect(() => {
 		function onKeyDown(event: KeyboardEvent): void {

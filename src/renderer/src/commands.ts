@@ -19,6 +19,19 @@ export interface Command {
 }
 
 const registry = new Map<string, Command>()
+let provider: (() => Command[]) | null = null
+
+/** Register a live command source once, instead of rebuilding the registry every render. */
+export function registerCommandProvider(next: () => Command[]): () => void {
+	provider = next
+	return () => {
+		if (provider === next) provider = null
+	}
+}
+
+function allCommands(): Command[] {
+	return provider ? provider() : [...registry.values()]
+}
 
 export function registerCommands(commands: Command[]): () => void {
 	for (const command of commands) registry.set(command.id, command)
@@ -30,7 +43,7 @@ export function registerCommands(commands: Command[]): () => void {
 }
 
 export function getCommand(id: string): Command | undefined {
-	return registry.get(id)
+	return allCommands().find((command) => command.id === id)
 }
 
 export function isEnabled(command: Command, context: CommandContext): boolean {
@@ -38,12 +51,12 @@ export function isEnabled(command: Command, context: CommandContext): boolean {
 }
 
 export function listCommands(context?: CommandContext): Command[] {
-	const all = [...registry.values()]
+	const all = allCommands()
 	return context ? all.filter((command) => isEnabled(command, context)) : all
 }
 
 export async function runCommand(id: string, context: CommandContext): Promise<boolean> {
-	const command = registry.get(id)
+	const command = getCommand(id)
 	if (!command || !isEnabled(command, context)) return false
 	await command.run()
 	return true
