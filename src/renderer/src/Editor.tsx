@@ -304,6 +304,7 @@ interface EditorProps {
 	onMoveNote: (notebook: string) => void
 	onError: (message: string) => void
 	onBodyChange: (body: string) => void
+	onDirtyChange: (dirty: boolean) => void
 	apiRef?: RefObject<EditorApi | null>
 }
 
@@ -359,6 +360,7 @@ export function Editor({
 	onMoveNote,
 	onError,
 	onBodyChange,
+	onDirtyChange,
 	apiRef
 }: EditorProps): React.JSX.Element {
 	const hostRef = useRef<HTMLDivElement | null>(null)
@@ -369,7 +371,7 @@ export function Editor({
 	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const pathRef = useRef(path)
 	const saveRef = useRef<() => Promise<void>>(async () => {})
-	const handlersRef = useRef({ onSaved, onError, onBodyChange, onFrontmatter })
+	const handlersRef = useRef({ onSaved, onError, onBodyChange, onFrontmatter, onDirtyChange })
 	const insertImageRef = useRef<(file: File, at?: number) => Promise<void>>(async () => {})
 	const [title, setTitle] = useState(note?.title ?? '')
 	const [tags, setTags] = useState<string[]>(note?.tags ?? [])
@@ -385,8 +387,8 @@ export function Editor({
 	const baseBodyRef = useRef('')
 
 	useEffect(() => {
-		handlersRef.current = { onSaved, onError, onBodyChange, onFrontmatter }
-	}, [onSaved, onError, onBodyChange, onFrontmatter])
+		handlersRef.current = { onSaved, onError, onBodyChange, onFrontmatter, onDirtyChange }
+	}, [onSaved, onError, onBodyChange, onFrontmatter, onDirtyChange])
 
 	useEffect(() => {
 		insertImageRef.current = async (file, at) => {
@@ -506,6 +508,7 @@ export function Editor({
 					EditorView.updateListener.of((update) => {
 						if (externalRef.current || !update.docChanged) return
 						dirtyRef.current = true
+						handlersRef.current.onDirtyChange(true)
 						handlersRef.current.onBodyChange(update.state.doc.toString())
 						setDocText(update.state.doc.toString())
 						if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
@@ -534,11 +537,13 @@ export function Editor({
 				const disk = await window.voidnotes.notes.read(pathRef.current)
 				if (disk.body !== baseBodyRef.current) {
 					setConflict(true)
+					handlersRef.current.onDirtyChange(true)
 					return
 				}
 				await window.voidnotes.notes.write(pathRef.current, current)
 				baseBodyRef.current = current
 				dirtyRef.current = false
+				handlersRef.current.onDirtyChange(false)
 				handlersRef.current.onSaved()
 			} catch (err) {
 				handlersRef.current.onError(String(err))
@@ -738,6 +743,7 @@ export function Editor({
 		void window.voidnotes.notes.read(pathRef.current).then((content) => {
 			replaceDoc(content.body)
 			dirtyRef.current = false
+			handlersRef.current.onDirtyChange(false)
 			setConflict(false)
 		}).catch((err) => handlersRef.current.onError(String(err)))
 	}

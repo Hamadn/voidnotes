@@ -28,8 +28,10 @@ check('status picker and status shortcut work', await js(`document.querySelector
 
 await js(`document.querySelector('.cm-content')?.focus()`)
 await clickText('.editor-toolbar button', 'H2')
-await sleep(200)
+check('save indicator shows while editing', await js(`document.querySelector('.save-state')?.textContent === 'Saving…'`))
+await sleep(650)
 check('toolbar applies a heading', await js(`document.querySelector('.cm-content')?.textContent.includes('##')`))
+check('save indicator settles after the save', await js(`document.querySelector('.save-state')?.textContent === 'Saved'`))
 
 console.log('\nfind, instructions, view modes:')
 await js(`[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('Search target'))?.click()`)

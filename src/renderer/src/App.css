@@ -1013,6 +1013,12 @@ button:focus-visible {
 	color: var(--vn-error);
 }
 
+.save-state {
+	color: var(--vn-text-faint);
+	font-size: 0.8rem;
+	white-space: nowrap;
+}
+
 .conflict-banner {
 	display: flex;
 	align-items: center;

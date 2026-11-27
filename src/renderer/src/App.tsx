@@ -78,6 +78,7 @@ function App(): React.JSX.Element {
 	const [tagColors, setTagColors] = useState<Record<string, string>>({})
 	const [notebookIcons, setNotebookIcons] = useState<Record<string, string>>({})
 	const [error, setError] = useState<string | null>(null)
+	const [saving, setSaving] = useState(false)
 	const [pendingDelete, setPendingDelete] = useState<{ message: string; action: () => void } | null>(null)
 	const commandsRef = useRef<Command[]>([])
 	const [draft, setDraft] = useState('')
@@ -873,6 +874,7 @@ function App(): React.JSX.Element {
 							)}
 							{readOnly && <span className="viewer-tag">In trash / template</span>}
 							{selectedNote.template && <span className="viewer-tag">Template</span>}
+							<span className="save-state">{saving ? 'Saving…' : 'Saved'}</span>
 							<span className="grow" />
 							{!readOnly && (
 								<>
@@ -909,6 +911,7 @@ function App(): React.JSX.Element {
 									bullet={settings.markdown?.bullet ?? '-'}
 									showInstructions={showInstructions}
 									onSaved={() => void refresh()}
+									onDirtyChange={setSaving}
 									onFrontmatter={() => void refresh()}
 									onMoveNote={(notebook) => void moveNotes([selectedNote.path], notebook)}
 									onError={fail}
