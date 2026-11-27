@@ -75,5 +75,26 @@ await store.writeMeta('tags', { work: 'teal' })
 await store.writeMeta('notebooks', { work: 'star' })
 check('tag colors round-trip', (await store.readMeta('tags')).work === 'teal')
 check('notebook icons round-trip', (await store.readMeta('notebooks')).work === 'star')
+
+console.log('\npath safety:')
+await rm(join(root, '..', 'escape'), { recursive: true, force: true })
+const inside = await store.create('work', 'Inside')
+check('create writes inside the notebook', inside.path === 'work/Inside.md' && ex(`${root}/work/Inside.md`))
+let createEscape = null
+try {
+	await store.create('../escape', 'Outside')
+} catch (err) {
+	createEscape = err
+}
+check('create rejects a notebook outside the vault', createEscape !== null)
+check('nothing was written outside the vault', !ex(join(root, '..', 'escape')))
+let readEscape = null
+try {
+	await store.read('../outside.md')
+} catch (err) {
+	readEscape = err
+}
+check('read rejects a path outside the vault', readEscape !== null)
+
 store.close()
 summary()

@@ -130,7 +130,7 @@ export class VaultStore {
 
 	/** Create a note in `notebook` (relative dir, '' = vault root). */
 	async create(notebook: string, title: string): Promise<NoteMeta> {
-		const dir = notebook ? join(this.root, notebook) : this.root
+		const dir = this.abs(notebook)
 		await mkdir(dir, { recursive: true })
 		const abs = await uniquePath(dir, slugifyFilename(title))
 		const today = new Date().toISOString().slice(0, 10)
