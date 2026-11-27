@@ -19,6 +19,7 @@ import { buildPaletteItems } from './palette-items'
 import { Viewer } from './Viewer'
 import { useIntegrations } from './useIntegrations'
 import { usePreferences } from './usePreferences'
+import { useNoteActions } from './useNoteActions'
 import { useSelection } from './useSelection'
 import { useTheme } from './useTheme'
 import { useVault } from './useVault'
@@ -119,91 +120,6 @@ function App(): React.JSX.Element {
 		[settings.editor]
 	)
 
-	async function chooseVault(): Promise<void> {
-		try {
-			const path = await window.voidnotes.vault.choose()
-			if (!path) return
-			setVault(path)
-			setContext({ kind: 'all' })
-			setSelectedPath(null)
-			setSelectedRows(new Set())
-			await refresh()
-		} catch (err) {
-			setError(String(err))
-		}
-	}
-
-	async function createNote(overrideTitle?: string): Promise<void> {
-		const notebook = context.kind === 'notebook' ? context.path : ''
-		if (overrideTitle !== undefined) {
-			try {
-				const created = await window.voidnotes.notes.create(notebook, overrideTitle)
-				await refresh()
-				setSelectedPath(created.path)
-				setSelectedRows(new Set([created.path]))
-			} catch (err) {
-				setError(String(err))
-			}
-			return
-		}
-		const input = draft.trim().replace(/\/+$/, '')
-		if (!input && context.kind !== 'notebook') {
-			setError('Pick a notebook, or type a title above.')
-			return
-		}
-		const slash = input.lastIndexOf('/')
-		let target = notebook
-		let title = input
-		if (slash >= 0) {
-			target = input.slice(0, slash).trim()
-			title = input.slice(slash + 1).trim()
-		}
-		try {
-			const created = await window.voidnotes.notes.create(target, title || 'Untitled')
-			setDraft('')
-			await refresh()
-			setSelectedPath(created.path)
-			setSelectedRows(new Set([created.path]))
-		} catch (err) {
-			setError(String(err))
-		}
-	}
-
-	async function runOnPaths(action: (path: string) => Promise<unknown>, paths: string[]): Promise<void> {
-		try {
-			for (const path of paths) await action(path)
-			setSelectedRows(new Set())
-			await refresh()
-		} catch (err) {
-			setError(String(err))
-		}
-	}
-
-	async function togglePinned(paths: string[], pinned: boolean): Promise<void> {
-		await runOnPaths((path) => window.voidnotes.notes.setPinned(path, pinned), paths)
-	}
-
-	async function moveNotes(paths: string[], notebook: string): Promise<void> {
-		await runOnPaths((path) => window.voidnotes.notes.move(path, notebook), paths)
-	}
-
-	async function trashNotes(paths: string[]): Promise<void> {
-		if (paths.includes(selectedPath ?? '')) setSelectedPath(null)
-		await runOnPaths((path) => window.voidnotes.notes.trash(path), paths)
-	}
-
-	function confirmEmptyTrash(): void {
-		void window.voidnotes.notes.listTrash().then((trashed) => {
-			const count = trashed.length
-			setPendingDelete({
-				message: count === 1
-					? 'Permanently delete 1 note from trash?'
-					: `Permanently delete ${count} notes from trash?`,
-				action: () => { void runOnPaths(async () => { await window.voidnotes.notes.emptyTrash() }, ['']) }
-			})
-		}).catch((err) => fail(String(err)))
-	}
-
 	const tree = useMemo(() => buildNotebookTree(notes), [notes])
 	const notebooks = useMemo(() => {
 		function paths(nodes: typeof tree, prefix = ''): string[] {
@@ -238,6 +154,13 @@ function App(): React.JSX.Element {
 		? selectedNote.path.startsWith('.trash/') || selectedNote.path.startsWith('.vault/')
 		: false
 	const readOnlyPath = readOnly ? selectedNote?.path ?? null : null
+
+	const { chooseVault, createNote, runOnPaths, togglePinned, moveNotes, trashNotes,
+		confirmEmptyTrash, openInWindow, duplicateSelected, commitRename, convertToPlan } = useNoteActions({
+		setVault, setContext, setSelectedPath, setSelectedRows, setPendingDelete,
+		setDraft, setError, setRenaming, context, draft, selectedNote, selectedPath,
+		selectedRows, renameDraft, viewMode, refresh, fail
+	})
 	const previewOnly = viewMode === 'preview' && !readOnly
 
 	// In preview-only mode the editor is not mounted, so nothing updates liveBody.
@@ -295,60 +218,11 @@ function App(): React.JSX.Element {
 		}
 	}, [viewMode, readOnly, selectedPath, notes])
 
-	function openInWindow(notePath?: string, newNote = false): void {
-		void window.voidnotes.windows.open({
-			...(notePath ? { notePath } : {}),
-			...(newNote ? { newNote: true } : {}),
-			simple: true,
-			viewMode
-		}).catch((err) => fail(String(err)))
-	}
-
 	function cycleAppearance(): void {
 		const current = settings.appearance ?? 'system'
 		updateSettings({
 			appearance: current === 'system' ? 'dark' : current === 'dark' ? 'light' : 'system'
 		})
-	}
-
-	async function duplicateSelected(): Promise<void> {
-		if (!selectedNote) return
-		try {
-			const copy = await window.voidnotes.notes.duplicate(selectedNote.path)
-			await refresh()
-			setSelectedPath(copy.path)
-			setSelectedRows(new Set([copy.path]))
-		} catch (err) {
-			fail(String(err))
-		}
-	}
-
-	async function commitRename(): Promise<void> {
-		if (!selectedNote || !renameDraft.trim()) {
-			setRenaming(false)
-			return
-		}
-		try {
-			const renamed = await window.voidnotes.notes.rename(selectedNote.path, renameDraft.trim())
-			await refresh()
-			setSelectedPath(renamed.path)
-			setSelectedRows(new Set([renamed.path]))
-		} catch (err) {
-			fail(String(err))
-		}
-		setRenaming(false)
-	}
-
-	async function convertToPlan(): Promise<void> {
-		if (!selectedNote) return
-		try {
-			const dir = await window.voidnotes.settings.chooseDirectory('Choose the project folder')
-			if (!dir) return
-			const file = await window.voidnotes.notes.plan(dir, selectedNote.path)
-			setError(`Plan written to ${file}`)
-		} catch (err) {
-			fail(String(err))
-		}
 	}
 
 	const commandContext: CommandContext = useMemo(
