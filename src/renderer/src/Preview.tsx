@@ -76,6 +76,7 @@ export function Preview({
 }: PreviewProps): React.JSX.Element {
 	const hostRef = useRef<HTMLDivElement | null>(null)
 	const callbacks = useRef({ onToggleTask, onOpenNote, onResizeImage })
+	const notesRef = useRef(notes)
 	const [findOpen, setFindOpen] = useState(false)
 	const [findQuery, setFindQuery] = useState('')
 	const [findIndex, setFindIndex] = useState(0)
@@ -87,7 +88,84 @@ export function Preview({
 
 	useEffect(() => {
 		callbacks.current = { onToggleTask, onOpenNote, onResizeImage }
-	}, [onToggleTask, onOpenNote, onResizeImage])
+		notesRef.current = notes
+	}, [onToggleTask, onOpenNote, onResizeImage, notes])
+
+	useEffect(() => {
+		const host = hostRef.current
+		if (!host) return
+		const linkAt = (target: EventTarget | null): HTMLAnchorElement | null =>
+			target instanceof Element ? target.closest('a[href]') : null
+
+		const showCard = (note: NoteMeta, anchor: HTMLAnchorElement, immediate: boolean): void => {
+			if (showTimer.current) clearTimeout(showTimer.current)
+			if (hideTimer.current) clearTimeout(hideTimer.current)
+			const box = anchor.getBoundingClientRect()
+			const place = (): void => setHover({
+				note,
+				x: Math.max(8, Math.min(box.left, window.innerWidth - 296)),
+				y: Math.max(8, Math.min(box.bottom + 8, window.innerHeight - 180))
+			})
+			if (immediate) {
+				// Focusing can scroll the link into view; that scroll must not dismiss the card.
+				suppressScrollUntil.current = Date.now() + 500
+				place()
+			} else {
+				showTimer.current = setTimeout(place, 250)
+			}
+		}
+		const hideCard = (): void => {
+			if (showTimer.current) clearTimeout(showTimer.current)
+			if (hideTimer.current) clearTimeout(hideTimer.current)
+			hideTimer.current = setTimeout(() => setHover(null), 180)
+		}
+		const clearCard = (): void => {
+			if (showTimer.current) clearTimeout(showTimer.current)
+			if (hideTimer.current) clearTimeout(hideTimer.current)
+			setHover(null)
+		}
+
+		// Delegated listeners survive every innerHTML replacement; no per-render churn.
+		const onClick = (event: MouseEvent): void => {
+			const anchor = linkAt(event.target)
+			if (!anchor) return
+			event.preventDefault()
+			const match = findLinkNote(notesRef.current, anchor.getAttribute('href') ?? '')
+			if (match) callbacks.current.onOpenNote(match.path)
+			else window.open(anchor.href, '_blank')
+		}
+		const onEnter = (event: MouseEvent): void => {
+			const anchor = linkAt(event.target)
+			if (!anchor) return
+			const match = findLinkNote(notesRef.current, anchor.getAttribute('href') ?? '')
+			if (match) showCard(match, anchor, false)
+		}
+		const onLeave = (event: MouseEvent): void => {
+			if (linkAt(event.target)) hideCard()
+		}
+		const onFocus = (event: FocusEvent): void => {
+			const anchor = linkAt(event.target)
+			if (!anchor) return
+			const match = findLinkNote(notesRef.current, anchor.getAttribute('href') ?? '')
+			if (match) showCard(match, anchor, true)
+		}
+		const onBlur = (event: FocusEvent): void => {
+			if (linkAt(event.target)) clearCard()
+		}
+		host.addEventListener('click', onClick)
+		// mouseenter/focus do not bubble; capture phase still reaches the host.
+		host.addEventListener('mouseenter', onEnter, true)
+		host.addEventListener('mouseleave', onLeave, true)
+		host.addEventListener('focus', onFocus, true)
+		host.addEventListener('blur', onBlur, true)
+		return () => {
+			host.removeEventListener('click', onClick)
+			host.removeEventListener('mouseenter', onEnter, true)
+			host.removeEventListener('mouseleave', onLeave, true)
+			host.removeEventListener('focus', onFocus, true)
+			host.removeEventListener('blur', onBlur, true)
+		}
+	}, [])
 
 	useEffect(() => {
 		let disposed = false
@@ -109,46 +187,6 @@ export function Preview({
 			host.querySelectorAll<HTMLInputElement>('li input[type="checkbox"]').forEach((box, index) => {
 				box.disabled = false
 				box.addEventListener('change', () => callbacks.current.onToggleTask(index))
-			})
-			const showCard = (note: NoteMeta, anchor: HTMLAnchorElement, immediate: boolean): void => {
-				if (showTimer.current) clearTimeout(showTimer.current)
-				if (hideTimer.current) clearTimeout(hideTimer.current)
-				const box = anchor.getBoundingClientRect()
-				const place = (): void => setHover({
-					note,
-					x: Math.max(8, Math.min(box.left, window.innerWidth - 296)),
-					y: Math.max(8, Math.min(box.bottom + 8, window.innerHeight - 180))
-				})
-				if (immediate) {
-					// Focusing can scroll the link into view; that scroll must not dismiss the card.
-					suppressScrollUntil.current = Date.now() + 500
-					place()
-				} else {
-					showTimer.current = setTimeout(place, 250)
-				}
-			}
-			const hideCard = (): void => {
-				if (showTimer.current) clearTimeout(showTimer.current)
-				if (hideTimer.current) clearTimeout(hideTimer.current)
-				hideTimer.current = setTimeout(() => setHover(null), 180)
-			}
-			host.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((anchor) => {
-				const href = anchor.getAttribute('href') ?? ''
-				const match = findLinkNote(notes, href)
-				anchor.addEventListener('click', (event) => {
-					event.preventDefault()
-					if (match) callbacks.current.onOpenNote(match.path)
-					else window.open(anchor.href, '_blank')
-				})
-				if (!match) return
-				anchor.addEventListener('mouseenter', () => showCard(match, anchor, false))
-				anchor.addEventListener('mouseleave', hideCard)
-				anchor.addEventListener('focus', () => showCard(match, anchor, true))
-				anchor.addEventListener('blur', () => {
-					if (showTimer.current) clearTimeout(showTimer.current)
-					if (hideTimer.current) clearTimeout(hideTimer.current)
-					setHover(null)
-				})
 			})
 			host.querySelectorAll<HTMLImageElement>('img').forEach((image) => {
 				const src = image.getAttribute('src') ?? ''
