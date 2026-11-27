@@ -21,7 +21,10 @@ export interface SavedImage {
 }
 
 export function extensionFor(mime: string): string | null {
-	return EXTENSIONS[mime.toLowerCase().split(';')[0] ?? ''] ?? null
+	const key = mime.toLowerCase().split(';')[0] ?? ''
+	// SVG can carry scripts; accept it for reading old assets but never for upload.
+	if (key === 'image/svg+xml') return null
+	return EXTENSIONS[key] ?? null
 }
 
 export function mimeForExtension(path: string): string | null {

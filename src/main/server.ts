@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname } from 'node:path'
 import { splitNote } from './notes'
@@ -12,9 +12,26 @@ const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 
 /** Compares secrets without leaking their length through early return. */
 function sameSecret(left: string, right: string): boolean {
-	const a = Buffer.from(left)
-	const b = Buffer.from(right)
-	return a.length === b.length && timingSafeEqual(a, b)
+	const a = createHash('sha256').update(left).digest()
+	const b = createHash('sha256').update(right).digest()
+	return timingSafeEqual(a, b)
+}
+
+const RATE_WINDOW_MS = 60_000
+const RATE_LIMIT = 120
+const requestTimes = new Map<string, number[]>()
+
+/** Small token bucket per loopback client; keeps brute force local. */
+function withinRate(remote: string): boolean {
+	const now = Date.now()
+	const recent = (requestTimes.get(remote) ?? []).filter((time) => now - time < RATE_WINDOW_MS)
+	if (recent.length >= RATE_LIMIT) {
+		requestTimes.set(remote, recent)
+		return false
+	}
+	recent.push(now)
+	requestTimes.set(remote, recent)
+	return true
 }
 
 /** Vault-relative path from a URL segment; rejects traversal and absolute paths. */
@@ -171,6 +188,16 @@ export class LocalServer {
 		const remote = req.socket.remoteAddress ?? ''
 		if (!LOOPBACK.has(remote)) {
 			send(res, 403, { error: 'loopback clients only' })
+			return
+		}
+		const origin = req.headers.origin
+		const devOrigin = process.env['ELECTRON_RENDERER_URL']
+		if (origin && origin !== 'null' && (!devOrigin || origin !== new URL(devOrigin).origin)) {
+			send(res, 403, { error: 'cross-origin requests are not allowed' })
+			return
+		}
+		if (!withinRate(remote)) {
+			send(res, 429, { error: 'too many requests' })
 			return
 		}
 		const supplied = parseCredentials(req.headers.authorization ?? '')

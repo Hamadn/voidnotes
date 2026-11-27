@@ -10,7 +10,9 @@ const { extensionFor, hashName, mimeForExtension, relativeUrl, ImageStore } =
 
 section('mapping and names')
 check('mime maps to extension', extensionFor('image/png') === 'png' && extensionFor('image/jpeg') === 'jpg')
-check('parameters are ignored', extensionFor('image/svg+xml; charset=utf-8') === 'svg')
+check('parameters are ignored', extensionFor('image/png; charset=utf-8') === 'png')
+check('svg uploads are rejected', extensionFor('image/svg+xml') === null && extensionFor('image/svg+xml; charset=utf-8') === null)
+check('existing svg assets can still be read', mimeForExtension('old.svg') === 'image/svg+xml')
 check('unknown mime is rejected', extensionFor('application/pdf') === null)
 check('extension maps back to mime', mimeForExtension('photo.jpeg') === 'image/jpeg' && mimeForExtension('note.txt') === null)
 const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])

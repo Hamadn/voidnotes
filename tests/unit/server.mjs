@@ -67,6 +67,8 @@ check('listener is running', server.running)
 check('root reports status', (await call('/')).data.ok === true)
 check('missing credentials are rejected', (await call('/', { auth: false })).status === 401)
 check('wrong password is rejected', (await call('/', { headers: { authorization: `Basic ${Buffer.from('tester:wrong').toString('base64')}` } })).status === 401)
+check('wrong-length password is rejected', (await call('/', { headers: { authorization: `Basic ${Buffer.from('tester:secret-extra').toString('base64')}` } })).status === 401)
+check('cross-origin requests are rejected', (await call('/', { headers: { origin: 'https://evil.test' } })).status === 403)
 let rejected = false
 try {
 	await new LocalServer(() => store).apply({
@@ -117,6 +119,13 @@ check('empty update is rejected', (await call(`/notes/${createdPath}`, { method:
 check('delete moves the note to trash', (await call(`/notes/${createdPath}`, { method: 'DELETE' })).status === 200)
 check('trashed note is gone from the list', !(await call('/notes')).data.some((n) => n.path === createdPath))
 check('trash contains the note', (await store.listTrash()).some((n) => n.path.includes(createdPath.split('/').pop())))
+
+console.log('\nrate limit:')
+let rateLimited = false
+for (let i = 0; i < 150 && !rateLimited; i++) {
+	rateLimited = (await call('/')).status === 429
+}
+check('a burst is rate limited', rateLimited)
 
 console.log('\nshutdown:')
 await server.apply({ localServer: { enabled: false } })

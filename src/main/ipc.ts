@@ -296,7 +296,7 @@ export function registerIpc(
 		const options: OpenDialogOptions = {
 			title: 'Insert image',
 			properties: ['openFile'],
-			filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico'] }]
+			filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif', 'ico'] }]
 		}
 		const win = getWin()
 		const result = await (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options))

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Settings } from '../shared/types'
 
@@ -16,6 +16,8 @@ export function loadSettings(file: string): Settings {
 }
 
 export function saveSettings(file: string, settings: Settings): void {
-	mkdirSync(dirname(file), { recursive: true })
-	writeFileSync(file, JSON.stringify(settings, null, '\t') + '\n')
+	mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+	writeFileSync(file, JSON.stringify(settings, null, '\t') + '\n', { mode: 0o600 })
+	// The mode option only applies when creating the file.
+	chmodSync(file, 0o600)
 }
