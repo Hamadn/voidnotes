@@ -85,9 +85,10 @@ function createWindow(options: WindowOptions = {}): BrowserWindow {
 		backgroundColor: '#1b1e26',
 		autoHideMenuBar: true,
 		webPreferences: {
-			preload: join(__dirname, '../preload/index.mjs'),
+			preload: join(__dirname, '../preload/index.cjs'),
 			contextIsolation: true,
-			sandbox: false,
+			sandbox: true,
+			webviewTag: false,
 			additionalArguments: [`--vn-window-options=${encodeURIComponent(JSON.stringify(payload))}`]
 		}
 	})
