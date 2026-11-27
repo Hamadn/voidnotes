@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { fuzzyMatch } from './fuzzy'
 
 export type PaletteMode =
@@ -45,6 +45,12 @@ export function Palette({
 	const [query, setQuery] = useState('')
 	const [active, setActive] = useState(0)
 	const listRef = useRef<HTMLUListElement | null>(null)
+	const previousFocus = useRef<HTMLElement | null>(null)
+
+	useEffect(() => {
+		previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+		return () => previousFocus.current?.focus()
+	}, [])
 
 	const results = useMemo(
 		() =>
@@ -83,6 +89,9 @@ export function Palette({
 		} else if (event.key === 'Enter') {
 			event.preventDefault()
 			pick(results[current])
+		} else if (event.key === 'Tab') {
+			// The palette is input-driven; keep focus inside while it is open.
+			event.preventDefault()
 		}
 	}
 
@@ -98,6 +107,11 @@ export function Palette({
 					<span className="palette-prefix">{title}</span>
 					<input
 						autoFocus
+						role="combobox"
+						aria-expanded="true"
+						aria-controls="palette-results"
+						aria-autocomplete="list"
+						aria-activedescendant={results.length > 0 ? `palette-option-${current}` : undefined}
 						value={query}
 						placeholder={readOnly ? 'Filter keystrokes and commands' : 'Type to filter'}
 						onChange={(event) => {
@@ -109,11 +123,14 @@ export function Palette({
 					/>
 					<span className="palette-esc">Esc</span>
 				</div>
-				<ul className="palette-results" ref={listRef}>
+				<ul className="palette-results" id="palette-results" role="listbox" aria-label={title} ref={listRef}>
 					{results.length === 0 && <li className="palette-empty">No matches.</li>}
 					{results.map((item, index) => (
 						<li
 							key={item.id}
+							id={`palette-option-${index}`}
+							role="option"
+							aria-selected={index === current}
 							className={`palette-item${index === current ? ' active' : ''}`}
 							onMouseEnter={() => setActive(index)}
 							onClick={() => pick(item)}

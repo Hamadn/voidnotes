@@ -18,6 +18,7 @@ await js(`[...document.querySelectorAll('.sidebar-actions button')].find(e=>e.te
 await sleep(150)
 check('palette opens with commands', await js(`!!document.querySelector('.palette') && document.querySelector('.palette-prefix').textContent === 'Commands'`))
 check('palette shows bound keystrokes', await js(`[...document.querySelectorAll('.palette-item')].some(e=>e.textContent.includes('Command palette') && e.textContent.includes('Ctrl+Shift+P'))`))
+check('palette exposes combobox semantics', await js(`document.querySelector('.palette input')?.getAttribute('role') === 'combobox' && document.querySelector('.palette-results')?.getAttribute('role') === 'listbox' && !!document.querySelector('.palette-item[aria-selected="true"]')`))
 check('commands are grouped by category', await js(`[...document.querySelectorAll('.palette-detail')].map(e=>e.textContent).includes('Palette')`))
 await type('keybinding')
 await press('Enter', {}, '.palette input')
