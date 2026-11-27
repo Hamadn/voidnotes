@@ -379,6 +379,8 @@ export function Editor({
 	const [useRegex, setUseRegex] = useState(false)
 	const [matchIndex, setMatchIndex] = useState(0)
 	const [docText, setDocText] = useState('')
+	const [conflict, setConflict] = useState(false)
+	const baseBodyRef = useRef('')
 
 	useEffect(() => {
 		handlersRef.current = { onSaved, onError, onBodyChange, onFrontmatter }
@@ -526,7 +528,14 @@ export function Editor({
 		saveRef.current = async () => {
 			if (!dirtyRef.current || !viewRef.current) return
 			try {
-				await window.voidnotes.notes.write(pathRef.current, viewRef.current.state.doc.toString())
+				const current = viewRef.current.state.doc.toString()
+				const disk = await window.voidnotes.notes.read(pathRef.current)
+				if (disk.body !== baseBodyRef.current) {
+					setConflict(true)
+					return
+				}
+				await window.voidnotes.notes.write(pathRef.current, current)
+				baseBodyRef.current = current
 				dirtyRef.current = false
 				handlersRef.current.onSaved()
 			} catch (err) {
@@ -545,6 +554,7 @@ export function Editor({
 
 	const replaceDoc = useCallback((body: string): void => {
 		const view = viewRef.current
+		baseBodyRef.current = body
 		if (!view) return
 		const change = diffReplace(view.state.doc.toString(), body)
 		if (!change) return
@@ -713,6 +723,22 @@ export function Editor({
 		{ label: 'Table', title: 'Table', edit: tableEdit }
 	]
 
+	const reloadFromDisk = (): void => {
+		void window.voidnotes.notes.read(pathRef.current).then((content) => {
+			replaceDoc(content.body)
+			dirtyRef.current = false
+			setConflict(false)
+		}).catch((err) => handlersRef.current.onError(String(err)))
+	}
+
+	const keepMine = (): void => {
+		const current = viewRef.current?.state.doc.toString() ?? ''
+		baseBodyRef.current = current
+		setConflict(false)
+		dirtyRef.current = true
+		void saveRef.current()
+	}
+
 	return (
 		<div className={`editor-shell${prefs.lineNumbers ? '' : ' no-gutters'}`}>
 			<div className="editor-chrome">
@@ -865,6 +891,13 @@ export function Editor({
 					</div>
 				)}
 			</div>
+			{conflict && (
+				<div className="conflict-banner" role="alert">
+					<span>This note changed on disk. Your edits were not saved.</span>
+					<button type="button" onClick={reloadFromDisk}>Reload from disk</button>
+					<button type="button" onClick={keepMine}>Keep my version</button>
+				</div>
+			)}
 			<div className="editor-host" ref={hostRef} />
 		</div>
 	)

@@ -963,6 +963,20 @@ button:focus-visible {
 	white-space: nowrap;
 }
 
+.conflict-banner {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.4rem 0.75rem;
+	border-bottom: 1px solid var(--vn-error);
+	background: var(--vn-bg-tertiary);
+	color: var(--vn-text-primary);
+	font-size: 0.85rem;
+}
+.conflict-banner span {
+	flex: 1;
+}
+
 .editor-shell.no-gutters .cm-gutters {
 	display: none;
 }
