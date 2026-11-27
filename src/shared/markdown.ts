@@ -1,0 +1,112 @@
+import { nameToEmoji } from 'gemoji'
+import katex from 'katex'
+
+/** Lines that start a block where a single newline is already meaningful. */
+function structural(line: string): boolean {
+	return /^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\||:::)/.test(line)
+}
+
+function inFence(line: string, fence: string | null): string | null {
+	if (fence) return /^\s*(?:`{3,}|~{3,})/.test(line) ? null : fence
+	return /^\s*(`{3,}|~{3,})/.exec(line)?.[0] ?? null
+}
+
+/** Turn single newlines in ordinary paragraphs into hard breaks. */
+export function applyBreaks(body: string): string {
+	const lines = body.split('\n')
+	let fence: string | null = null
+	return lines.map((line, index) => {
+		const next = lines[index + 1]
+		const opening = inFence(line, fence)
+		const wasFenced = fence !== null
+		fence = opening
+		if (wasFenced || fence !== null) return line
+		if (structural(line) || !next || !next.trim()) return line
+		if (line.endsWith('  ') || line.endsWith('\\')) return line
+		return `${line}  `
+	}).join('\n')
+}
+
+/** Replace GitHub shortcodes outside code spans and fenced blocks. */
+export function expandEmoji(body: string): string {
+	const lines = body.split('\n')
+	let fence: string | null = null
+	return lines.map((line) => {
+		const opening = inFence(line, fence)
+		const wasFenced = fence !== null
+		fence = opening
+		if (wasFenced || fence !== null) return line
+		return line.split(/(`[^`]*`)/).map((part, index) => {
+			if (index % 2 === 1) return part
+			return part.replace(/:([a-zA-Z0-9_+-]+):/g, (match, name: string) => nameToEmoji[name] ?? match)
+		}).join('')
+	}).join('\n')
+}
+
+export interface MathReplace {
+	body: string
+	restore: (html: string) => string
+}
+
+/** Replace math source with safe tokens, then restore rendered MathML. */
+export function replaceMath(body: string): MathReplace {
+	const rendered: string[] = []
+	const token = (latex: string, display: boolean): string => {
+		const math = katex.renderToString(latex.trim(), {
+			displayMode: display,
+			throwOnError: false,
+			output: 'mathml'
+		})
+		const index = rendered.push(display
+			? `<div class="vn-math-block">${math}</div>`
+			: `<span class="vn-math">${math}</span>`) - 1
+		return `@@VN_MATH_${index}@@`
+	}
+	let next = body.replace(/```math\s*\n([\s\S]*?)\n```/g, (_match, source: string) => token(source, true))
+	next = next.replace(/\$\$([\s\S]+?)\$\$/g, (_match, source: string) => token(source, true))
+	next = next.replace(/\$([^$\n]+)\$/g, (_match, source: string) => token(source, false))
+	return {
+		body: next,
+		restore(html: string): string {
+			let result = html
+			for (const [index, value] of rendered.entries()) {
+				result = result.split(`@@VN_MATH_${index}@@`).join(value)
+			}
+			return result
+		}
+	}
+}
+
+/** Apply all preview/export transforms in a single pass. */
+export function prepareMarkdown(body: string): MathReplace {
+	return replaceMath(expandEmoji(applyBreaks(body)))
+}
+
+function slug(text: string): string {
+	return text
+		.toLowerCase()
+		.replace(/[^\w\s-]/g, '')
+		.trim()
+		.replace(/\s+/g, '-')
+}
+
+/** Markdown list of links to the note's headings. */
+export function tableOfContents(doc: string): string {
+	const headings: Array<{ level: number; title: string }> = []
+	let fence: string | null = null
+	for (const line of doc.split('\n')) {
+		const opening = inFence(line, fence)
+		const wasFenced = fence !== null
+		fence = opening
+		if (wasFenced || fence !== null) continue
+		const match = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line)
+		if (!match) continue
+		headings.push({ level: match[1]?.length ?? 1, title: match[2] ?? '' })
+	}
+	if (headings.length === 0) return ''
+	const base = Math.min(...headings.map((heading) => heading.level))
+	return headings.map((heading) => {
+		const indent = '  '.repeat(heading.level - base)
+		return `${indent}- [${heading.title}](#${slug(heading.title)})`
+	}).join('\n')
+}

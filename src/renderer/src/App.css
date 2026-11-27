@@ -1389,3 +1389,8 @@ mark.preview-hit.current {
 .history-patch .line-del { color: var(--vn-error); }
 .history-patch .line-hunk { color: var(--vn-accent); }
 .history-patch .line-meta { color: var(--vn-text-faint); }
+
+/* ── markdown extensions ──────────────────────────────────────────────── */
+
+.preview .vn-math-block { margin: 0.75rem 0; overflow-x: auto; }
+.preview .vn-math { white-space: nowrap; }

@@ -20,6 +20,7 @@ import {
 } from './commands'
 import { Editor, type EditorApi } from './Editor'
 import { matchedSelectors } from './keymap-dom'
+import { tableOfContents } from '../../shared/markdown'
 import { contextNotes, rangeSelection, searchNotes, sortNotes, splitPinned } from './list'
 import { Palette, type PaletteItem, type PaletteMode } from './Palette'
 import { NoteList } from './NoteList'
@@ -599,6 +600,13 @@ function App(): React.JSX.Element {
 			{ id: 'notes:select-prev', title: 'Select previous note', category: 'Notes', when: (c) => c.hasNote, run: () => moveSelection(-1) },
 			{ id: 'editor:focus', title: 'Focus editor', category: 'Editor', when: (c) => c.canEdit, run: () => document.querySelector<HTMLElement>('.cm-content')?.focus() },
 			{ id: 'editor:find', title: 'Find in note', category: 'Editor', when: (c) => c.canEdit, run: () => editorApi.current?.focusFind() },
+			{ id: 'markdown:toc', title: 'Insert table of contents', category: 'Markdown', when: (c) => c.canEdit, run: () => {
+				const selection = editorApi.current?.selection()
+				if (!selection) return
+				const toc = tableOfContents(selection.doc)
+				if (!toc) return
+				editorApi.current?.replaceRange(selection.from, selection.to, `${toc}\n`)
+			} },
 			{ id: 'view:show-editor', title: 'View: editor only', category: 'View', when: (c) => c.hasNote, run: () => updateSettings({ viewMode: 'edit' }) },
 			{ id: 'view:show-side-by-side', title: 'View: side by side', category: 'View', when: (c) => c.hasNote, run: () => updateSettings({ viewMode: 'split' }) },
 			{ id: 'view:show-preview', title: 'View: preview only', category: 'View', when: (c) => c.hasNote, run: () => updateSettings({ viewMode: 'preview' }) },

@@ -366,6 +366,17 @@ only. Its themes are MIT; use their structure, write our own values.
 - [x] Unit tests cover catalog parsing, palette mapping and package creation;
       IPC parity unchanged
 
+## 20. Markdown renderer extensions
+
+- [x] Inline math (`$…$`, `$$…$$` and `math` code blocks) renders through KaTeX
+      in the preview and in exported HTML
+- [x] GitHub-style `:emoji:` shortcodes render as emoji in the preview and in
+      exported HTML
+- [x] Single newlines inside a paragraph render as line breaks
+- [x] A command inserts a table of contents built from the note's headings
+- [x] Unit tests cover the transforms and E2E checks preview rendering and the
+      insert command; IPC parity unchanged
+
 ## Reference index
 
 Where to look when a step needs detail:

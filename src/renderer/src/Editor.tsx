@@ -280,6 +280,8 @@ function preferenceExtensions(prefs: EditorPreferences, path: string): Extension
 
 /** Imperative handle for the preview and the app to reach into the source. */
 export interface EditorApi {
+	selection: () => { from: number; to: number; doc: string } | null
+	replaceRange: (from: number, to: number, text: string) => void
 	flipTask: (index: number) => void
 	tableCommand: (id: string) => void
 	insertImage: () => void
@@ -584,6 +586,13 @@ export function Editor({
 	useEffect(() => {
 		if (!apiRef) return undefined
 		apiRef.current = {
+			selection: () => {
+				const view = viewRef.current
+				if (!view) return null
+				return { from: view.state.selection.main.from, to: view.state.selection.main.to, doc: view.state.doc.toString() }
+			},
+			replaceRange: (from: number, to: number, text: string) =>
+				viewRef.current?.dispatch({ changes: { from, to, insert: text } }),
 			tableCommand: (id: string) => {
 				const view = viewRef.current
 				if (view) runTableCommand(view, id)

@@ -1,0 +1,61 @@
+// Markdown renderer extensions: breaks, emoji, math and table of contents.
+import { loadModule } from '../helpers/bundle.mjs'
+import { check, summary } from '../helpers/check.mjs'
+
+const {
+	applyBreaks,
+	expandEmoji,
+	replaceMath,
+	prepareMarkdown,
+	tableOfContents
+} = await loadModule('markdown', 'src/shared/markdown.ts')
+
+console.log('line breaks:')
+const broken = applyBreaks([
+	'# Heading',
+	'',
+	'first line',
+	'second line',
+	'',
+	'```',
+	'code line',
+	'another code line',
+	'```',
+	'',
+	'- list item',
+	'list continuation'
+].join('\n'))
+check('paragraph lines get hard breaks', broken.includes('first line  \nsecond line'))
+check('headings are untouched', broken.startsWith('# Heading\n'))
+check('fenced code is untouched', broken.includes('code line\nanother code line'))
+check('list lines are untouched', broken.includes('- list item\nlist continuation'))
+
+console.log('\nemoji shortcodes:')
+check('shortcode becomes emoji', expandEmoji('Hello :smile: :tada:') === 'Hello 😄 🎉')
+check('unknown shortcode is kept', expandEmoji(':not_a_real_emoji:') === ':not_a_real_emoji:')
+check('inline code is skipped', expandEmoji('use `:smile:` here').includes('`:smile:`'))
+
+console.log('\nmath:')
+const math = replaceMath('Inline $x^2$ and display $$y^2$$ and:\n\n```math\nz^2\n```\n')
+check('source is replaced with tokens', math.body.includes('@@VN_MATH_0@@') && !math.body.includes('$x^2$'))
+const html = math.restore('<p>@@VN_MATH_0@@</p><p>@@VN_MATH_1@@</p><p>@@VN_MATH_2@@</p>')
+check('math renders as MathML', html.includes('<math') && html.includes('vn-math-block'))
+check('tokens are all restored', !html.includes('@@VN_MATH_'))
+const combined = prepareMarkdown('Line :smile:\nnext $a$\n')
+check('transforms compose', combined.body.includes('😄') && combined.body.includes('@@VN_MATH_0@@'))
+
+console.log('\ntable of contents:')
+const toc = tableOfContents([
+	'# One',
+	'intro',
+	'### Deep',
+	'## Two',
+	'```',
+	'# Not a heading',
+	'```'
+].join('\n'))
+check('headings are listed with nesting', toc.includes('- [One](#one)') && toc.includes('    - [Deep](#deep)') && toc.includes('  - [Two](#two)'))
+check('fenced headings are ignored', !toc.includes('Not a heading'))
+check('no headings yields empty result', tableOfContents('just text') === '')
+
+summary()

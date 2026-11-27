@@ -1,0 +1,54 @@
+// Markdown extensions in the preview and the table-of-contents command.
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { startApp } from '../helpers/app.mjs'
+import { check, summary } from '../helpers/check.mjs'
+
+const app = await startApp('markdown')
+const { js, press, type } = app.cdp
+
+await writeFile(join(app.vault, 'work', 'render.md'), [
+	'---',
+	'title: Render test',
+	'---',
+	'',
+	'# Alpha',
+	'',
+	'line one :smile:',
+	'line two $x^2$',
+	'',
+	'$$y^2$$',
+	''
+].join('\n'))
+
+for (let i = 0; i < 60; i++) {
+	if (await js(`[...document.querySelectorAll('.row')].some(e=>e.textContent.includes('Render test'))`)) break
+	await sleep(200)
+}
+await js(`[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('Render test'))?.click()`)
+for (let i = 0; i < 40; i++) {
+	if (await js(`!!document.querySelector('.preview .vn-math')`)) break
+	await sleep(200)
+}
+await sleep(300)
+
+console.log('preview rendering:')
+check('emoji shortcode renders', await js(`document.querySelector('.preview').textContent.includes('😄')`))
+check('inline math renders as MathML', await js(`!!document.querySelector('.preview .vn-math math')`))
+check('display math renders as a block', await js(`!!document.querySelector('.preview .vn-math-block math')`))
+check('single newline becomes a break', await js(`!!document.querySelector('.preview p br')`))
+
+console.log('\ntable of contents command:')
+await js(`document.querySelector('.cm-content')?.focus()`)
+await press('p', { ctrl: true, shift: true })
+await sleep(200)
+await type('Insert table of contents')
+await sleep(150)
+check('command is listed in the palette', await js(`document.querySelector('.palette')?.textContent.includes('Insert table of contents')`))
+await press('Enter', {}, '.palette input')
+await sleep(250)
+check('TOC is inserted into the note', await js(`document.querySelector('.cm-content')?.textContent.includes('- [Alpha](#alpha)')`))
+
+await app.close()
+summary()

@@ -2,6 +2,7 @@ import { Marked, type Tokens } from 'marked'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { NoteMeta } from '../../shared/types'
 import { parseCodeBlockInfo } from '../../shared/codeblock'
+import { prepareMarkdown } from '../../shared/markdown'
 import { imageWidths } from './format'
 
 const RENDER_DEBOUNCE_MS = 150
@@ -130,7 +131,8 @@ export function Preview({
 			const host = hostRef.current
 			if (!host) return
 			const { body: renderedBody, widths } = imageWidths(body)
-			host.innerHTML = marked.parse(renderedBody, { async: false })
+			const prepared = prepareMarkdown(renderedBody)
+			host.innerHTML = prepared.restore(String(marked.parse(prepared.body, { async: false })))
 			upgradeAlerts(host)
 			if (!showInstructions) {
 				for (const block of host.querySelectorAll('blockquote')) {

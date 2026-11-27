@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { Marked } from 'marked'
 import { scanVault, slugifyFilename, splitNote, uniquePath } from './notes'
+import { prepareMarkdown } from '../shared/markdown'
 import { ImageStore } from './images'
 
 const marked = new Marked({ gfm: true })
@@ -110,7 +111,8 @@ export class ExportStore {
 			? frontmatter['title']
 			: basename(relPath, extname(relPath))
 		const { body: plain, widths } = stripWidths(body)
-		let html = applyWidths(String(await marked.parse(plain, { async: false })), widths)
+		const prepared = prepareMarkdown(plain)
+		let html = applyWidths(prepared.restore(String(await marked.parse(prepared.body, { async: false }))), widths)
 		const images = new ImageStore(this.root)
 		const sources = [...html.matchAll(/<img\s+src="([^"]+)"/g)].map((match) => match[1] ?? '')
 		for (const src of sources) {
