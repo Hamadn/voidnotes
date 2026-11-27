@@ -89,7 +89,10 @@ function createWindow(options: WindowOptions = {}): BrowserWindow {
 			contextIsolation: true,
 			sandbox: true,
 			webviewTag: false,
-			additionalArguments: [`--vn-window-options=${encodeURIComponent(JSON.stringify(payload))}`]
+			additionalArguments: [
+				`--vn-window-options=${encodeURIComponent(JSON.stringify(payload))}`,
+				`--vn-app-version=${app.getVersion()}`
+			]
 		}
 	})
 

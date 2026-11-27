@@ -78,6 +78,15 @@ try {
 	rejected = true
 }
 check('non-loopback bind is rejected', rejected)
+let portError = ''
+try {
+	await new LocalServer(() => store).apply({
+		localServer: { enabled: true, port, bind: '127.0.0.1', username: 'u', password: 'p' }
+	})
+} catch (err) {
+	portError = String(err)
+}
+check('port conflict is readable', portError.includes('already in use'))
 
 console.log('\nread routes:')
 const listed = await call('/notes')

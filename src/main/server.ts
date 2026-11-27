@@ -115,6 +115,7 @@ function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
 export class LocalServer {
 	private server: Server | null = null
 	private signature = ''
+	private queue: Promise<void> = Promise.resolve()
 
 	constructor(private getStore: () => VaultStore | null) {}
 
@@ -123,8 +124,16 @@ export class LocalServer {
 		return this.server !== null
 	}
 
-	/** Stop, start, or restart the listener to match the saved settings. */
+	/** Serialize restarts so rapid settings changes cannot race the listener. */
 	async apply(settings: Settings): Promise<void> {
+		const run = (): Promise<void> => this.applyNow(settings)
+		const next = this.queue.then(run, run)
+		this.queue = next.catch(() => {})
+		return next
+	}
+
+	/** Stop, start, or restart the listener to match the saved settings. */
+	private async applyNow(settings: Settings): Promise<void> {
 		const config: LocalServerSettings = settings.localServer ?? {}
 		const port = Number(config.port ?? DEFAULT_PORT)
 		const bind = config.bind ?? DEFAULT_BIND
@@ -160,9 +169,12 @@ export class LocalServer {
 			})
 		})
 		await new Promise<void>((resolve, reject) => {
-			server.once('error', reject)
+			const onError = (err: NodeJS.ErrnoException): void => {
+				reject(err.code === 'EADDRINUSE' ? new Error(`Port ${port} is already in use`) : err)
+			}
+			server.once('error', onError)
 			server.listen(port, bind, () => {
-				server.off('error', reject)
+				server.off('error', onError)
 				resolve()
 			})
 		})

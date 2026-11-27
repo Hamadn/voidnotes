@@ -2,12 +2,21 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { Keymap } from '../shared/keymap'
 import type { HistoryStatus, NoteContent, NoteMeta, PackageContributions, PackageInfo, RegistryTheme, Revision, SavedImage, Settings, WindowOptions } from '../shared/types'
 
-/** Window slots are passed as a CLI argument so a second window can open a note. */
+/** Window slots and the app version are passed as CLI arguments so a second window can open a note. */
+function argumentValue(name: string): string {
+	const argument = process.argv.find((value) => value.startsWith(`--${name}=`))
+	return argument ? argument.slice(name.length + 3) : ''
+}
+
+function appVersion(): string {
+	return argumentValue('vn-app-version') || '0.1.0'
+}
+
 function windowParams(): WindowOptions {
-	const argument = process.argv.find((value) => value.startsWith('--vn-window-options='))
-	if (!argument) return {}
+	const raw = argumentValue('vn-window-options')
+	if (!raw) return {}
 	try {
-		return JSON.parse(decodeURIComponent(argument.slice('--vn-window-options='.length))) as WindowOptions
+		return JSON.parse(decodeURIComponent(raw)) as WindowOptions
 	} catch {
 		return {}
 	}
@@ -22,7 +31,7 @@ const api = {
 		params: (): WindowOptions => windowParams()
 	},
 	versions: {
-		app: '0.1.0',
+		app: appVersion(),
 		electron: process.versions.electron,
 		chrome: process.versions.chrome
 	},
