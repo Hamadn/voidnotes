@@ -2,13 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
-import { Marked } from 'marked'
 import { scanVault, slugifyFilename, splitNote, uniquePath } from './notes'
-import { prepareMarkdown } from '../shared/markdown'
-import { extractMermaid } from '../shared/mermaid'
+import { escapeHtml, renderMarkdown } from '../shared/render'
 import { ImageStore } from './images'
-
-const marked = new Marked({ gfm: true })
 
 const STYLE = `
 :root { color-scheme: light; }
@@ -28,12 +24,6 @@ a { color: #0969da; }
 .vn-mermaid { max-width: 100%; margin: 0.75rem 0; overflow-x: auto; }
 .vn-mermaid svg { max-width: 100%; height: auto; }
 `
-
-function escapeHtml(text: string): string {
-	return text.replace(/[&<>"']/g, (char) => ({
-		'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-	}[char] ?? char))
-}
 
 /** A standalone HTML document for one note. */
 export function renderHtml(title: string, bodyHtml: string): string {
@@ -118,9 +108,7 @@ export class ExportStore {
 			? frontmatter['title']
 			: basename(relPath, extname(relPath))
 		const { body: plain, widths } = stripWidths(body)
-		const diagrams = extractMermaid(plain)
-		const prepared = prepareMarkdown(diagrams.body)
-		const rendered = await diagrams.render(prepared.restore(String(await marked.parse(prepared.body, { async: false }))))
+		const rendered = await renderMarkdown(plain)
 		let html = applyWidths(rendered, widths)
 		const images = new ImageStore(this.root)
 		const sources = [...html.matchAll(/<img\s+src="([^"]+)"/g)].map((match) => match[1] ?? '')

@@ -87,6 +87,24 @@ export function youtubeEmbed(body: string): string {
 	}).join('\n')
 }
 
+/** Replace generated embeds with tokens so raw-HTML escaping cannot touch them. */
+export function replaceEmbeds(body: string): MathReplace {
+	const rendered: string[] = []
+	const next = body.replace(/^<div class="vn-embed vn-embed-youtube">[^\n]*<\/div>$/gm, (match) => {
+		return `@@VN_EMBED_${rendered.push(match) - 1}@@`
+	})
+	return {
+		body: next,
+		restore(html: string): string {
+			let result = html
+			for (const [index, value] of rendered.entries()) {
+				result = result.split(`@@VN_EMBED_${index}@@`).join(value)
+			}
+			return result
+		}
+	}
+}
+
 export interface MathReplace {
 	body: string
 	restore: (html: string) => string
@@ -123,7 +141,14 @@ export function replaceMath(body: string): MathReplace {
 
 /** Apply all preview/export transforms in a single pass. */
 export function prepareMarkdown(body: string): MathReplace {
-	return replaceMath(expandEmoji(applyBreaks(youtubeEmbed(body))))
+	const embedded = replaceEmbeds(applyBreaks(youtubeEmbed(body)))
+	const math = replaceMath(expandEmoji(embedded.body))
+	return {
+		body: math.body,
+		restore(html: string): string {
+			return embedded.restore(math.restore(html))
+		}
+	}
 }
 
 function slug(text: string): string {

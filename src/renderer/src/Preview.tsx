@@ -1,49 +1,11 @@
-import { Marked, type Tokens } from 'marked'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { NoteMeta } from '../../shared/types'
-import { parseCodeBlockInfo } from '../../shared/codeblock'
-import { prepareMarkdown } from '../../shared/markdown'
-import { extractMermaid } from '../../shared/mermaid'
+import { renderMarkdown } from '../../shared/render'
 import { imageWidths } from './format'
 
 const RENDER_DEBOUNCE_MS = 150
 
-function escapeHtml(text: string): string {
-	return text.replace(/[&<>"']/g, (c) => {
-		switch (c) {
-			case '&':
-				return '&amp;'
-			case '<':
-				return '&lt;'
-			case '>':
-				return '&gt;'
-			case '"':
-				return '&quot;'
-			default:
-				return '&#39;'
-		}
-	})
-}
-
 const ALERT_KINDS = ['note', 'tip', 'important', 'warning', 'caution']
-
-const renderer = {
-	code(token: Tokens.Code): string {
-		const info = parseCodeBlockInfo(token.lang ?? '')
-		const name = info.attrs['title'] ?? info.attrs['filename'] ?? ''
-		const chip = name && info.lang ? `<span class="codeblock-lang">${escapeHtml(info.lang)}</span>` : ''
-		const label = name || info.lang || 'code'
-		return (
-			`<div class="codeblock">` +
-			`<div class="codeblock-header">${escapeHtml(label)}${chip}</div>` +
-			`<pre><code class="language-${escapeHtml(info.lang)}">${escapeHtml(token.text)}</code></pre>` +
-			`</div>`
-		)
-	}
-}
-
-const marked = new Marked({ gfm: true })
-marked.use({ renderer })
 
 function upgradeAlerts(host: HTMLElement): void {
 	for (const blockquote of [...host.querySelectorAll('blockquote')]) {
@@ -133,9 +95,7 @@ export function Preview({
 			const host = hostRef.current
 			if (!host || disposed) return
 			const { body: renderedBody, widths } = imageWidths(body)
-			const diagrams = extractMermaid(renderedBody)
-			const prepared = prepareMarkdown(diagrams.body)
-			const html = await diagrams.render(prepared.restore(String(marked.parse(prepared.body, { async: false }))))
+			const html = await renderMarkdown(renderedBody, { codeHeader: true })
 			if (disposed || hostRef.current !== host) return
 			host.innerHTML = html
 			upgradeAlerts(host)
