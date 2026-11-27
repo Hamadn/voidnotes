@@ -121,6 +121,17 @@ function App(): React.JSX.Element {
 	const startupHandled = useRef(false)
 	const noteHistory = useRef<{ entries: string[]; index: number }>({ entries: [], index: -1 })
 
+	// A native window close goes through beforeunload in the renderer.
+	useEffect(() => {
+		const onBeforeUnload = (event: BeforeUnloadEvent): void => {
+			if (!saving) return
+			event.preventDefault()
+			event.returnValue = ''
+		}
+		window.addEventListener('beforeunload', onBeforeUnload)
+		return () => window.removeEventListener('beforeunload', onBeforeUnload)
+	}, [saving])
+
 	const viewMode: ViewMode = settings.viewMode ?? 'split'
 
 	const fail = useCallback((message: string): void => setError(message), [])
