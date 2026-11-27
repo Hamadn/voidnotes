@@ -176,6 +176,14 @@ export function Preview({
 			const html = await renderMarkdown(renderedBody, { codeHeader: true })
 			if (disposed || hostRef.current !== host) return
 			host.innerHTML = html
+			for (const image of [...host.querySelectorAll<HTMLImageElement>('img')]) {
+				const src = image.getAttribute('src') ?? ''
+				if (!/^https?:\/\//i.test(src)) continue
+				const blocked = document.createElement('span')
+				blocked.className = 'remote-image-blocked'
+				blocked.textContent = `Remote image blocked: ${src}`
+				image.replaceWith(blocked)
+			}
 			upgradeAlerts(host)
 			if (!showInstructions) {
 				for (const block of host.querySelectorAll('blockquote')) {

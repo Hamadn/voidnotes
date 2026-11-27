@@ -1505,6 +1505,15 @@ mark.preview-hit.current {
 	font-size: 0.9em;
 }
 
+.remote-image-blocked {
+	display: inline-block;
+	padding: 0.25rem 0.5rem;
+	border: 1px dashed var(--vn-border-strong);
+	border-radius: var(--vn-radius);
+	color: var(--vn-text-faint);
+	font-size: 0.85em;
+}
+
 .find-error {
 	margin: 0;
 	color: var(--vn-error);

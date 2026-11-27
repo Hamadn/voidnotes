@@ -22,6 +22,8 @@ await writeFile(join(app.vault, 'work', 'render.md'), [
 	'',
 	'https://youtu.be/dQw4w9WgXcQ',
 	'',
+	'![remote](https://example.com/blocked.png)',
+	'',
 	'```mermaid',
 	'graph TD;',
 	'A-->B;',
@@ -50,6 +52,7 @@ check('CSP allows the youtube frame', await js(`document.querySelector('meta[htt
 check('CSP blocks plugins and base hijacking', await js(`(()=>{const c=document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content||''; return c.includes("object-src 'none'") && c.includes("base-uri 'none'") && c.includes("script-src 'self'")})()`))
 check('youtube embed has a fallback link', await js(`document.querySelector('.preview .vn-embed-link')?.href.includes('youtube.com/watch?v=dQw4w9WgXcQ')`))
 check('mermaid block renders as SVG', await js(`!!document.querySelector('.preview .vn-mermaid svg')`))
+check('remote images get a placeholder', await js(`!!document.querySelector('.preview .remote-image-blocked')`))
 
 console.log('\ntable of contents command:')
 await js(`document.querySelector('.cm-content')?.focus()`)
