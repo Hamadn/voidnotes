@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import { extname } from 'node:path'
 import { splitNote } from './notes'
 import type { VaultStore } from './vault'
 import type { LocalServerSettings, NoteMeta, Settings } from '../shared/types'
@@ -33,7 +34,16 @@ function relativePath(raw: string): string | null {
 function notebookPath(raw: unknown): string | null {
 	if (raw === undefined || raw === null || raw === '') return ''
 	if (typeof raw !== 'string') return null
-	return relativePath(raw)
+	const rel = relativePath(raw)
+	if (rel === null) return null
+	return rel.split('/').some((part) => part.startsWith('.')) ? null : rel
+}
+
+/** A note path from a URL segment: markdown only, no dot-prefixed segments. */
+function notePath(raw: string): string | null {
+	const rel = relativePath(raw)
+	if (!rel || extname(rel).toLowerCase() !== '.md') return null
+	return rel.split('/').some((part) => part.startsWith('.')) ? null : rel
 }
 
 function parseCredentials(header: string): { username: string; password: string } | null {
@@ -231,7 +241,7 @@ export class LocalServer {
 	}
 
 	private async noteRoute(req: IncomingMessage, res: ServerResponse, store: VaultStore, raw: string): Promise<void> {
-		const path = relativePath(raw)
+		const path = notePath(raw)
 		if (!path) {
 			send(res, 400, { error: 'invalid note path' })
 			return

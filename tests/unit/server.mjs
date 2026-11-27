@@ -1,5 +1,5 @@
 // Local HTTP server: auth, loopback, note routes, path safety and lifecycle.
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
@@ -23,6 +23,10 @@ function freePort() {
 const vault = join(tmpDir, 'unit-server', 'vault')
 await rm(vault, { recursive: true, force: true })
 await mkdir(join(vault, 'work'), { recursive: true })
+await mkdir(join(vault, '.git'), { recursive: true })
+await mkdir(join(vault, '.vault'), { recursive: true })
+await writeFile(join(vault, '.git', 'config'), '[core]\n')
+await writeFile(join(vault, '.vault', 'tags.json'), '{}\n')
 await writeFile(
 	join(vault, 'work', 'note.md'),
 	'---\ntitle: Alpha note\ntags: [work]\nstatus: active\n---\n\nZebra in the meadow.\n'
@@ -87,6 +91,14 @@ check('traversal is rejected', (await call('/notes/..%2F..%2Fetc%2Fpasswd')).sta
 check('unknown route is 404', (await call('/missing')).status === 404)
 check('notebooks are listed', (await call('/notebooks')).data.includes('work'))
 check('tags are listed', (await call('/tags')).data.includes('work'))
+
+console.log('\npath policy:')
+check('dot-directory read is rejected', (await call('/notes/.git/config')).status === 400)
+check('dot-directory write is rejected', (await call('/notes/.vault/tags.json', { method: 'PUT', body: { body: 'pwned\n' } })).status === 400)
+check('metadata file is untouched', (await readFile(join(vault, '.vault', 'tags.json'), 'utf8')) === '{}\n')
+check('non-markdown paths are rejected', (await call('/notes/work/note.txt')).status === 400)
+check('dot-notebook creation is rejected', (await call('/notes', { method: 'POST', body: { notebook: '.vault', title: 'x' } })).status === 400)
+check('a nested notebook still works', (await call('/notes', { method: 'POST', body: { notebook: 'work/deep', title: 'Nested' } })).status === 201)
 
 console.log('\nwrite routes:')
 const created = await call('/notes', {
