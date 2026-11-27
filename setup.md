@@ -194,7 +194,6 @@ only. Its themes are MIT; use their structure, write our own values.
 - Inline AI assistant / autocomplete (own prompt words; the technique to study
   is one editable region between markers, a caret marker, related notes as
   read-only context, and matching the surrounding GFM construct)
-- In-app note tabs
 - Plugins and themes as installable packages
 - A local HTTP server and an MCP server
 - Sync (files make Syncthing / git the zero-effort default)
