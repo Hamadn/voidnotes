@@ -191,8 +191,9 @@ button:focus-visible {
 	padding-bottom: 0.5rem;
 }
 
-.sidebar-body:focus {
-	outline: none;
+.sidebar-body:focus-visible {
+	outline: 1px solid var(--vn-focus-ring);
+	outline-offset: -1px;
 }
 
 .tree-row {
@@ -764,7 +765,8 @@ button:focus-visible {
 }
 
 .palette-field input:focus-visible {
-	outline: none;
+	outline: 1px solid var(--vn-focus-ring);
+	outline-offset: -1px;
 }
 
 .palette-esc,
@@ -1495,4 +1497,17 @@ mark.preview-hit.current {
 	padding: 0.5rem 0.75rem;
 	color: var(--vn-text-faint);
 	font-size: 0.9em;
+}
+
+.find-error {
+	margin: 0;
+	color: var(--vn-error);
+	font-size: 0.8rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*, *::before, *::after {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
+	}
 }

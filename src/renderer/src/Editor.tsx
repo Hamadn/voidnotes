@@ -649,10 +649,16 @@ export function Editor({
 		}
 	}, [apiRef])
 
-	const matches = useMemo(
-		() => findMatches(docText, findQuery, caseSensitive, useRegex),
-		[docText, findQuery, caseSensitive, useRegex]
-	)
+	const { matches, regexError } = useMemo(() => {
+		if (useRegex && findQuery) {
+			try {
+				new RegExp(findQuery, caseSensitive ? 'g' : 'gi')
+			} catch (err) {
+				return { matches: [] as FindMatch[], regexError: String(err) }
+			}
+		}
+		return { matches: findMatches(docText, findQuery, caseSensitive, useRegex), regexError: '' }
+	}, [docText, findQuery, caseSensitive, useRegex])
 
 	function applyEdit(edit: Edit | null): void {
 		const view = viewRef.current
@@ -871,8 +877,8 @@ export function Editor({
 							value={replaceText}
 							onChange={(event) => setReplaceText(event.target.value)}
 						/>
-						<span className="find-count">
-							{matches.length > 0 ? `${matchIndex + 1}/${matches.length}` : '0'}
+						<span className="find-count" title={`${matches.length} matches`}>
+							{regexError ? 'Invalid pattern' : findQuery && matches.length === 0 ? 'No matches' : matches.length > 0 ? `${matchIndex + 1} of ${matches.length}` : '0'}
 						</span>
 						<button type="button" onClick={() => gotoMatch((matchIndex - 1 + matches.length) % matches.length)} disabled={!matches.length}>↑</button>
 						<button type="button" onClick={() => gotoMatch((matchIndex + 1) % matches.length)} disabled={!matches.length}>↓</button>
@@ -895,6 +901,7 @@ export function Editor({
 						<button type="button" onClick={() => setFindOpen(false)}>×</button>
 					</div>
 				)}
+				{findOpen && regexError && <p className="find-error">{regexError}</p>}
 			</div>
 			{conflict && (
 				<div className="conflict-banner" role="alert">
