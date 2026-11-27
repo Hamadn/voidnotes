@@ -117,7 +117,11 @@ export class VaultStore {
 		const abs = this.abs(relPath)
 		let frontmatter: Record<string, unknown> = {}
 		try {
-			frontmatter = matter(await readFile(abs, 'utf8')).data
+			const raw = await readFile(abs, 'utf8')
+			const parsed = matter(raw)
+			frontmatter = parsed.data
+			// A save with an unchanged body must not rewrite the file or bump `updated`.
+			if (parsed.content === body) return this.metaFor(relPath)
 		} catch {
 			// file vanished (trashed/renamed externally) — recreate with fresh frontmatter
 		}

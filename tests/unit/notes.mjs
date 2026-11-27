@@ -120,6 +120,12 @@ const savedMeta = await store.write(wpath, 'Edited in voidnotes.')
 const afterWrite = splitNote(await readFile(`${vault}/journals/day-one.md`, 'utf8'))
 check('write replaces body, keeps other frontmatter', afterWrite.body.trim() === 'Edited in voidnotes.' && afterWrite.frontmatter['tags'] !== undefined && afterWrite.frontmatter['tags'].join(',') === 'diary', JSON.stringify(afterWrite.frontmatter))
 check('write bumps updated to today', savedMeta.updated === new Date().toISOString().slice(0, 10) && savedMeta.title === 'day-one')
+const currentBody = splitNote(await store.read(wpath)).body
+await store.updateFrontmatter(wpath, { updated: '2000-01-01' })
+const noopMeta = await store.write(wpath, currentBody)
+check('unchanged body does not bump updated', noopMeta.updated === '2000-01-01', noopMeta.updated)
+const realMeta = await store.write(wpath, 'A real edit.')
+check('changed body bumps updated', realMeta.updated === new Date().toISOString().slice(0, 10))
 
 // diffReplace: minimal ranges, null on identical (never move the caret for no-ops)
 check('diffReplace: identical is null', diffReplace('same', 'same') === null)
