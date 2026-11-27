@@ -11,6 +11,7 @@ import { splitNote } from './notes'
 import { PackageStore } from './packages'
 import { ThemeCatalog } from './theme-catalog'
 import { LocalServer } from './server'
+import { DirectoryCapabilities } from './capabilities'
 import { loadSettings, saveSettings } from './settings'
 import { asString, FrontmatterPatch, MetaKind, MetaValues, NotePath, SettingsPatch } from '../shared/schemas'
 import type { Settings, WindowOptions } from '../shared/types'
@@ -31,6 +32,7 @@ export function registerIpc(
 	const packages = new PackageStore(join(dirname(settingsFile), 'packages'), settingsFile)
 	const themeCatalog = new ThemeCatalog(packages)
 	const localServer = new LocalServer(() => store)
+	const projectDirs = new DirectoryCapabilities()
 	const eachWindow = (action: (win: BrowserWindow) => void): void => {
 		for (const win of BrowserWindow.getAllWindows()) {
 			if (!win.isDestroyed()) action(win)
@@ -80,7 +82,9 @@ export function registerIpc(
 		const result = await (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options))
 		if (result.canceled || result.filePaths.length === 0) return null
 		const path = result.filePaths[0]
-		return path && existsSync(path) ? path : null
+		if (!path || !existsSync(path)) return null
+		projectDirs.approve(path)
+		return path
 	}
 
 	ipcMain.handle('settings:get', () => loadSettings(settingsFile))
@@ -180,7 +184,11 @@ export function registerIpc(
 	})
 	ipcMain.handle('notes:plan', (_e, projectDir: string, notePath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.createPlan(asString(projectDir), asString(notePath))
+		const dir = asString(projectDir)
+		if (!projectDirs.has(dir)) {
+			throw new Error('choose the project folder in a file dialog first')
+		}
+		return store.createPlan(dir, asString(notePath))
 	})
 	ipcMain.handle('notes:trash', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
@@ -270,7 +278,9 @@ export function registerIpc(
 		}
 		const win = getWin()
 		const result = await (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options))
-		return result.canceled ? null : result.filePaths[0] ?? null
+		const path = result.canceled ? null : result.filePaths[0] ?? null
+		if (path) projectDirs.approve(path)
+		return path
 	}
 
 	ipcMain.handle('export:vault', async () => {
