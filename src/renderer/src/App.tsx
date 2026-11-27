@@ -89,6 +89,7 @@ function App(): React.JSX.Element {
 	const [keymap, setKeymap] = useState<Keymap>({})
 	const [palette, setPalette] = useState<PaletteMode | null>(null)
 	const [preferencesOpen, setPreferencesOpen] = useState(false)
+	const [serverError, setServerError] = useState('')
 	const [historyOpen, setHistoryOpen] = useState(false)
 	const [floating, setFloating] = useState(false)
 	const [distractionFree, setDistractionFree] = useState(false)
@@ -170,6 +171,8 @@ function App(): React.JSX.Element {
 			unsubscribe()
 		}
 	}, [refresh])
+
+	useEffect(() => window.voidnotes.server.onError((message) => setServerError(message)), [])
 
 	useEffect(() => {
 		let disposed = false
@@ -931,6 +934,7 @@ function App(): React.JSX.Element {
 					notebooks={notebooks}
 					tagColors={tagColors}
 					notebookIcons={notebookIcons}
+					serverError={serverError}
 					onUpdate={updateSettings}
 					onOpenConfigFolder={() => {
 						void window.voidnotes.settings.openConfigFolder().catch((err) => fail(String(err)))

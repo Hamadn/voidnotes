@@ -314,6 +314,25 @@ only. Its themes are MIT; use their structure, write our own values.
       mode, remembered bounds, navigation and close-note state; IPC parity
       unchanged
 
+## 17. Local HTTP server and MCP server
+
+- [x] A local HTTP server owned by the main process, off by default, with
+      Preferences → Local Server settings for enabled, port, bind address and
+      Basic auth credentials; only loopback clients are accepted
+- [x] The API reads and writes the open vault as files: a root status response,
+      note listing with search / limit / skip / sort, note read, create, update
+      and trash, and notebook and tag listings
+- [x] Server lifecycle follows settings changes without an app restart; failed
+      binds and bad settings surface as an error, and access lines go to the
+      app log
+- [x] A separate stdio MCP server connects to the HTTP API with credentials
+      from environment variables, with original tools for listing, reading,
+      searching, creating, updating and patching notes, plus notebooks and
+      tags; listings carry short excerpts and reads carry full bodies
+- [x] Unit tests cover routing, auth, path safety and the tool surface; E2E
+      starts the server against a temp vault over HTTP and drives the MCP
+      process over stdio; IPC parity unchanged
+
 ## Reference index
 
 Where to look when a step needs detail:

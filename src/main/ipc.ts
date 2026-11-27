@@ -8,6 +8,7 @@ import { ImageStore, mimeForExtension } from './images'
 import { ExportStore, tempHtml } from './export'
 import { KeymapStore } from './keymap'
 import { splitNote } from './notes'
+import { LocalServer } from './server'
 import { loadSettings, saveSettings } from './settings'
 import type { Settings, WindowOptions } from '../shared/types'
 
@@ -24,11 +25,22 @@ export function registerIpc(
 	let store: VaultStore | null = null
 	const keymaps = new KeymapStore(join(dirname(settingsFile), 'keys.json'))
 	void keymaps.open()
+	const localServer = new LocalServer(() => store)
 	const eachWindow = (action: (win: BrowserWindow) => void): void => {
 		for (const win of BrowserWindow.getAllWindows()) {
 			if (!win.isDestroyed()) action(win)
 		}
 	}
+	const applyServer = (settings: Settings): void => {
+		void localServer.apply(settings).then(
+			() => eachWindow((win) => win.webContents.send('server:error', '')),
+			(err: unknown) => {
+				console.error('[server]', err)
+				eachWindow((win) => win.webContents.send('server:error', String(err)))
+			}
+		)
+	}
+	applyServer(loadSettings(settingsFile))
 	const sendKeymap = (): void => {
 		const map = keymaps.get()
 		eachWindow((win) => win.webContents.send('keymap:changed', map))
@@ -68,11 +80,13 @@ export function registerIpc(
 	ipcMain.handle('settings:update', (_e, patch: Partial<Settings>) => {
 		const next = { ...loadSettings(settingsFile), ...patch }
 		saveSettings(settingsFile, next)
+		applyServer(next)
 		return next
 	})
 	ipcMain.handle('settings:reset', () => {
 		const next: Settings = { vaultPath: loadSettings(settingsFile).vaultPath }
 		saveSettings(settingsFile, next)
+		applyServer(next)
 		return next
 	})
 	ipcMain.handle('windows:open', (_e, options: WindowOptions) => {
@@ -277,5 +291,6 @@ export function registerIpc(
 	return () => {
 		store?.close()
 		keymaps.close()
+		void localServer.close()
 	}
 }

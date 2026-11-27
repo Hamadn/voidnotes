@@ -5,7 +5,11 @@
 	"description": "A personal, file-native notes app",
 	"main": "out/main/index.js",
 	"type": "module",
+	"bin": {
+		"voidnotes-mcp": "mcp/server.mjs"
+	},
 	"scripts": {
+		"mcp": "node mcp/server.mjs",
 		"dev": "electron-vite dev",
 		"build": "electron-vite build",
 		"start": "electron-vite preview",
@@ -22,12 +26,14 @@
 		"@codemirror/state": "^6.7.6",
 		"@codemirror/view": "^6.43.15",
 		"@lezer/highlight": "^1.2.5",
+		"@modelcontextprotocol/sdk": "^1.32.2",
 		"chokidar": "6.0.0",
 		"codemirror": "6.0.2",
 		"gray-matter": "4.0.3",
 		"marked": "18.2.1",
 		"react": "^19.3.1",
-		"react-dom": "^19.3.1"
+		"react-dom": "^19.3.1",
+		"zod": "^4.6.7"
 	},
 	"devDependencies": {
 		"@types/node": "^24.0.0",

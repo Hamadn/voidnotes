@@ -34,7 +34,7 @@ export async function startApp(name, options = {}) {
 	const userData = join(dir, 'userData')
 	await mkdir(userData, { recursive: true })
 	await makeVault(vault)
-	await writeFile(join(userData, 'settings.json'), `${JSON.stringify({ vaultPath: vault }, null, 2)}\n`)
+	await writeFile(join(userData, 'settings.json'), `${JSON.stringify({ vaultPath: vault, ...(options.settings ?? {}) }, null, 2)}\n`)
 	if (options.keys) {
 		await writeFile(join(userData, 'keys.json'), `${JSON.stringify(options.keys, null, 2)}\n`)
 	}

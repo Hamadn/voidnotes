@@ -45,6 +45,14 @@ const api = {
 		writeMeta: (kind: 'tags' | 'notebooks', values: Record<string, string>): Promise<void> =>
 			ipcRenderer.invoke('vault:meta:write', kind, values)
 	},
+	server: {
+		/** Local server start/stop failures, or '' when the last change applied. */
+		onError: (callback: (message: string) => void): (() => void) => {
+			const listener = (_event: Electron.IpcRendererEvent, message: string): void => callback(message)
+			ipcRenderer.on('server:error', listener)
+			return () => ipcRenderer.removeListener('server:error', listener)
+		}
+	},
 	keymap: {
 		/** Current keymap, loaded from keys.json (defaults written on first run). */
 		get: (): Promise<Keymap> => ipcRenderer.invoke('keymap:get'),

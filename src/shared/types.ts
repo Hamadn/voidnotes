@@ -107,6 +107,15 @@ export interface WindowState {
 	simple?: boolean
 }
 
+/** Credentials and listen options for the main-process local HTTP server. */
+export interface LocalServerSettings {
+	enabled?: boolean
+	port?: number
+	bind?: string
+	username?: string
+	password?: string
+}
+
 /** Settings persisted next to Electron's userData. Note content never lives here. */
 export interface Settings {
 	vaultPath?: string
@@ -118,6 +127,7 @@ export interface Settings {
 	editor?: Partial<EditorPreferences>
 	preview?: { fontSize?: number; scrollPastEnd?: boolean }
 	markdown?: { bullet?: string; wrapping?: 'wrap' | 'prose' }
+	localServer?: LocalServerSettings
 }
 
 /** A note split into its frontmatter (parsed YAML) and body. */

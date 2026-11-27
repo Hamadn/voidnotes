@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { DEFAULT_EDITOR_PREFERENCES, type EditorPreferences, type Settings } from '../../shared/types'
+import { DEFAULT_EDITOR_PREFERENCES, type EditorPreferences, type LocalServerSettings, type Settings } from '../../shared/types'
 
 const TAG_COLORS = [
 	'default', 'red', 'orange', 'yellow', 'olive', 'green', 'teal',
@@ -7,7 +7,7 @@ const TAG_COLORS = [
 ]
 const ICONS = ['folder', 'book', 'star', 'code', 'home', 'briefcase']
 
-type Tab = 'appearance' | 'editing' | 'markdown' | 'preview' | 'keybindings' | 'files' | 'advanced'
+type Tab = 'appearance' | 'editing' | 'markdown' | 'preview' | 'server' | 'keybindings' | 'files' | 'advanced'
 
 interface PreferencesProps {
 	settings: Settings
@@ -17,6 +17,7 @@ interface PreferencesProps {
 	notebooks: string[]
 	tagColors: Record<string, string>
 	notebookIcons: Record<string, string>
+	serverError: string
 	onUpdate: (patch: Partial<Settings>) => void
 	onResetSettings: () => void
 	onOpenConfigFolder: () => void
@@ -34,6 +35,7 @@ export function Preferences({
 	notebooks,
 	tagColors,
 	notebookIcons,
+	serverError,
 	onUpdate,
 	onResetSettings,
 	onOpenConfigFolder,
@@ -46,6 +48,10 @@ export function Preferences({
 	const prefs: EditorPreferences = { ...DEFAULT_EDITOR_PREFERENCES, ...settings.editor }
 	const setPref = <K extends keyof EditorPreferences>(key: K, value: EditorPreferences[K]): void => {
 		onUpdate({ editor: { ...prefs, [key]: value } })
+	}
+	const server: LocalServerSettings = settings.localServer ?? {}
+	const setServer = (patch: Partial<LocalServerSettings>): void => {
+		onUpdate({ localServer: { ...server, ...patch } })
 	}
 
 	const toggles: Array<[keyof EditorPreferences, string, string]> = [
@@ -73,6 +79,7 @@ export function Preferences({
 						['editing', 'Editing'],
 						['markdown', 'Markdown'],
 						['preview', 'Preview'],
+						['server', 'Local Server'],
 						['keybindings', 'Keybindings'],
 						['files', 'Tags & notebooks'],
 						['advanced', 'Advanced']
@@ -158,6 +165,21 @@ export function Preferences({
 								<input type="checkbox" checked={settings.preview?.scrollPastEnd ?? false} onChange={(event) => onUpdate({ preview: { ...settings.preview, scrollPastEnd: event.target.checked } })} />
 							</label>
 							<p className="hint">View modes are changed with the floating toggle buttons in the viewer.</p>
+						</section>
+					)}
+					{tab === 'server' && (
+						<section>
+							<h2>Local Server</h2>
+							<label>
+								<input type="checkbox" checked={server.enabled ?? false} onChange={(event) => setServer({ enabled: event.target.checked })} />
+								Enable the local HTTP server
+							</label>
+							<label>Port <input type="number" min={1} max={65535} value={server.port ?? 19840} onChange={(event) => setServer({ port: Number(event.target.value) })} /></label>
+							<label>Bind address <input value={server.bind ?? '127.0.0.1'} onChange={(event) => setServer({ bind: event.target.value })} /></label>
+							<label>Username <input value={server.username ?? ''} onChange={(event) => setServer({ username: event.target.value })} /></label>
+							<label>Password <input type="password" value={server.password ?? ''} onChange={(event) => setServer({ password: event.target.value })} /></label>
+							<p className="hint">Only loopback addresses can be used. Credentials are stored in the local settings file.</p>
+							{serverError && <p className="error">{serverError}</p>}
 						</section>
 					)}
 					{tab === 'keybindings' && (
