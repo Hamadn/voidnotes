@@ -96,5 +96,24 @@ try {
 }
 check('read rejects a path outside the vault', readEscape !== null)
 
+console.log('\nsave and create safety:')
+const brokenPath = `${root}/work/broken.md`
+await writeFile(brokenPath, '---\ntitle: [unclosed\n---\n\nOriginal body.\n')
+let malformedError = null
+try {
+	await store.write('work/broken.md', 'Replacement body.\n')
+} catch (err) {
+	malformedError = err
+}
+check('malformed frontmatter blocks the write', malformedError !== null)
+check('malformed note is left untouched', (await readFile(brokenPath, 'utf8')).includes('Original body.'))
+
+const [raceA, raceB] = await Promise.all([
+	store.create('work', 'Race'),
+	store.create('work', 'Race')
+])
+check('concurrent creates get distinct paths', raceA.path !== raceB.path, `${raceA.path} / ${raceB.path}`)
+check('both concurrent notes exist', ex(`${root}/${raceA.path}`) && ex(`${root}/${raceB.path}`))
+
 store.close()
 summary()

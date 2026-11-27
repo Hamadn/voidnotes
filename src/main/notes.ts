@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join, dirname, extname } from 'node:path'
 import matter from 'gray-matter'
 import { NOTE_STATUSES, type NoteMeta, type NoteStatus } from '../shared/types'
@@ -24,6 +24,23 @@ export async function uniquePath(dir: string, nameWithoutExt: string): Promise<s
 			await stat(candidate)
 		} catch {
 			return candidate
+		}
+	}
+}
+
+/**
+ * Create a uniquely named file with an exclusive open, so two concurrent
+ * creates can never claim the same path.
+ */
+export async function uniqueWrite(dir: string, nameWithoutExt: string, content: string): Promise<string> {
+	for (let n = 1; ; n++) {
+		const candidate = join(dir, nameWithoutExt + (n === 1 ? '' : `-${n}`) + '.md')
+		try {
+			await writeFile(candidate, content, { flag: 'wx' })
+			return candidate
+		} catch (err) {
+			if (err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'EEXIST') continue
+			throw err
 		}
 	}
 }

@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import matter from 'gray-matter'
@@ -10,12 +10,17 @@ import {
 	scanVault,
 	searchableText,
 	slugifyFilename,
-	uniquePath
+	uniquePath,
+	uniqueWrite
 } from './notes'
 import type { NoteMeta } from '../shared/types'
 
 const SELF_WRITE_WINDOW_MS = 2000
 const CHANGE_DEBOUNCE_MS = 150
+
+function isNotFound(err: unknown): boolean {
+	return err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT'
+}
 
 /** Owns one open vault: scans, note operations, search index and the watcher. */
 export class VaultStore {
@@ -122,8 +127,10 @@ export class VaultStore {
 			frontmatter = parsed.data
 			// A save with an unchanged body must not rewrite the file or bump `updated`.
 			if (parsed.content === body) return this.metaFor(relPath)
-		} catch {
-			// file vanished (trashed/renamed externally) — recreate with fresh frontmatter
+		} catch (err) {
+			// Only a missing file may be recreated. A parse or permission error
+			// must never turn into an overwrite of the note we failed to read.
+			if (!isNotFound(err)) throw err
 		}
 		frontmatter['updated'] = new Date().toISOString().slice(0, 10)
 		this.markSelfWrite(abs)
@@ -145,7 +152,6 @@ export class VaultStore {
 	async create(notebook: string, title: string): Promise<NoteMeta> {
 		const dir = this.abs(notebook)
 		await mkdir(dir, { recursive: true })
-		const abs = await uniquePath(dir, slugifyFilename(title))
 		const today = new Date().toISOString().slice(0, 10)
 		const body = matter.stringify('', {
 			title,
@@ -154,7 +160,8 @@ export class VaultStore {
 			created: today,
 			updated: today
 		})
-		await writeFile(abs, body, 'utf8')
+		// Exclusive creation avoids two concurrent creates choosing one path.
+		const abs = await uniqueWrite(dir, slugifyFilename(title), body)
 		this.markSelfWrite(abs)
 		await this.reindexPath(this.rel(abs))
 		return this.metaFor(this.rel(abs))
@@ -188,12 +195,9 @@ export class VaultStore {
 	async duplicate(relPath: string): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		const meta = await this.metaFor(relPath)
-		const to = await uniquePath(dirname(abs), `${basename(abs, '.md')}-copy`)
-		await copyFile(abs, to)
+		const content = applyFrontmatter(await readFile(abs, 'utf8'), { title: `${meta.title} (copy)` })
+		const to = await uniqueWrite(dirname(abs), `${basename(abs, '.md')}-copy`, content)
 		this.markSelfWrite(to)
-		await writeFile(to, applyFrontmatter(await readFile(to, 'utf8'), {
-			title: `${meta.title} (copy)`
-		}), 'utf8')
 		const next = this.rel(to)
 		await this.reindexPath(next)
 		return this.metaFor(next)
