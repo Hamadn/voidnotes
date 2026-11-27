@@ -1,7 +1,12 @@
 interface MermaidApi {
 	initialize: (config: Record<string, unknown>) => void
+	/** With `suppressErrors`, returns `false` instead of logging or throwing on bad input. */
+	parse: (text: string, options?: { suppressErrors?: boolean }) => Promise<unknown>
 	render: (id: string, text: string) => Promise<{ svg: string }>
 }
+
+const ERROR_HTML =
+	'<div class="vn-mermaid vn-mermaid-error">Diagram not rendered — check the Mermaid syntax.</div>'
 
 export interface MermaidBlocks {
 	body: string
@@ -66,16 +71,33 @@ export function extractMermaid(body: string): MermaidBlocks {
 		async render(html: string): Promise<string> {
 			if (sources.length === 0) return html
 			const api = await mermaid()
+			api.initialize({
+				startOnLoad: false,
+				securityLevel: 'strict',
+				theme: isDark() ? 'dark' : 'default'
+			})
 			let result = html
 			for (const [index, source] of sources.entries()) {
-				api.initialize({
-					startOnLoad: false,
-					securityLevel: 'strict',
-					theme: isDark() ? 'dark' : 'default'
-				})
-				const id = `vn-diagram-${++nextId}`
-				const { svg } = await api.render(id, source)
-				result = result.split(`@@VN_MERMAID_${index}@@`).join(`<div class="vn-mermaid">${svg}</div>`)
+				const token = `@@VN_MERMAID_${index}@@`
+				// While the user is still typing, the block is usually not a valid
+				// diagram yet. `parse` with `suppressErrors` rejects it quietly,
+				// instead of letting mermaid log a syntax error on every keystroke.
+				let valid: unknown = false
+				try {
+					valid = await api.parse(source, { suppressErrors: true })
+				} catch {
+					valid = false
+				}
+				if (valid === false) {
+					result = result.split(token).join(ERROR_HTML)
+					continue
+				}
+				try {
+					const { svg } = await api.render(`vn-diagram-${++nextId}`, source)
+					result = result.split(token).join(`<div class="vn-mermaid">${svg}</div>`)
+				} catch {
+					result = result.split(token).join(ERROR_HTML)
+				}
 			}
 			return result
 		}

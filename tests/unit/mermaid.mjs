@@ -28,4 +28,14 @@ check('script is not emitted', !/<script/i.test(html))
 const empty = await extractMermaid('no diagrams').render('<p>plain</p>')
 check('no diagrams is a no-op', empty === '<p>plain</p>')
 
+console.log('\ninvalid input:')
+const partial = extractMermaid(['```mermaid', 'hello hi', '```'].join('\n'))
+const partialHtml = await partial.render('<p>@@VN_MERMAID_0@@</p>')
+check('half-typed diagram is skipped', partialHtml.includes('vn-mermaid-error') && !partialHtml.includes('<svg'))
+check('no syntax error is thrown', !partialHtml.includes('@@VN_MERMAID_'))
+
+const broken = extractMermaid(['```mermaid', 'flowchart T', 'A[Start] -->', '```'].join('\n'))
+const brokenHtml = await broken.render('<p>@@VN_MERMAID_0@@</p>')
+check('broken diagram is skipped', brokenHtml.includes('vn-mermaid-error') && !brokenHtml.includes('<svg'))
+
 summary()

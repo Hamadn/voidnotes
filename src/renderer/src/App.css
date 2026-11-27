@@ -1427,3 +1427,10 @@ mark.preview-hit.current {
 	max-width: 100%;
 	height: auto;
 }
+.preview .vn-mermaid-error {
+	border: 1px dashed var(--vn-border-strong);
+	border-radius: var(--vn-radius);
+	padding: 0.5rem 0.75rem;
+	color: var(--vn-text-faint);
+	font-size: 0.9em;
+}
