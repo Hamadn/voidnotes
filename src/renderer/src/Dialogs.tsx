@@ -1,0 +1,193 @@
+import { recentCommands } from './commands'
+import type { ListContext, NoteMeta, PackageInfo, RegistryTheme, Settings } from '../../shared/types'
+import { HistoryPanel } from './HistoryPanel'
+import { Palette, type PaletteItem, type PaletteMode } from './Palette'
+import { Preferences } from './Preferences'
+
+const PALETTE_TITLES: Record<PaletteMode, string> = {
+	commands: 'Commands',
+	notebooks: 'Go to notebook',
+	tags: 'Go to tag',
+	notes: 'Go to note',
+	templates: 'New from template',
+	search: 'Search all notes',
+	bindings: 'Keybindings'
+}
+
+export interface DialogsProps {
+	palette: PaletteMode | null
+	setPalette: (mode: PaletteMode | null) => void
+	setTemplateForCurrentNote: (value: boolean) => void
+	paletteItems: PaletteItem[]
+	onGlobalSearch: (query: string) => Promise<void>
+	pick: (item: PaletteItem) => void
+	templateTitleFor: string | null
+	setTemplateTitleFor: (value: string | null) => void
+	templateTitle: string
+	setTemplateTitle: (value: string) => void
+	context: ListContext
+	refresh: () => Promise<void>
+	openNote: (path: string) => void
+	fail: (message: string) => void
+	historyOpen: boolean
+	setHistoryOpen: (value: boolean) => void
+	selectedNote: NoteMeta | null
+	setEditorVersion: (update: (version: number) => number) => void
+	preferencesOpen: boolean
+	settings: Settings
+	paths: { settings: string; keymap: string }
+	allTags: string[]
+	notebooks: string[]
+	tagColors: Record<string, string>
+	notebookIcons: Record<string, string>
+	serverError: string
+	packageList: PackageInfo[]
+	registryThemes: RegistryTheme[]
+	updateSettings: (patch: Partial<Settings>) => void
+	resetSettings: () => Promise<void>
+	setTagColor: (tag: string, color: string) => void
+	setNotebookIcon: (path: string, icon: string) => void
+	setPreferencesOpen: (value: boolean) => void
+	pendingDelete: { message: string; action: () => void } | null
+	setPendingDelete: (value: { message: string; action: () => void } | null) => void
+}
+
+export function Dialogs({
+	palette, setPalette, setTemplateForCurrentNote, paletteItems, onGlobalSearch, pick,
+	templateTitleFor, setTemplateTitleFor, templateTitle, setTemplateTitle, context,
+	refresh, openNote, fail, historyOpen, setHistoryOpen, selectedNote, setEditorVersion,
+	preferencesOpen, settings, paths, allTags, notebooks, tagColors, notebookIcons,
+	serverError, packageList, registryThemes, updateSettings, resetSettings,
+	setTagColor, setNotebookIcon, setPreferencesOpen, pendingDelete, setPendingDelete
+}: DialogsProps): React.JSX.Element {
+	return (
+		<>
+
+			{palette && (
+				<Palette
+					key={palette}
+					title={PALETTE_TITLES[palette]}
+					items={paletteItems}
+					recentIds={palette === 'commands' ? recentCommands() : []}
+					readOnly={palette === 'bindings'}
+					skipFilter={palette === 'search'}
+					onQueryChange={palette === 'search' ? (q) => void onGlobalSearch(q) : undefined}
+					onPick={pick}
+					onClose={() => { setPalette(null); setTemplateForCurrentNote(false) }}
+				/>
+			)}
+			{templateTitleFor && (
+				<div className="palette-backdrop" onMouseDown={(event) => {
+					if (event.target === event.currentTarget) setTemplateTitleFor(null)
+				}}>
+					<div className="template-dialog" role="dialog" aria-label="New note from template">
+						<h2>New note from template</h2>
+						<input
+							autoFocus
+							value={templateTitle}
+							onChange={(event) => setTemplateTitle(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === 'Enter') {
+									const notebook = context.kind === 'notebook' ? context.path : ''
+									void window.voidnotes.notes.createFromTemplate(templateTitleFor, notebook, templateTitle || 'Untitled')
+										.then((created) => {
+											setTemplateTitleFor(null)
+											void refresh().then(() => openNote(created.path))
+										})
+										.catch((err) => fail(String(err)))
+								}
+								if (event.key === 'Escape') setTemplateTitleFor(null)
+							}}
+						/>
+						<div className="template-dialog-actions">
+							<button type="button" onClick={() => setTemplateTitleFor(null)}>Cancel</button>
+							<button type="button" onClick={() => {
+								const notebook = context.kind === 'notebook' ? context.path : ''
+								void window.voidnotes.notes.createFromTemplate(templateTitleFor, notebook, templateTitle || 'Untitled')
+									.then((created) => {
+										setTemplateTitleFor(null)
+										void refresh().then(() => openNote(created.path))
+									})
+									.catch((err) => fail(String(err)))
+							}}>Create</button>
+						</div>
+					</div>
+				</div>
+			)}
+
+			{historyOpen && (
+				<HistoryPanel
+					key={selectedNote?.path ?? 'none'}
+					note={selectedNote}
+					onClose={() => setHistoryOpen(false)}
+					onRestored={() => {
+						setEditorVersion((version) => version + 1)
+						void refresh()
+					}}
+					onError={fail}
+				/>
+			)}
+
+			{preferencesOpen && (
+				<Preferences
+					settings={settings}
+					settingsPath={paths.settings}
+					keymapPath={paths.keymap}
+					tags={allTags}
+					notebooks={notebooks}
+					tagColors={tagColors}
+					notebookIcons={notebookIcons}
+					serverError={serverError}
+					packages={packageList}
+					registryThemes={registryThemes}
+					onImportTheme={(id) => {
+						void window.voidnotes.themes.import(id).catch((err) => fail(String(err)))
+					}}
+					onInstallPackage={() => {
+						void window.voidnotes.packages.install().catch((err) => fail(String(err)))
+					}}
+					onUninstallPackage={(id) => {
+						void window.voidnotes.packages.uninstall(id).catch((err) => fail(String(err)))
+					}}
+					onTogglePackage={(id, enabled) => {
+						const current = settings.disabledPackages ?? []
+						const next = enabled ? current.filter((item) => item !== id) : [...new Set([...current, id])]
+						updateSettings({ disabledPackages: next })
+					}}
+					onUpdate={updateSettings}
+					onOpenConfigFolder={() => {
+						void window.voidnotes.settings.openConfigFolder().catch((err) => fail(String(err)))
+					}}
+					onResetSettings={() => void resetSettings()}
+					onResetKeymap={() => {
+						void window.voidnotes.keymap.reset().catch((err) => fail(String(err)))
+					}}
+					onTagColor={setTagColor}
+					onNotebookIcon={setNotebookIcon}
+					onClose={() => setPreferencesOpen(false)}
+				/>
+			)}
+			{pendingDelete && (
+				<div className="modal-backdrop" onMouseDown={() => setPendingDelete(null)}>
+					<div
+						className="confirm-dialog"
+						role="alertdialog"
+						aria-modal="true"
+						aria-label="Confirm deletion"
+						onKeyDown={(event) => { if (event.key === 'Escape') setPendingDelete(null) }}
+					>
+						<p>{pendingDelete.message}</p>
+						<div className="dialog-actions">
+							<button type="button" autoFocus onClick={() => setPendingDelete(null)}>Cancel</button>
+							<button type="button" className="danger" onClick={() => {
+								const action = pendingDelete.action
+								setPendingDelete(null)
+								action()
+							}}>Delete forever</button>
+						</div>
+					</div>
+				</div>
+			)}
+		</>
+	)
+}
