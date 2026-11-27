@@ -333,6 +333,39 @@ only. Its themes are MIT; use their structure, write our own values.
       starts the server against a temp vault over HTTP and drives the MCP
       process over stdio; IPC parity unchanged
 
+## 18. Installable themes and plugins
+
+- [x] Packages are folders under the app data directory, each with a small
+      `manifest.json` declaring id, name, version and kind; no package code is
+      executed — every contribution is data
+- [x] A theme package contributes a `palette.json` merged over the built-in
+      dark or light palette; Preferences → Appearance can select an installed
+      theme and it replaces the current palette immediately
+- [x] A plugin package contributes optional CSS, keymap bindings and command
+      aliases that run existing voidnotes commands; the user's own keymap
+      always wins
+- [x] Preferences → Packages lists installed packages with enable / disable and
+      uninstall, and installs one by copying a chosen folder into the app data
+      directory after validating its manifest and paths
+- [x] Package changes are broadcast to every window and applied without an app
+      restart; invalid or conflicting packages are skipped and reported
+- [x] Unit tests cover manifest validation, palette merging, keymap precedence
+      and path safety; E2E installs a fixture package and checks theme and
+      plugin effects; IPC parity unchanged
+
+## 19. Theme catalog importer
+
+- [x] A main-process importer reads the public theme catalog over HTTPS and
+      lists theme name, version, appearance and license without installing
+- [x] Importing a theme downloads its published palette data and maps the
+      relevant CSS variables into voidnotes' own partial palette format
+- [x] Imported themes become ordinary theme packages, so enable/disable,
+      selection and uninstall work through the same Preferences surfaces
+- [x] Imports never copy plugin code and never overwrite unrelated packages;
+      network and malformed-data failures are reported to the caller
+- [x] Unit tests cover catalog parsing, palette mapping and package creation;
+      IPC parity unchanged
+
 ## Reference index
 
 Where to look when a step needs detail:

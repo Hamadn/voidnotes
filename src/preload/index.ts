@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { Keymap } from '../shared/keymap'
-import type { HistoryStatus, NoteContent, NoteMeta, Revision, SavedImage, Settings, WindowOptions } from '../shared/types'
+import type { HistoryStatus, NoteContent, NoteMeta, PackageContributions, PackageInfo, RegistryTheme, Revision, SavedImage, Settings, WindowOptions } from '../shared/types'
 
 /** Window slots are passed as a CLI argument so a second window can open a note. */
 function windowParams(): WindowOptions {
@@ -44,6 +44,22 @@ const api = {
 			ipcRenderer.invoke('vault:meta', kind),
 		writeMeta: (kind: 'tags' | 'notebooks', values: Record<string, string>): Promise<void> =>
 			ipcRenderer.invoke('vault:meta:write', kind, values)
+	},
+	themes: {
+		list: (): Promise<RegistryTheme[]> => ipcRenderer.invoke('themes:list'),
+		import: (id: string): Promise<PackageInfo> => ipcRenderer.invoke('themes:import', id)
+	},
+	packages: {
+		list: (): Promise<PackageInfo[]> => ipcRenderer.invoke('packages:list'),
+		load: (): Promise<PackageContributions> => ipcRenderer.invoke('packages:load'),
+		path: (): Promise<string> => ipcRenderer.invoke('packages:path'),
+		install: (): Promise<PackageInfo | null> => ipcRenderer.invoke('packages:install'),
+		uninstall: (id: string): Promise<boolean> => ipcRenderer.invoke('packages:uninstall', id),
+		onChanged: (callback: () => void): (() => void) => {
+			const listener = (): void => callback()
+			ipcRenderer.on('packages:changed', listener)
+			return () => ipcRenderer.removeListener('packages:changed', listener)
+		}
 	},
 	server: {
 		/** Local server start/stop failures, or '' when the last change applied. */

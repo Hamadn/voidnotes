@@ -8,6 +8,8 @@ import { ImageStore, mimeForExtension } from './images'
 import { ExportStore, tempHtml } from './export'
 import { KeymapStore } from './keymap'
 import { splitNote } from './notes'
+import { PackageStore } from './packages'
+import { ThemeCatalog } from './theme-catalog'
 import { LocalServer } from './server'
 import { loadSettings, saveSettings } from './settings'
 import type { Settings, WindowOptions } from '../shared/types'
@@ -25,6 +27,8 @@ export function registerIpc(
 	let store: VaultStore | null = null
 	const keymaps = new KeymapStore(join(dirname(settingsFile), 'keys.json'))
 	void keymaps.open()
+	const packages = new PackageStore(join(dirname(settingsFile), 'packages'), settingsFile)
+	const themeCatalog = new ThemeCatalog(packages)
 	const localServer = new LocalServer(() => store)
 	const eachWindow = (action: (win: BrowserWindow) => void): void => {
 		for (const win of BrowserWindow.getAllWindows()) {
@@ -44,6 +48,9 @@ export function registerIpc(
 	const sendKeymap = (): void => {
 		const map = keymaps.get()
 		eachWindow((win) => win.webContents.send('keymap:changed', map))
+	}
+	const sendPackages = (): void => {
+		eachWindow((win) => win.webContents.send('packages:changed'))
 	}
 	keymaps.onChange(sendKeymap)
 
@@ -81,12 +88,14 @@ export function registerIpc(
 		const next = { ...loadSettings(settingsFile), ...patch }
 		saveSettings(settingsFile, next)
 		applyServer(next)
+		sendPackages()
 		return next
 	})
 	ipcMain.handle('settings:reset', () => {
 		const next: Settings = { vaultPath: loadSettings(settingsFile).vaultPath }
 		saveSettings(settingsFile, next)
 		applyServer(next)
+		sendPackages()
 		return next
 	})
 	ipcMain.handle('windows:open', (_e, options: WindowOptions) => {
@@ -113,6 +122,29 @@ export function registerIpc(
 	ipcMain.handle('keymap:get', () => keymaps.get())
 	ipcMain.handle('keymap:path', () => keymaps.path)
 	ipcMain.handle('keymap:reset', () => keymaps.reset())
+
+	ipcMain.handle('packages:path', () => packages.path)
+	ipcMain.handle('packages:list', () => packages.list())
+	ipcMain.handle('packages:load', () => packages.load())
+	ipcMain.handle('packages:install', async () => {
+		const source = await chooseDirectory('Choose a package folder')
+		if (!source) return null
+		const info = await packages.install(source)
+		sendPackages()
+		return info
+	})
+	ipcMain.handle('packages:uninstall', async (_e, id: string) => {
+		await packages.uninstall(String(id))
+		sendPackages()
+		return true
+	})
+
+	ipcMain.handle('themes:list', () => themeCatalog.list())
+	ipcMain.handle('themes:import', async (_e, id: string) => {
+		const info = await themeCatalog.import(String(id))
+		sendPackages()
+		return info
+	})
 
 	ipcMain.handle('notes:list', () => store?.list() ?? [])
 	ipcMain.handle('notes:listTrash', () => store?.listTrash() ?? [])

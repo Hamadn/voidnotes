@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { DEFAULT_EDITOR_PREFERENCES, type EditorPreferences, type LocalServerSettings, type Settings } from '../../shared/types'
+import { DEFAULT_EDITOR_PREFERENCES, type EditorPreferences, type LocalServerSettings, type PackageInfo, type RegistryTheme, type Settings } from '../../shared/types'
 
 const TAG_COLORS = [
 	'default', 'red', 'orange', 'yellow', 'olive', 'green', 'teal',
@@ -7,7 +7,7 @@ const TAG_COLORS = [
 ]
 const ICONS = ['folder', 'book', 'star', 'code', 'home', 'briefcase']
 
-type Tab = 'appearance' | 'editing' | 'markdown' | 'preview' | 'server' | 'keybindings' | 'files' | 'advanced'
+type Tab = 'appearance' | 'editing' | 'markdown' | 'preview' | 'server' | 'packages' | 'keybindings' | 'files' | 'advanced'
 
 interface PreferencesProps {
 	settings: Settings
@@ -18,6 +18,12 @@ interface PreferencesProps {
 	tagColors: Record<string, string>
 	notebookIcons: Record<string, string>
 	serverError: string
+	packages: PackageInfo[]
+	registryThemes: RegistryTheme[]
+	onImportTheme: (id: string) => void
+	onInstallPackage: () => void
+	onUninstallPackage: (id: string) => void
+	onTogglePackage: (id: string, enabled: boolean) => void
 	onUpdate: (patch: Partial<Settings>) => void
 	onResetSettings: () => void
 	onOpenConfigFolder: () => void
@@ -36,6 +42,12 @@ export function Preferences({
 	tagColors,
 	notebookIcons,
 	serverError,
+	packages,
+	registryThemes,
+	onImportTheme,
+	onInstallPackage,
+	onUninstallPackage,
+	onTogglePackage,
 	onUpdate,
 	onResetSettings,
 	onOpenConfigFolder,
@@ -80,6 +92,7 @@ export function Preferences({
 						['markdown', 'Markdown'],
 						['preview', 'Preview'],
 						['server', 'Local Server'],
+						['packages', 'Packages'],
 						['keybindings', 'Keybindings'],
 						['files', 'Tags & notebooks'],
 						['advanced', 'Advanced']
@@ -102,6 +115,18 @@ export function Preferences({
 									<option value="system">Follow system</option>
 									<option value="dark">Dark</option>
 									<option value="light">Light</option>
+								</select>
+							</label>
+							<label>
+								Theme package
+								<select
+									value={settings.theme ?? ''}
+									onChange={(event) => onUpdate({ theme: event.target.value || undefined })}
+								>
+									<option value="">Built-in palette</option>
+									{packages.filter((pkg) => pkg.kind === 'theme' && pkg.enabled && !pkg.error).map((pkg) => (
+										<option key={pkg.id} value={pkg.id}>{pkg.name}</option>
+									))}
 								</select>
 							</label>
 							<label>
@@ -180,6 +205,38 @@ export function Preferences({
 							<label>Password <input type="password" value={server.password ?? ''} onChange={(event) => setServer({ password: event.target.value })} /></label>
 							<p className="hint">Only loopback addresses can be used. Credentials are stored in the local settings file.</p>
 							{serverError && <p className="error">{serverError}</p>}
+						</section>
+					)}
+					{tab === 'packages' && (
+						<section>
+							<h2>Packages</h2>
+							<p className="hint">Packages contribute palettes, styles, keys and command aliases. No package code is run.</p>
+							<p><button type="button" onClick={onInstallPackage}>Install from folder…</button></p>
+							<h3>Theme catalog</h3>
+							{registryThemes.length === 0 && <p className="hint">Theme catalog unavailable offline.</p>}
+							{registryThemes.map((theme) => {
+								const installed = packages.some((pkg) => pkg.id === theme.id && pkg.kind === 'theme')
+								return (
+									<div key={theme.id} className="pref-field">
+										<span>{theme.name} <small>{theme.appearance} · {theme.license ?? 'unlicensed'}</small></span>
+										<button type="button" onClick={() => onImportTheme(theme.id)}>
+											{installed ? 'Update' : 'Import'}
+										</button>
+									</div>
+								)
+							})}
+							<h3>Installed packages</h3>
+							{packages.length === 0 && <p>No packages installed.</p>}
+							{packages.map((pkg) => (
+								<div key={pkg.id} className="pref-field">
+									<label className="check">
+										<input type="checkbox" checked={pkg.enabled} onChange={(event) => onTogglePackage(pkg.id, event.target.checked)} />
+										{pkg.name} <small>{pkg.kind} · {pkg.version}</small>
+									</label>
+									{pkg.error && <p className="error">{pkg.error}</p>}
+									<p><button type="button" onClick={() => onUninstallPackage(pkg.id)}>Uninstall</button></p>
+								</div>
+							))}
 						</section>
 					)}
 					{tab === 'keybindings' && (

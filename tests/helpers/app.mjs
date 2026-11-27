@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import electron from 'electron'
 import { connect } from './cdp.mjs'
@@ -35,6 +35,17 @@ export async function startApp(name, options = {}) {
 	await mkdir(userData, { recursive: true })
 	await makeVault(vault)
 	await writeFile(join(userData, 'settings.json'), `${JSON.stringify({ vaultPath: vault, ...(options.settings ?? {}) }, null, 2)}\n`)
+	if (options.packages) {
+		for (const [id, files] of Object.entries(options.packages)) {
+			const dir = join(userData, 'packages', id)
+			await mkdir(dir, { recursive: true })
+			for (const [name, content] of Object.entries(files)) {
+				const file = join(dir, name)
+				await mkdir(dirname(file), { recursive: true })
+				await writeFile(file, content)
+			}
+		}
+	}
 	if (options.keys) {
 		await writeFile(join(userData, 'keys.json'), `${JSON.stringify(options.keys, null, 2)}\n`)
 	}

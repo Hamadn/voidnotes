@@ -3,6 +3,7 @@
  * applied as CSS custom properties on the root element. Every color in the
  * app CSS references a --vn-* token; switching palette is one call.
  */
+import type { PackagePalette } from '../../shared/types'
 
 export const TAG_COLOR_NAMES = [
 	'default',
@@ -216,6 +217,18 @@ export const defaultLight: Palette = {
 	},
 	font: FONTS,
 	corner: { radius: '6px' }
+}
+
+/** Overlay a package's partial palette onto one of the built-in palettes. */
+export function mergePalette(base: Palette, override: PackagePalette): Palette {
+	return {
+		...base,
+		colors: { ...base.colors, ...(override.colors ?? {}) },
+		tags: override.tags && override.tags.length > 0 ? override.tags : base.tags,
+		syntax: { ...base.syntax, ...(override.syntax ?? {}) },
+		font: { ...base.font, ...(override.font ?? {}) },
+		corner: { ...base.corner, ...(override.corner ?? {}) }
+	}
 }
 
 export function applyPalette(palette: Palette): void {

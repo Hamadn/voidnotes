@@ -1,3 +1,5 @@
+import type { Keymap } from './keymap'
+
 /** Note status values, as stored in frontmatter. */
 export const NOTE_STATUSES = ['none', 'active', 'on-hold', 'completed', 'dropped'] as const
 
@@ -107,6 +109,69 @@ export interface WindowState {
 	simple?: boolean
 }
 
+/** A partial palette contributed by a theme package. */
+export interface PackagePalette {
+	colors?: Record<string, string>
+	tags?: string[]
+	syntax?: Record<string, string>
+	font?: { ui?: string; monospace?: string }
+	corner?: { radius?: string }
+}
+
+/** A palette command alias: it runs an existing voidnotes command. */
+export interface PackageCommand {
+	id: string
+	title: string
+	category?: string
+	run: string
+}
+
+/** Data-only package manifest; packages never execute code. */
+export interface PackageManifest {
+	id: string
+	name: string
+	version: string
+	kind: 'theme' | 'plugin'
+	appearance?: 'dark' | 'light'
+	palette?: string
+	styles?: string[]
+	keymap?: string
+	commands?: PackageCommand[]
+}
+
+/** What Preferences shows for one installed package. */
+export interface PackageInfo {
+	id: string
+	name: string
+	version: string
+	kind: 'theme' | 'plugin'
+	appearance?: 'dark' | 'light'
+	enabled: boolean
+	error?: string
+}
+
+/** Everything enabled packages contribute to the running app. */
+export interface PackageContributions {
+	themes: Array<{
+		id: string
+		name: string
+		appearance: 'dark' | 'light'
+		palette: PackagePalette
+	}>
+	css: string
+	keymap: Keymap
+	commands: PackageCommand[]
+}
+
+/** One theme available in the public catalog. */
+export interface RegistryTheme {
+	id: string
+	name: string
+	version: string
+	appearance: 'dark' | 'light'
+	license?: string
+}
+
 /** Credentials and listen options for the main-process local HTTP server. */
 export interface LocalServerSettings {
 	enabled?: boolean
@@ -127,6 +192,9 @@ export interface Settings {
 	editor?: Partial<EditorPreferences>
 	preview?: { fontSize?: number; scrollPastEnd?: boolean }
 	markdown?: { bullet?: string; wrapping?: 'wrap' | 'prose' }
+	/** Id of the selected theme package; built-in palettes are used when unset. */
+	theme?: string
+	disabledPackages?: string[]
 	localServer?: LocalServerSettings
 }
 

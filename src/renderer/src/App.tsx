@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ListContext, NoteMeta, Settings, SortOrder, ViewMode } from '../../shared/types'
+import type { ListContext, NoteMeta, PackageContributions, PackageInfo, RegistryTheme, Settings, SortOrder, ViewMode } from '../../shared/types'
 import { DEFAULT_EDITOR_PREFERENCES, NOTE_STATUSES } from '../../shared/types'
 import {
 	bindingsFor,
@@ -27,7 +27,7 @@ import { Preferences } from './Preferences'
 import { HistoryPanel } from './HistoryPanel'
 import { Preview, type PreviewApi } from './Preview'
 import { Sidebar, buildNotebookTree } from './Sidebar'
-import { applyPalette, defaultDark, defaultLight } from './theme'
+import { applyPalette, defaultDark, defaultLight, mergePalette } from './theme'
 
 const TABLE_COMMANDS: Array<[string, string]> = [
 	['table-editor:next-cell', 'Table: Next cell'],
@@ -87,6 +87,9 @@ function App(): React.JSX.Element {
 	const [liveBody, setLiveBody] = useState('')
 	const [readOnlyBody, setReadOnlyBody] = useState<{ path: string; body: string }>({ path: '', body: '' })
 	const [keymap, setKeymap] = useState<Keymap>({})
+	const [packages, setPackages] = useState<PackageContributions>({ themes: [], css: '', keymap: {}, commands: [] })
+	const [packageList, setPackageList] = useState<PackageInfo[]>([])
+	const [registryThemes, setRegistryThemes] = useState<RegistryTheme[]>([])
 	const [palette, setPalette] = useState<PaletteMode | null>(null)
 	const [preferencesOpen, setPreferencesOpen] = useState(false)
 	const [serverError, setServerError] = useState('')
@@ -189,6 +192,37 @@ function App(): React.JSX.Element {
 	}, [])
 
 	useEffect(() => {
+		let disposed = false
+		const reload = (): void => {
+			void Promise.all([
+				window.voidnotes.packages.load(),
+				window.voidnotes.packages.list()
+			]).then(([contributions, installed]) => {
+				if (!disposed) {
+					setPackages(contributions)
+					setPackageList(installed)
+				}
+			}).catch((err: unknown) => fail(String(err)))
+		}
+		reload()
+		const unsubscribe = window.voidnotes.packages.onChanged(reload)
+		return () => {
+			disposed = true
+			unsubscribe()
+		}
+	}, [fail])
+
+	useEffect(() => {
+		let disposed = false
+		void window.voidnotes.themes.list().then((themes) => {
+			if (!disposed) setRegistryThemes(themes)
+		}).catch(() => {
+			// Catalog is optional; installed packages still work offline.
+		})
+		return () => { disposed = true }
+	}, [])
+
+	useEffect(() => {
 		if (!vault || startupHandled.current) return
 		startupHandled.current = true
 		const params = startupParams.current
@@ -216,9 +250,39 @@ function App(): React.JSX.Element {
 
 	const appearance = settings.appearance ?? 'system'
 	const effectiveAppearance = appearance === 'system' ? (systemDark ? 'dark' : 'light') : appearance
+	const selectedTheme = packages.themes.find((theme) => theme.id === settings.theme)
 	useEffect(() => {
-		applyPalette(effectiveAppearance === 'dark' ? defaultDark : defaultLight)
-	}, [effectiveAppearance])
+		const base = effectiveAppearance === 'dark' ? defaultDark : defaultLight
+		applyPalette(selectedTheme
+			? mergePalette(selectedTheme.appearance === 'dark' ? defaultDark : defaultLight, selectedTheme.palette)
+			: base)
+	}, [effectiveAppearance, selectedTheme])
+
+	useEffect(() => {
+		const id = 'vn-package-styles'
+		let style = document.getElementById(id) as HTMLStyleElement | null
+		if (!packages.css) {
+			style?.remove()
+			return
+		}
+		if (!style) {
+			style = document.createElement('style')
+			style.id = id
+			document.head.appendChild(style)
+		}
+		style.textContent = packages.css
+	}, [packages.css])
+
+	const effectiveKeymap = useMemo(() => {
+		const merged: Keymap = {}
+		for (const [selector, bindings] of Object.entries(packages.keymap)) {
+			merged[selector] = { ...bindings }
+		}
+		for (const [selector, bindings] of Object.entries(keymap)) {
+			merged[selector] = { ...merged[selector], ...bindings }
+		}
+		return merged
+	}, [keymap, packages.keymap])
 
 	const editorPrefs = useMemo(
 		() => ({ ...DEFAULT_EDITOR_PREFERENCES, ...settings.editor }),
@@ -583,7 +647,13 @@ function App(): React.JSX.Element {
 			} },
 			{ id: 'history:init', title: 'Initialize history', category: 'History', when: (c) => c.vaultOpen, run: () => {
 				void window.voidnotes.history.init().then(() => refresh()).catch((err) => fail(String(err)))
-			} }
+			} },
+			...packages.commands.map((command): Command => ({
+				id: command.id,
+				title: command.title,
+				category: command.category ?? 'Plugin',
+				run: () => { void runCommand(command.run, commandContext) }
+			}))
 		]
 		return registerCommands(commands)
 	})
@@ -592,7 +662,7 @@ function App(): React.JSX.Element {
 		function onKeyDown(event: KeyboardEvent): void {
 			if (event.defaultPrevented) return
 			const target = event.target instanceof Element ? event.target : document.body
-			const id = resolveCommand(keymap, strokeFromEvent(event), matchedSelectors(target, keymap))
+			const id = resolveCommand(effectiveKeymap, strokeFromEvent(event), matchedSelectors(target, effectiveKeymap))
 			if (!id || !getCommand(id)) return
 			event.preventDefault()
 			event.stopPropagation()
@@ -602,14 +672,14 @@ function App(): React.JSX.Element {
 		}
 		document.addEventListener('keydown', onKeyDown, true)
 		return () => document.removeEventListener('keydown', onKeyDown, true)
-	}, [keymap, commandContext])
+	}, [effectiveKeymap, commandContext])
 
 	const paletteItems = useMemo<PaletteItem[]>(() => {
 		if (palette === null) return []
 		const available = listCommands(commandContext)
 		if (palette === 'bindings') {
 			const rows: PaletteItem[] = []
-			for (const [selector, bindings] of Object.entries(keymap)) {
+			for (const [selector, bindings] of Object.entries(effectiveKeymap)) {
 				for (const [stroke, id] of Object.entries(bindings)) {
 					if (id === 'unset!') continue
 					const title = available.find((command) => command.id === id)?.title ?? id
@@ -620,7 +690,7 @@ function App(): React.JSX.Element {
 		}
 		if (palette === 'commands') {
 			return available.map((command) => {
-				const first = bindingsFor(keymap, command.id)[0]
+				const first = bindingsFor(effectiveKeymap, command.id)[0]
 				return { id: command.id, label: command.title, detail: command.category, hint: first ? formatKeystroke(first.stroke) : undefined }
 			})
 		}
@@ -635,7 +705,7 @@ function App(): React.JSX.Element {
 			return searchResults.map((note) => ({ id: note.path, label: note.title, detail: note.notebook || note.excerpt }))
 		}
 		return notes.map((note) => ({ id: note.path, label: note.title, detail: note.notebook || 'Vault root' }))
-	}, [palette, commandContext, keymap, notebooks, allTags, templates, searchResults, notes])
+	}, [palette, commandContext, effectiveKeymap, notebooks, allTags, templates, searchResults, notes])
 
 	function pick(item: PaletteItem): void {
 		setPalette(null)
@@ -935,6 +1005,22 @@ function App(): React.JSX.Element {
 					tagColors={tagColors}
 					notebookIcons={notebookIcons}
 					serverError={serverError}
+					packages={packageList}
+					registryThemes={registryThemes}
+					onImportTheme={(id) => {
+						void window.voidnotes.themes.import(id).catch((err) => fail(String(err)))
+					}}
+					onInstallPackage={() => {
+						void window.voidnotes.packages.install().catch((err) => fail(String(err)))
+					}}
+					onUninstallPackage={(id) => {
+						void window.voidnotes.packages.uninstall(id).catch((err) => fail(String(err)))
+					}}
+					onTogglePackage={(id, enabled) => {
+						const current = settings.disabledPackages ?? []
+						const next = enabled ? current.filter((item) => item !== id) : [...new Set([...current, id])]
+						updateSettings({ disabledPackages: next })
+					}}
 					onUpdate={updateSettings}
 					onOpenConfigFolder={() => {
 						void window.voidnotes.settings.openConfigFolder().catch((err) => fail(String(err)))
