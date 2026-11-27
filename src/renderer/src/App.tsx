@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ListContext, NoteMeta, PackageContributions, PackageInfo, RegistryTheme, Settings, SortOrder, ViewMode } from '../../shared/types'
+import type { ListContext, NoteMeta, SortOrder, ViewMode } from '../../shared/types'
 import { DEFAULT_EDITOR_PREFERENCES } from '../../shared/types'
-import { resolveCommand, strokeFromEvent, type Keymap } from '../../shared/keymap'
+import { resolveCommand, strokeFromEvent } from '../../shared/keymap'
 import {
 	getCommand,
 	recordRecent,
@@ -17,6 +17,8 @@ import { contextNotes, rangeSelection, searchNotes, sortNotes, splitPinned } fro
 import { buildCommands } from './app-commands'
 import { buildPaletteItems } from './palette-items'
 import { Viewer } from './Viewer'
+import { useIntegrations } from './useIntegrations'
+import { usePreferences } from './usePreferences'
 import { useTheme } from './useTheme'
 import { useVault } from './useVault'
 import { Palette, type PaletteItem, type PaletteMode } from './Palette'
@@ -37,8 +39,6 @@ const PALETTE_TITLES: Record<PaletteMode, string> = {
 }
 
 function App(): React.JSX.Element {
-	const [settings, setSettings] = useState<Settings>({})
-	const [paths, setPaths] = useState({ settings: '', keymap: '' })
 	const [error, setError] = useState<string | null>(null)
 	const [saving, setSaving] = useState(false)
 	const [pendingDelete, setPendingDelete] = useState<{ message: string; action: () => void } | null>(null)
@@ -53,13 +53,8 @@ function App(): React.JSX.Element {
 	const [liveBody, setLiveBody] = useState('')
 	const [previewBody, setPreviewBody] = useState<{ path: string; body: string }>({ path: '', body: '' })
 	const [readOnlyBody, setReadOnlyBody] = useState<{ path: string; body: string }>({ path: '', body: '' })
-	const [keymap, setKeymap] = useState<Keymap>({})
-	const [packages, setPackages] = useState<PackageContributions>({ themes: [], css: '', keymap: {}, commands: [] })
-	const [packageList, setPackageList] = useState<PackageInfo[]>([])
-	const [registryThemes, setRegistryThemes] = useState<RegistryTheme[]>([])
 	const [palette, setPalette] = useState<PaletteMode | null>(null)
 	const [preferencesOpen, setPreferencesOpen] = useState(false)
-	const [serverError, setServerError] = useState('')
 	const [historyOpen, setHistoryOpen] = useState(false)
 	const [floating, setFloating] = useState(false)
 	const [distractionFree, setDistractionFree] = useState(false)
@@ -91,79 +86,13 @@ function App(): React.JSX.Element {
 		return () => window.removeEventListener('beforeunload', onBeforeUnload)
 	}, [saving])
 
+	const fail = useCallback((message: string | null): void => setError(message), [])
+	const { settings, paths, updateSettings, resetSettings } = usePreferences(fail)
 	const viewMode: ViewMode = settings.viewMode ?? 'split'
 
-	const fail = useCallback((message: string | null): void => setError(message), [])
-
 	const { vault, setVault, notes, trashed, templates, tagColors, notebookIcons, refresh, setTagColor, setNotebookIcon } = useVault(fail)
+	const { packages, packageList, registryThemes, serverError, effectiveKeymap } = useIntegrations(fail)
 
-	const updateSettings = useCallback(
-		(patch: Partial<Settings>): void => {
-			setSettings((current) => ({ ...current, ...patch }))
-			void window.voidnotes.settings.update(patch).then(setSettings).catch((err) => fail(String(err)))
-		},
-		[fail]
-	)
-
-	useEffect(() => {
-		const disposed = false
-		void window.voidnotes.settings.get().then((value) => {
-			if (!disposed) setSettings(value)
-		})
-		void window.voidnotes.settings.path().then((value) => {
-			if (!disposed) setPaths((current) => ({ ...current, settings: value }))
-		})
-		void window.voidnotes.keymap.path().then((value) => {
-			if (!disposed) setPaths((current) => ({ ...current, keymap: value }))
-		})
-	}, [refresh])
-
-	useEffect(() => window.voidnotes.server.onError((message) => setServerError(message)), [])
-
-	useEffect(() => {
-		let disposed = false
-		void window.voidnotes.keymap.get().then((map) => {
-			if (!disposed) setKeymap(map)
-		})
-		const unsubscribe = window.voidnotes.keymap.onChanged((map) => {
-			if (!disposed) setKeymap(map)
-		})
-		return () => {
-			disposed = true
-			unsubscribe()
-		}
-	}, [])
-
-	useEffect(() => {
-		let disposed = false
-		const reload = (): void => {
-			void Promise.all([
-				window.voidnotes.packages.load(),
-				window.voidnotes.packages.list()
-			]).then(([contributions, installed]) => {
-				if (!disposed) {
-					setPackages(contributions)
-					setPackageList(installed)
-				}
-			}).catch((err: unknown) => fail(String(err)))
-		}
-		reload()
-		const unsubscribe = window.voidnotes.packages.onChanged(reload)
-		return () => {
-			disposed = true
-			unsubscribe()
-		}
-	}, [fail])
-
-	useEffect(() => {
-		let disposed = false
-		void window.voidnotes.themes.list().then((themes) => {
-			if (!disposed) setRegistryThemes(themes)
-		}).catch(() => {
-			// Catalog is optional; installed packages still work offline.
-		})
-		return () => { disposed = true }
-	}, [])
 
 	useEffect(() => {
 		if (!vault || startupHandled.current) return
@@ -185,17 +114,6 @@ function App(): React.JSX.Element {
 	}, [vault, updateSettings, refresh, fail])
 
 	useTheme(settings, packages)
-
-	const effectiveKeymap = useMemo(() => {
-		const merged: Keymap = {}
-		for (const [selector, bindings] of Object.entries(packages.keymap)) {
-			merged[selector] = { ...bindings }
-		}
-		for (const [selector, bindings] of Object.entries(keymap)) {
-			merged[selector] = { ...merged[selector], ...bindings }
-		}
-		return merged
-	}, [keymap, packages.keymap])
 
 	const editorPrefs = useMemo(
 		() => ({ ...DEFAULT_EDITOR_PREFERENCES, ...settings.editor }),
@@ -804,9 +722,7 @@ function App(): React.JSX.Element {
 					onOpenConfigFolder={() => {
 						void window.voidnotes.settings.openConfigFolder().catch((err) => fail(String(err)))
 					}}
-					onResetSettings={() => {
-						void window.voidnotes.settings.reset().then((next) => setSettings(next)).catch((err) => fail(String(err)))
-					}}
+					onResetSettings={() => void resetSettings()}
 					onResetKeymap={() => {
 						void window.voidnotes.keymap.reset().catch((err) => fail(String(err)))
 					}}
