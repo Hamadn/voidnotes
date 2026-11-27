@@ -13,12 +13,13 @@ import {
 } from './commands'
 import type { EditorApi } from './Editor'
 import { matchedSelectors } from './keymap-dom'
-import { contextNotes, rangeSelection, searchNotes, sortNotes, splitPinned } from './list'
+import { contextNotes, searchNotes, sortNotes, splitPinned } from './list'
 import { buildCommands } from './app-commands'
 import { buildPaletteItems } from './palette-items'
 import { Viewer } from './Viewer'
 import { useIntegrations } from './useIntegrations'
 import { usePreferences } from './usePreferences'
+import { useSelection } from './useSelection'
 import { useTheme } from './useTheme'
 import { useVault } from './useVault'
 import { Palette, type PaletteItem, type PaletteMode } from './Palette'
@@ -47,9 +48,6 @@ function App(): React.JSX.Element {
 	const [context, setContext] = useState<ListContext>({ kind: 'all' })
 	const [query, setQuery] = useState('')
 	const [searchResults, setSearchResults] = useState<NoteMeta[]>([])
-	const [selectedPath, setSelectedPath] = useState<string | null>(null)
-	const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set())
-	const [anchorPath, setAnchorPath] = useState<string | null>(null)
 	const [liveBody, setLiveBody] = useState('')
 	const [previewBody, setPreviewBody] = useState<{ path: string; body: string }>({ path: '', body: '' })
 	const [readOnlyBody, setReadOnlyBody] = useState<{ path: string; body: string }>({ path: '', body: '' })
@@ -71,9 +69,9 @@ function App(): React.JSX.Element {
 	const previewApi = useRef<PreviewApi | null>(null)
 	const searchRef = useRef<HTMLInputElement | null>(null)
 	const syncLock = useRef(false)
+	const displayRef = useRef<NoteMeta[]>([])
 	const startupParams = useRef(window.voidnotes.windows.params())
 	const startupHandled = useRef(false)
-	const noteHistory = useRef<{ entries: string[]; index: number }>({ entries: [], index: -1 })
 
 	// A native window close goes through beforeunload in the renderer.
 	useEffect(() => {
@@ -91,6 +89,7 @@ function App(): React.JSX.Element {
 	const viewMode: ViewMode = settings.viewMode ?? 'split'
 
 	const { vault, setVault, notes, trashed, templates, tagColors, notebookIcons, refresh, setTagColor, setNotebookIcon } = useVault(fail)
+	const { selectedPath, setSelectedPath, selectedRows, setSelectedRows, navigateHistory, seedHistory, chooseContext, closeNote, openNote, moveSelection, selectRow } = useSelection({ setContext, setQuery, displayRef })
 	const { packages, packageList, registryThemes, serverError, effectiveKeymap } = useIntegrations(fail)
 
 
@@ -107,11 +106,11 @@ function App(): React.JSX.Element {
 				setSelectedRows(new Set([created.path]))
 			}).catch((err) => fail(String(err)))
 		} else if (params.notePath) {
-			noteHistory.current = { entries: [params.notePath], index: 0 }
+			seedHistory(params.notePath)
 			setSelectedPath(params.notePath)
 			setSelectedRows(new Set([params.notePath]))
 		}
-	}, [vault, updateSettings, refresh, fail])
+	}, [vault, updateSettings, refresh, fail, setSelectedPath, setSelectedRows, seedHistory])
 
 	useTheme(settings, packages)
 
@@ -232,6 +231,8 @@ function App(): React.JSX.Element {
 		return [...pinned, ...rest]
 	}, [visible, context.kind])
 
+	useEffect(() => { displayRef.current = display }, [display])
+
 	const selectedNote = visible.find((note) => note.path === selectedPath) ?? null
 	const readOnly = selectedNote
 		? selectedNote.path.startsWith('.trash/') || selectedNote.path.startsWith('.vault/')
@@ -294,50 +295,6 @@ function App(): React.JSX.Element {
 		}
 	}, [viewMode, readOnly, selectedPath, notes])
 
-	function selectRow(path: string, event: React.MouseEvent): void {
-		pushHistory(path)
-		setSelectedPath(path)
-		if (event.shiftKey) {
-			setSelectedRows(new Set(rangeSelection(display, anchorPath, path)))
-		} else if (event.metaKey || event.ctrlKey) {
-			const next = new Set(selectedRows)
-			if (next.has(path)) next.delete(path)
-			else next.add(path)
-			setSelectedRows(next)
-			setAnchorPath(path)
-		} else {
-			setSelectedRows(new Set([path]))
-			setAnchorPath(path)
-		}
-	}
-
-	function chooseContext(next: ListContext): void {
-		setContext(next)
-		setSelectedPath(null)
-		setSelectedRows(new Set())
-		setQuery('')
-	}
-
-	function pushHistory(path: string): void {
-		const history = noteHistory.current
-		history.entries = [...history.entries.slice(0, history.index + 1), path]
-		history.index = history.entries.length - 1
-	}
-
-	function navigateHistory(direction: 1 | -1): void {
-		const history = noteHistory.current
-		const target = history.index + direction
-		if (target < 0 || target >= history.entries.length) return
-		history.index = target
-		setSelectedPath(history.entries[target] ?? null)
-		setSelectedRows(new Set(history.entries[target] ? [history.entries[target]] : []))
-	}
-
-	function closeNote(): void {
-		setSelectedPath(null)
-		setSelectedRows(new Set())
-	}
-
 	function openInWindow(notePath?: string, newNote = false): void {
 		void window.voidnotes.windows.open({
 			...(notePath ? { notePath } : {}),
@@ -345,25 +302,6 @@ function App(): React.JSX.Element {
 			simple: true,
 			viewMode
 		}).catch((err) => fail(String(err)))
-	}
-
-	function openNote(path: string): void {
-		chooseContext({ kind: 'all' })
-		pushHistory(path)
-		setSelectedPath(path)
-		setSelectedRows(new Set([path]))
-	}
-
-	function moveSelection(delta: number): void {
-		if (!selectedPath || display.length === 0) return
-		const index = display.findIndex((note) => note.path === selectedPath)
-		if (index < 0) return
-		const next = display[Math.min(display.length - 1, Math.max(0, index + delta))]
-		if (!next) return
-		pushHistory(next.path)
-		setSelectedPath(next.path)
-		setSelectedRows(new Set([next.path]))
-		setAnchorPath(next.path)
 	}
 
 	function cycleAppearance(): void {
