@@ -34,7 +34,15 @@ globalThis.fetch = async (url) => {
 	}
 	if (target.includes('/v2/packages/nord?')) return jsonResponse({
 		metadata: { name: 'Nord', themeAppearance: 'dark', license: 'MIT' },
-		palette: { url: 'https://example.test/nord-palette.json' }
+		palette: { url: 'https://api.inkdrop.app/nord-palette.json' }
+	})
+	if (target.includes('/v2/packages/evil?')) return jsonResponse({
+		metadata: { name: 'Evil', themeAppearance: 'dark' },
+		palette: { url: 'http://127.0.0.1:1/palette.json' }
+	})
+	if (target.includes('/v2/packages/evilhost?')) return jsonResponse({
+		metadata: { name: 'Evil host', themeAppearance: 'dark' },
+		palette: { url: 'https://evil.test/palette.json' }
 	})
 	if (target.includes('nord-palette.json')) return jsonResponse({
 		'--text-color': '#d8dee9',
@@ -94,6 +102,12 @@ check('import returns theme package info', info.id === 'nord' && info.kind === '
 check('imported theme is listed', (await store.list()).some((pkg) => pkg.id === 'nord' && pkg.enabled))
 const saved = JSON.parse(await readFile(join(dir, 'nord', 'palette.json'), 'utf8'))
 check('published palette is saved locally', saved.colors?.['backgroundPrimary'] === '#2e3440' && saved.tags?.length === 14)
+let rejectedUrl = false
+try { await catalog.import('evil') } catch { rejectedUrl = true }
+check('http palette url is rejected', rejectedUrl)
+let rejectedHost = false
+try { await catalog.import('evilhost') } catch { rejectedHost = true }
+check('foreign palette host is rejected', rejectedHost)
 let rejected = false
 try {
 	await catalog.import('../escape')

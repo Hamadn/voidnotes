@@ -100,6 +100,22 @@ export function mapPalette(source: Record<string, unknown>): PackagePalette {
 	return palette
 }
 
+/** Palette URLs are fetched by the main process; pin them to https on the catalog's hosts. */
+function paletteUrl(raw: string): string {
+	let url: URL
+	try {
+		url = new URL(raw)
+	} catch {
+		throw new Error('palette url is invalid')
+	}
+	if (url.protocol !== 'https:') throw new Error('palette url must use https')
+	const host = url.hostname.toLowerCase()
+	if (host !== 'inkdrop.app' && !host.endsWith('.inkdrop.app')) {
+		throw new Error('palette url host is not allowed')
+	}
+	return url.toString()
+}
+
 async function getJSON(url: string): Promise<unknown> {
 	const response = await fetch(url, { headers: HEADERS })
 	if (!response.ok) throw new Error(`theme catalog request failed (HTTP ${response.status})`)
@@ -147,7 +163,7 @@ export class ThemeCatalog {
 		const paletteRef = asRecord(detail['palette'])
 		const url = typeof paletteRef['url'] === 'string' ? paletteRef['url'] : ''
 		if (!url) throw new Error(`theme ${id} has no published palette`)
-		const palette = asRecord(await getJSON(url))
+		const palette = asRecord(await getJSON(paletteUrl(url)))
 		const appearance = meta['themeAppearance'] === 'light' ? 'light' : 'dark'
 		const name = typeof meta['name'] === 'string' ? meta['name'] : id
 		const license = typeof meta['license'] === 'string' ? meta['license'] : undefined

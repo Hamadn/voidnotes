@@ -1,5 +1,6 @@
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { sanitizeCss } from '../shared/css'
 import { parseKeymap } from '../shared/keymap'
 import type {
 	PackageCommand,
@@ -168,7 +169,7 @@ export class PackageStore {
 				continue
 			}
 			for (const file of manifest.styles ?? []) {
-				contributions.css += `${await readFile(join(dir, file), 'utf8')}\n`
+				contributions.css += `${sanitizeCss(await readFile(join(dir, file), 'utf8'))}\n`
 			}
 			if (manifest.keymap) {
 				const map = parseKeymap(await readFile(join(dir, manifest.keymap), 'utf8'))
