@@ -89,6 +89,7 @@ function App(): React.JSX.Element {
 	const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set())
 	const [anchorPath, setAnchorPath] = useState<string | null>(null)
 	const [liveBody, setLiveBody] = useState('')
+	const [previewBody, setPreviewBody] = useState<{ path: string; body: string }>({ path: '', body: '' })
 	const [readOnlyBody, setReadOnlyBody] = useState<{ path: string; body: string }>({ path: '', body: '' })
 	const [keymap, setKeymap] = useState<Keymap>({})
 	const [packages, setPackages] = useState<PackageContributions>({ themes: [], css: '', keymap: {}, commands: [] })
@@ -410,6 +411,24 @@ function App(): React.JSX.Element {
 		? selectedNote.path.startsWith('.trash/') || selectedNote.path.startsWith('.vault/')
 		: false
 	const readOnlyPath = readOnly ? selectedNote?.path ?? null : null
+	const previewOnly = viewMode === 'preview' && !readOnly
+
+	// In preview-only mode the editor is not mounted, so nothing updates liveBody.
+	useEffect(() => {
+		if (!previewOnly || !selectedPath) return
+		let disposed = false
+		const load = (): void => {
+			void window.voidnotes.notes.read(selectedPath).then((content) => {
+				if (!disposed) setPreviewBody({ path: selectedPath, body: content.body })
+			}).catch((err) => fail(String(err)))
+		}
+		load()
+		const unsubscribe = window.voidnotes.notes.onChanged(load)
+		return () => {
+			disposed = true
+			unsubscribe()
+		}
+	}, [previewOnly, selectedPath, fail])
 
 	useEffect(() => {
 		if (!readOnlyPath) return
@@ -924,7 +943,15 @@ function App(): React.JSX.Element {
 							)}
 							{showPreview && (
 								<Preview
-									body={readOnly && readOnlyPath !== null && readOnlyBody.path === readOnlyPath ? readOnlyBody.body : liveBody}
+									body={
+										readOnly && readOnlyPath !== null && readOnlyBody.path === readOnlyPath
+											? readOnlyBody.body
+											: showEditor
+												? liveBody
+												: previewBody.path === selectedNote.path
+													? previewBody.body
+													: ''
+									}
 									notePath={selectedNote.path}
 									notes={notes}
 									showInstructions={showInstructions}
