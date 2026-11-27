@@ -1,23 +1,33 @@
-import { Marked, type Tokens } from 'marked'
+import { Marked, type Renderer, type Tokens } from 'marked'
 import { parseCodeBlockInfo } from './codeblock'
 import { prepareMarkdown } from './markdown'
 import { extractMermaid } from './mermaid'
+import { escapeHtml, safeUrl } from './urls'
 
-/** Escape author-supplied text that ends up inside generated HTML. */
-export function escapeHtml(text: string): string {
-	return text.replace(/[&<>"']/g, (char) => ({
-		'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-	}[char] ?? char))
-}
+export { escapeHtml } from './urls'
 
 /**
  * Markdown author HTML is data, not markup. Generated HTML (YouTube embeds,
  * math, Mermaid) is tokenized by `prepareMarkdown` and restored after parsing,
- * so it is unaffected by this renderer override.
+ * so it is unaffected by these renderer overrides.
  */
 const safeHtml = {
 	html({ text }: Tokens.HTML | Tokens.Tag): string {
 		return escapeHtml(text)
+	},
+	/** `marked` does not sanitize URLs; only allowlist schemes reach the DOM. */
+	link(this: Renderer, token: Tokens.Link): string {
+		const inner = this.parser.parseInline(token.tokens)
+		const href = safeUrl(token.href ?? '', 'link')
+		if (href === null) return inner
+		const title = token.title ? ` title="${escapeHtml(token.title)}"` : ''
+		return `<a href="${href}"${title}>${inner}</a>`
+	},
+	image(token: Tokens.Image): string {
+		const src = safeUrl(token.href ?? '', 'image')
+		if (src === null) return escapeHtml(token.text)
+		const title = token.title ? ` title="${escapeHtml(token.title)}"` : ''
+		return `<img src="${src}" alt="${escapeHtml(token.text)}"${title}>`
 	}
 }
 
