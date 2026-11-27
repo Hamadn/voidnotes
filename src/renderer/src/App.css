@@ -963,6 +963,25 @@ button:focus-visible {
 	white-space: nowrap;
 }
 
+.fatal-error {
+	min-height: 100vh;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 0.75rem;
+	padding: 2rem;
+	text-align: center;
+}
+.fatal-error pre {
+	max-width: 46rem;
+	overflow-x: auto;
+	padding: 0.75rem;
+	border-radius: var(--vn-radius);
+	background: var(--vn-code-bg);
+	color: var(--vn-error);
+}
+
 .modal-backdrop {
 	position: fixed;
 	inset: 0;
