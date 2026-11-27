@@ -5,7 +5,7 @@ import { markdown, markdownKeymap } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
 import { tags as t } from '@lezer/highlight'
 import { basicSetup } from 'codemirror'
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { NOTE_STATUSES, type EditorPreferences, type NoteMeta } from '../../shared/types'
 import { diffReplace, flipTask } from '../../shared/text'
 import {
@@ -321,10 +321,12 @@ function findMatches(doc: string, query: string, sensitive: boolean, regex: bool
 	} catch {
 		return []
 	}
-	return [...doc.matchAll(matcher)].map((match) => ({
-		from: match.index ?? 0,
-		to: (match.index ?? 0) + match[0].length
-	}))
+	const out: FindMatch[] = []
+	for (const match of doc.matchAll(matcher)) {
+		if (out.length >= 1000) break
+		out.push({ from: match.index ?? 0, to: (match.index ?? 0) + match[0].length })
+	}
+	return out
 }
 
 function insertImageMarkdown(view: EditorView, url: string, name: string, from?: number, to?: number): void {
@@ -647,7 +649,10 @@ export function Editor({
 		}
 	}, [apiRef])
 
-	const matches = findMatches(docText, findQuery, caseSensitive, useRegex)
+	const matches = useMemo(
+		() => findMatches(docText, findQuery, caseSensitive, useRegex),
+		[docText, findQuery, caseSensitive, useRegex]
+	)
 
 	function applyEdit(edit: Edit | null): void {
 		const view = viewRef.current
