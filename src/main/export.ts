@@ -31,6 +31,7 @@ export function renderHtml(title: string, bodyHtml: string): string {
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; object-src 'none'; base-uri 'none'; style-src 'unsafe-inline'; img-src data:; frame-src https://www.youtube-nocookie.com https://www.youtube.com">
 <title>${escapeHtml(title)}</title>
 <style>${STYLE}</style>
 </head>

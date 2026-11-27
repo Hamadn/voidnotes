@@ -47,6 +47,7 @@ check('display math renders as a block', await js(`!!document.querySelector('.pr
 check('single newline becomes a break', await js(`!!document.querySelector('.preview p br')`))
 check('youtube link becomes a privacy embed', await js(`document.querySelector('.preview iframe')?.src.includes('youtube-nocookie.com/embed/dQw4w9WgXcQ')`))
 check('CSP allows the youtube frame', await js(`document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content.includes('youtube-nocookie.com')`))
+check('CSP blocks plugins and base hijacking', await js(`(()=>{const c=document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content||''; return c.includes("object-src 'none'") && c.includes("base-uri 'none'") && c.includes("script-src 'self'")})()`))
 check('youtube embed has a fallback link', await js(`document.querySelector('.preview .vn-embed-link')?.href.includes('youtube.com/watch?v=dQw4w9WgXcQ')`))
 check('mermaid block renders as SVG', await js(`!!document.querySelector('.preview .vn-mermaid svg')`))
 
