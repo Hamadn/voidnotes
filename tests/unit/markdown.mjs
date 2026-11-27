@@ -11,6 +11,7 @@ const {
 	youtubeId,
 	youtubeEmbed
 } = await loadModule('markdown', 'src/shared/markdown.ts')
+const { token } = await loadModule('tokens', 'src/shared/tokens.ts')
 
 console.log('line breaks:')
 const broken = applyBreaks([
@@ -39,12 +40,15 @@ check('inline code is skipped', expandEmoji('use `:smile:` here').includes('`:sm
 
 console.log('\nmath:')
 const math = replaceMath('Inline $x^2$ and display $$y^2$$ and:\n\n```math\nz^2\n```\n')
-check('source is replaced with tokens', math.body.includes('@@VN_MATH_0@@') && !math.body.includes('$x^2$'))
-const html = math.restore('<p>@@VN_MATH_0@@</p><p>@@VN_MATH_1@@</p><p>@@VN_MATH_2@@</p>')
+const mathToken = (index) => token(math.nonce, 'MATH', index)
+check('source is replaced with tokens', math.body.includes(mathToken(0)) && !math.body.includes('$x^2$'))
+const html = math.restore(`<p>${mathToken(0)}</p><p>${mathToken(1)}</p><p>${mathToken(2)}</p>`)
 check('math renders as MathML', html.includes('<math') && html.includes('vn-math-block'))
-check('tokens are all restored', !html.includes('@@VN_MATH_'))
+check('tokens are all restored', !html.includes(math.nonce))
 const combined = prepareMarkdown('Line :smile:\nnext $a$\n')
-check('transforms compose', combined.body.includes('😄') && combined.body.includes('@@VN_MATH_0@@'))
+check('transforms compose', combined.body.includes('😄') && combined.body.includes(token(combined.nonce, 'MATH', 0)))
+check('nonces differ between renders', math.nonce !== combined.nonce)
+check('literal old-style token is untouched', combined.restore('<p>@@VN_MATH_0@@</p>') === '<p>@@VN_MATH_0@@</p>')
 
 console.log('\ntable of contents:')
 const toc = tableOfContents([

@@ -1,5 +1,6 @@
 import { nameToEmoji } from 'gemoji'
 import katex from 'katex'
+import { makeNonce, token } from './tokens'
 
 /** Lines that start a block where a single newline is already meaningful. */
 function structural(line: string): boolean {
@@ -72,33 +73,42 @@ export function youtubeId(url: string): string | null {
 	return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null
 }
 
+function embedHtml(id: string): string {
+	return `<div class="vn-embed vn-embed-youtube">` +
+		`<div class="vn-embed-frame"><iframe ` +
+		`src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}" ` +
+		`title="YouTube video" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" ` +
+		`allowfullscreen></iframe></div>` +
+		`<a class="vn-embed-link" href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a>` +
+		`</div>`
+}
+
 /** Turn standalone YouTube links into responsive privacy-enhanced frames. */
 export function youtubeEmbed(body: string): string {
 	return body.split('\n').map((line) => {
 		const id = youtubeId(line.trim())
-		if (!id) return line
-		return `<div class="vn-embed vn-embed-youtube">` +
-			`<div class="vn-embed-frame"><iframe ` +
-			`src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}" ` +
-			`title="YouTube video" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" ` +
-			`allowfullscreen></iframe></div>` +
-			`<a class="vn-embed-link" href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a>` +
-			`</div>`
+		return id ? embedHtml(id) : line
 	}).join('\n')
 }
 
-/** Replace generated embeds with tokens so raw-HTML escaping cannot touch them. */
-export function replaceEmbeds(body: string): MathReplace {
+/**
+ * Replace only the embeds generated in this pass with tokens. Author text that
+ * happens to look like an embed is left alone, so it stays escaped by `marked`.
+ */
+export function embedLinks(body: string, nonce = makeNonce()): MathReplace {
 	const rendered: string[] = []
-	const next = body.replace(/^<div class="vn-embed vn-embed-youtube">[^\n]*<\/div>$/gm, (match) => {
-		return `@@VN_EMBED_${rendered.push(match) - 1}@@`
-	})
+	const next = body.split('\n').map((line) => {
+		const id = youtubeId(line.trim())
+		if (!id) return line
+		return token(nonce, 'EMBED', rendered.push(embedHtml(id)) - 1)
+	}).join('\n')
 	return {
 		body: next,
+		nonce,
 		restore(html: string): string {
 			let result = html
 			for (const [index, value] of rendered.entries()) {
-				result = result.split(`@@VN_EMBED_${index}@@`).join(value)
+				result = result.split(token(nonce, 'EMBED', index)).join(value)
 			}
 			return result
 		}
@@ -107,13 +117,14 @@ export function replaceEmbeds(body: string): MathReplace {
 
 export interface MathReplace {
 	body: string
+	nonce: string
 	restore: (html: string) => string
 }
 
 /** Replace math source with safe tokens, then restore rendered MathML. */
-export function replaceMath(body: string): MathReplace {
+export function replaceMath(body: string, nonce = makeNonce()): MathReplace {
 	const rendered: string[] = []
-	const token = (latex: string, display: boolean): string => {
+	const placeholder = (latex: string, display: boolean): string => {
 		const math = katex.renderToString(latex.trim(), {
 			displayMode: display,
 			throwOnError: false,
@@ -122,17 +133,18 @@ export function replaceMath(body: string): MathReplace {
 		const index = rendered.push(display
 			? `<div class="vn-math-block">${math}</div>`
 			: `<span class="vn-math">${math}</span>`) - 1
-		return `@@VN_MATH_${index}@@`
+		return token(nonce, 'MATH', index)
 	}
-	let next = body.replace(/```math\s*\n([\s\S]*?)\n```/g, (_match, source: string) => token(source, true))
-	next = next.replace(/\$\$([\s\S]+?)\$\$/g, (_match, source: string) => token(source, true))
-	next = next.replace(/\$([^$\n]+)\$/g, (_match, source: string) => token(source, false))
+	let next = body.replace(/```math\s*\n([\s\S]*?)\n```/g, (_match, source: string) => placeholder(source, true))
+	next = next.replace(/\$\$([\s\S]+?)\$\$/g, (_match, source: string) => placeholder(source, true))
+	next = next.replace(/\$([^$\n]+)\$/g, (_match, source: string) => placeholder(source, false))
 	return {
 		body: next,
+		nonce,
 		restore(html: string): string {
 			let result = html
 			for (const [index, value] of rendered.entries()) {
-				result = result.split(`@@VN_MATH_${index}@@`).join(value)
+				result = result.split(token(nonce, 'MATH', index)).join(value)
 			}
 			return result
 		}
@@ -140,11 +152,12 @@ export function replaceMath(body: string): MathReplace {
 }
 
 /** Apply all preview/export transforms in a single pass. */
-export function prepareMarkdown(body: string): MathReplace {
-	const embedded = replaceEmbeds(applyBreaks(youtubeEmbed(body)))
-	const math = replaceMath(expandEmoji(embedded.body))
+export function prepareMarkdown(body: string, nonce = makeNonce()): MathReplace {
+	const embedded = embedLinks(applyBreaks(body), nonce)
+	const math = replaceMath(expandEmoji(embedded.body), nonce)
 	return {
 		body: math.body,
+		nonce,
 		restore(html: string): string {
 			return embedded.restore(math.restore(html))
 		}

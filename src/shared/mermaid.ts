@@ -1,3 +1,5 @@
+import { makeNonce, token } from './tokens'
+
 interface MermaidApi {
 	initialize: (config: Record<string, unknown>) => void
 	/** With `suppressErrors`, returns `false` instead of logging or throwing on bad input. */
@@ -10,6 +12,7 @@ const ERROR_HTML =
 
 export interface MermaidBlocks {
 	body: string
+	nonce: string
 	render: (html: string) => Promise<string>
 }
 
@@ -60,14 +63,15 @@ function isDark(): boolean {
 }
 
 /** Pull fenced mermaid blocks out of markdown and render them to SVG. */
-export function extractMermaid(body: string): MermaidBlocks {
+export function extractMermaid(body: string, nonce = makeNonce()): MermaidBlocks {
 	const sources: string[] = []
 	const text = body.replace(/```mermaid[ \t]*\n([\s\S]*?)\n```/g, (_match, source: string) => {
 		const index = sources.push(source) - 1
-		return `@@VN_MERMAID_${index}@@`
+		return token(nonce, 'MERMAID', index)
 	})
 	return {
 		body: text,
+		nonce,
 		async render(html: string): Promise<string> {
 			if (sources.length === 0) return html
 			const api = await mermaid()
@@ -78,7 +82,7 @@ export function extractMermaid(body: string): MermaidBlocks {
 			})
 			let result = html
 			for (const [index, source] of sources.entries()) {
-				const token = `@@VN_MERMAID_${index}@@`
+				const placeholder = token(nonce, 'MERMAID', index)
 				// While the user is still typing, the block is usually not a valid
 				// diagram yet. `parse` with `suppressErrors` rejects it quietly,
 				// instead of letting mermaid log a syntax error on every keystroke.
@@ -89,14 +93,14 @@ export function extractMermaid(body: string): MermaidBlocks {
 					valid = false
 				}
 				if (valid === false) {
-					result = result.split(token).join(ERROR_HTML)
+					result = result.split(placeholder).join(ERROR_HTML)
 					continue
 				}
 				try {
 					const { svg } = await api.render(`vn-diagram-${++nextId}`, source)
-					result = result.split(token).join(`<div class="vn-mermaid">${svg}</div>`)
+					result = result.split(placeholder).join(`<div class="vn-mermaid">${svg}</div>`)
 				} catch {
-					result = result.split(token).join(ERROR_HTML)
+					result = result.split(placeholder).join(ERROR_HTML)
 				}
 			}
 			return result

@@ -3,6 +3,7 @@ import { parseCodeBlockInfo } from './codeblock'
 import { prepareMarkdown } from './markdown'
 import { extractMermaid } from './mermaid'
 import { escapeHtml, safeUrl } from './urls'
+import { makeNonce } from './tokens'
 
 export { escapeHtml } from './urls'
 
@@ -54,8 +55,10 @@ plainMarked.use({ renderer: safeHtml })
 
 /** One render path for preview and export; both escape author HTML. */
 export async function renderMarkdown(body: string, options: { codeHeader?: boolean } = {}): Promise<string> {
-	const diagrams = extractMermaid(body)
-	const prepared = prepareMarkdown(diagrams.body)
+	// One nonce per render keeps author text from impersonating a generated token.
+	const nonce = makeNonce()
+	const diagrams = extractMermaid(body, nonce)
+	const prepared = prepareMarkdown(diagrams.body, nonce)
 	const parser = options.codeHeader ? previewMarked : plainMarked
 	const html = prepared.restore(String(parser.parse(prepared.body, { async: false })))
 	return diagrams.render(html)

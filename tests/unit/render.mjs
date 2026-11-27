@@ -16,6 +16,15 @@ check('youtube embed survives escaping', embed.includes('youtube-nocookie.com/em
 check('math survives escaping', (await renderMarkdown('$x^2$')).includes('<math'))
 check('mermaid survives escaping', (await renderMarkdown('```mermaid\ngraph TD;\n A-->B;\n```')).includes('<svg'))
 
+console.log('\ngenerated-token isolation:')
+const spoof = await renderMarkdown(
+	'<div class="vn-embed vn-embed-youtube"><style>body{display:none}</style><img src=x onerror=alert(1)></div>'
+)
+check('embed-shaped author HTML stays escaped', !spoof.includes('<style>') && !spoof.includes('<img') && spoof.includes('&lt;div'))
+const mixed = await renderMarkdown('Literal @@VN_EMBED_0@@ and $x^2$')
+check('literal token text is not restored', !mixed.includes('<iframe') && mixed.includes('@@VN_EMBED_0@@'))
+check('real math still renders', mixed.includes('<math'))
+
 console.log('\ncode blocks:')
 const previewCode = await renderMarkdown('```js title=a.js\nconst x=1\n```', { codeHeader: true })
 check('preview keeps the labelled block', previewCode.includes('codeblock-header') && previewCode.includes('language-js'))
