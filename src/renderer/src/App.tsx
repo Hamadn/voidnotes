@@ -59,7 +59,8 @@ function App(): React.JSX.Element {
 	const searchRef = useRef<HTMLInputElement | null>(null)
 	const syncLock = useRef(false)
 	const displayRef = useRef<NoteMeta[]>([])
-	const startupParams = useRef(window.voidnotes.windows.params())
+	const startupParams = useRef<ReturnType<typeof window.voidnotes.windows.params> | null>(null)
+	if (startupParams.current === null) startupParams.current = window.voidnotes.windows.params()
 	const startupHandled = useRef(false)
 
 	// A native window close goes through beforeunload in the renderer.
@@ -85,7 +86,7 @@ function App(): React.JSX.Element {
 	useEffect(() => {
 		if (!vault || startupHandled.current) return
 		startupHandled.current = true
-		const params = startupParams.current
+		const params = startupParams.current ?? {}
 		if (params.simple) setDistractionFree(true)
 		if (params.viewMode) updateSettings({ viewMode: params.viewMode })
 		if (params.newNote) {
