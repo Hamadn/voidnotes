@@ -60,5 +60,9 @@ await js(`document.querySelector('.confirm-dialog button.danger')?.click()`)
 await sleep(350)
 check('trash happens only after confirmation', await js(`window.voidnotes.notes.list().then(ns => ns.length === ${before - 1})`))
 
+console.log('\naccessible names:')
+check('every list control has a label', await js(`[...document.querySelectorAll('.notelist input, .notelist select')].every(e => !!e.getAttribute('aria-label'))`))
+check('status dots expose role and label', await js(`[...document.querySelectorAll('.status-dot')].every(e => e.getAttribute('role') === 'img' && !!e.getAttribute('aria-label'))`))
+
 await app.close()
 summary()

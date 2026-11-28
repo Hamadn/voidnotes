@@ -194,6 +194,7 @@ export function Preview({
 			}
 			host.querySelectorAll<HTMLInputElement>('li input[type="checkbox"]').forEach((box, index) => {
 				box.disabled = false
+				box.setAttribute('aria-label', `Toggle task ${index + 1}`)
 				box.addEventListener('change', () => callbacks.current.onToggleTask(index))
 			})
 			host.querySelectorAll<HTMLImageElement>('img').forEach((image) => {
@@ -334,9 +335,9 @@ export function Preview({
 						}}
 					/>
 					<span className="find-count">{findQuery.trim() && hits.length ? `${findIndex + 1}/${hits.length}` : '0'}</span>
-					<button type="button" onClick={() => setFindIndex((i) => (i - 1 + hits.length) % Math.max(1, hits.length))} disabled={!findQuery.trim() || !hits.length}>↑</button>
-					<button type="button" onClick={() => setFindIndex((i) => (i + 1) % Math.max(1, hits.length))} disabled={!findQuery.trim() || !hits.length}>↓</button>
-					<button type="button" onClick={() => setFindOpen(false)}>×</button>
+					<button type="button" aria-label="Previous match" onClick={() => setFindIndex((i) => (i - 1 + hits.length) % Math.max(1, hits.length))} disabled={!findQuery.trim() || !hits.length}>↑</button>
+					<button type="button" aria-label="Next match" onClick={() => setFindIndex((i) => (i + 1) % Math.max(1, hits.length))} disabled={!findQuery.trim() || !hits.length}>↓</button>
+					<button type="button" aria-label="Close find" onClick={() => setFindOpen(false)}>×</button>
 				</div>
 			)}
 			<div

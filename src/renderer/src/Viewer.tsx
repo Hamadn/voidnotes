@@ -79,6 +79,7 @@ export function Viewer({
 							{renaming ? (
 								<input
 									autoFocus
+									aria-label="Rename note"
 									value={renameDraft}
 									onChange={(event) => setRenameDraft(event.target.value)}
 									onBlur={() => void commitRename()}

@@ -910,12 +910,13 @@ export function Editor({
 						<span className="find-count" title={`${matches.length} matches`}>
 							{regexError ? 'Invalid pattern' : findQuery && matches.length === 0 ? 'No matches' : matches.length > 0 ? `${matchIndex + 1} of ${matches.length}` : '0'}
 						</span>
-						<button type="button" onClick={() => gotoMatch((matchIndex - 1 + matches.length) % matches.length)} disabled={!matches.length}>↑</button>
-						<button type="button" onClick={() => gotoMatch((matchIndex + 1) % matches.length)} disabled={!matches.length}>↓</button>
+						<button type="button" aria-label="Previous match" onClick={() => gotoMatch((matchIndex - 1 + matches.length) % matches.length)} disabled={!matches.length}>↑</button>
+						<button type="button" aria-label="Next match" onClick={() => gotoMatch((matchIndex + 1) % matches.length)} disabled={!matches.length}>↓</button>
 						<button type="button" onClick={replaceOne} disabled={!matches.length}>Replace</button>
 						<button type="button" onClick={replaceAll} disabled={!matches.length}>All</button>
 						<button
 							type="button"
+							aria-label="Match case"
 							className={caseSensitive ? 'active' : ''}
 							onClick={() => setCaseSensitive((on) => !on)}
 						>
@@ -923,12 +924,13 @@ export function Editor({
 						</button>
 						<button
 							type="button"
+							aria-label="Use regular expression"
 							className={useRegex ? 'active' : ''}
 							onClick={() => setUseRegex((on) => !on)}
 						>
 							.*
 						</button>
-						<button type="button" onClick={() => setFindOpen(false)}>×</button>
+						<button type="button" aria-label="Close find" onClick={() => setFindOpen(false)}>×</button>
 					</div>
 				)}
 				{findOpen && regexError && <p className="find-error">{regexError}</p>}

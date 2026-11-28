@@ -134,11 +134,12 @@ export function NoteList({
 				<div className="list-tools">
 					<input
 						ref={searchRef}
+						aria-label="Search these notes"
 						value={query}
 						placeholder="Search these notes"
 						onChange={(event) => onQuery(event.target.value)}
 					/>
-					<select value={sort} onChange={(event) => onSort(event.target.value as SortOrder)}>
+					<select aria-label="Sort notes" value={sort} onChange={(event) => onSort(event.target.value as SortOrder)}>
 						{SORT_ORDERS.map((order) => (
 							<option key={order.value} value={order.value}>
 								{order.label}
@@ -153,6 +154,7 @@ export function NoteList({
 				)}
 				<div className="list-create">
 					<input
+						aria-label="New note title or notebook"
 						value={draft}
 						placeholder="New note — or notebook/title"
 						onChange={(event) => onDraft(event.target.value)}

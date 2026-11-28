@@ -84,5 +84,5 @@ export function PinIcon(props: IconProps): React.JSX.Element {
 }
 
 export function StatusIcon({ status }: { status: string }): React.JSX.Element {
-	return <span className={`status-dot status-${status}`} aria-label={`Status: ${status}`} />
+	return <span role="img" className={`status-dot status-${status}`} aria-label={`Status: ${status}`} />
 }
