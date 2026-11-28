@@ -1,5 +1,5 @@
 // Keystroke parsing, scope resolution and the forward-compatible keys.json store.
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -79,6 +79,14 @@ check('merged keymap is written back', onDisk.body['mod-,'] === 'app:preferences
 await upgraded.reset()
 check('reset restores the defaults', (await readFile(file, 'utf8')).includes('"mod-,"') && !(await readFile(file, 'utf8')).includes('my:custom'))
 upgraded.close()
+section('unreadable keymap')
+const brokenPath = join(dir, 'broken-keys.json')
+await mkdir(brokenPath) // readFile gives EISDIR, not ENOENT
+const broken = new KeymapStore(brokenPath)
+await broken.open()
+check('a non-ENOENT read error never overwrites the file', (await stat(brokenPath)).isDirectory())
+broken.close()
+
 section('bare filename')
 const previousCwd = process.cwd()
 process.chdir(dir)

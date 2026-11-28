@@ -3,7 +3,7 @@ import { lstatSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 
-function isMissing(err: unknown): boolean {
+export function isNotFound(err: unknown): boolean {
 	return err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT'
 }
 
@@ -47,7 +47,7 @@ export function rejectSymlinks(root: string, relPath: string): void {
 				throw new Error(`symlink escapes the vault: ${relPath}`)
 			}
 		} catch (err) {
-			if (isMissing(err)) return
+			if (isNotFound(err)) return
 			throw err
 		}
 	}
