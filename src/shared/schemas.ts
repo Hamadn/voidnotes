@@ -47,14 +47,21 @@ export const FrontmatterPatch = z.unknown()
 	})
 	.pipe(z.record(z.string(), FRONTMATTER_VALUE))
 
+function isSafeRelativePath(value: string): boolean {
+	if (value.includes('\0') || /^[\\/]/.test(value)) return false
+	if (/^[a-zA-Z]:[\\/]/.test(value)) return false
+	return !value.replace(/\\/g, '/').split('/').includes('..')
+}
+
 /** Vault-relative path: reject `..` with either separator, and absolute paths. */
-export const NotePath = z.string().min(1).refine(
-	(value) => {
-		if (value.includes('\0') || value.startsWith('/')) return false
-		return !value.replace(/\\/g, '/').split('/').includes('..')
-	},
-	{ message: 'note path must be vault-relative and must not contain ..' }
-)
+export const NotePath = z.string().min(1).refine(isSafeRelativePath, {
+	message: 'note path must be vault-relative and must not contain ..'
+})
+
+/** Notebook directory: same rules as a note path, but '' means the vault root. */
+export const NotebookPath = z.string().refine((value) => value === '' || isSafeRelativePath(value), {
+	message: 'notebook must be vault-relative and must not contain ..'
+})
 
 /** One parser for every frontmatter write surface (IPC and HTTP). */
 export function parseFrontmatterPatch(raw: unknown): Record<string, unknown> {

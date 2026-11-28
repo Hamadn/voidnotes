@@ -14,7 +14,7 @@ import { LocalServer } from './server'
 import { isAppUrl } from './app-url'
 import { DirectoryCapabilities } from './capabilities'
 import { loadSettings, mergeSettings, saveSettings } from './settings'
-import { asString, MetaKind, MetaValues, NotePath, parseFrontmatterPatch, SettingsPatch } from '../shared/schemas'
+import { asString, MetaKind, MetaValues, NotePath, NotebookPath, parseFrontmatterPatch, SettingsPatch } from '../shared/schemas'
 import type { Settings, WindowOptions } from '../shared/types'
 
 const appFile = join(__dirname, '../renderer/index.html')
@@ -184,23 +184,23 @@ export function registerIpc(
 	secureHandle('notes:search', (_e, query: string) => store?.search(asString(query)) ?? [])
 	secureHandle('notes:read', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.read(relPath).then((raw) => splitNote(raw))
+		return store.read(NotePath.parse(relPath)).then((raw) => splitNote(raw))
 	})
 	secureHandle('notes:write', (_e, relPath: string, body: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.write(asString(relPath), String(body))
+		return store.write(NotePath.parse(relPath), String(body))
 	})
 	secureHandle('notes:create', (_e, notebook: string, title: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.create(asString(notebook), asString(title))
+		return store.create(NotebookPath.parse(notebook), asString(title))
 	})
 	secureHandle('notes:fromTemplate', (_e, templatePath: string, notebook: string, title: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.createFromTemplate(asString(templatePath), asString(notebook), asString(title))
+		return store.createFromTemplate(NotePath.parse(templatePath), NotebookPath.parse(notebook), asString(title))
 	})
 	secureHandle('notes:applyTemplate', (_e, relPath: string, templatePath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.applyTemplate(asString(relPath), asString(templatePath))
+		return store.applyTemplate(NotePath.parse(relPath), NotePath.parse(templatePath))
 	})
 	secureHandle('notes:plan', (_e, projectDir: string, notePath: string) => {
 		if (!store) throw new Error('no vault open')
@@ -208,15 +208,15 @@ export function registerIpc(
 		if (!projectDirs.has(dir)) {
 			throw new Error('choose the project folder in a file dialog first')
 		}
-		return store.createPlan(dir, asString(notePath))
+		return store.createPlan(dir, NotePath.parse(notePath))
 	})
 	secureHandle('notes:trash', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.trash(asString(relPath))
+		return store.trash(NotePath.parse(relPath))
 	})
 	secureHandle('notes:restore', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.restore(asString(relPath))
+		return store.restore(NotePath.parse(relPath))
 	})
 	secureHandle('notes:emptyTrash', () => store?.emptyTrash() ?? 0)
 	secureHandle('notes:update', (_e, relPath: unknown, raw: unknown) => {
@@ -227,19 +227,19 @@ export function registerIpc(
 	})
 	secureHandle('notes:rename', (_e, relPath: string, title: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.rename(asString(relPath), asString(title))
+		return store.rename(NotePath.parse(relPath), asString(title))
 	})
 	secureHandle('notes:duplicate', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.duplicate(asString(relPath))
+		return store.duplicate(NotePath.parse(relPath))
 	})
 	secureHandle('notes:move', (_e, relPath: string, notebook: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.move(asString(relPath), asString(notebook))
+		return store.move(NotePath.parse(relPath), NotebookPath.parse(notebook))
 	})
 	secureHandle('notes:setPinned', (_e, relPath: string, pinned: boolean) => {
 		if (!store) throw new Error('no vault open')
-		return store.setPinned(asString(relPath), Boolean(pinned))
+		return store.setPinned(NotePath.parse(relPath), Boolean(pinned))
 	})
 
 	function history(): HistoryStore {
@@ -254,7 +254,7 @@ export function registerIpc(
 	}
 
 	secureHandle('export:note', async (_e, relPath: string, format: string) => {
-		const path = asString(relPath)
+		const path = NotePath.parse(relPath)
 		const kind = ['md', 'html', 'pdf'].includes(format) ? format : 'md'
 		const name = await exporter().saveName(path, kind)
 		const filters = kind === 'pdf'
@@ -318,10 +318,10 @@ export function registerIpc(
 	}
 
 	secureHandle('images:save', (_e, notePath: string, bytes: Uint8Array, mime: string) =>
-		images().save(asString(notePath), new Uint8Array(bytes), asString(mime))
+		images().save(NotePath.parse(notePath), new Uint8Array(bytes), asString(mime))
 	)
 	secureHandle('images:read', (_e, notePath: string, src: string) =>
-		images().read(asString(notePath), asString(src))
+		images().read(NotePath.parse(notePath), asString(src))
 	)
 	secureHandle('images:choose', async (_e, notePath: string) => {
 		const options: OpenDialogOptions = {

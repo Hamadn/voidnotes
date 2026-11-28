@@ -2,7 +2,7 @@
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
 
-const { SettingsPatch, FrontmatterPatch, NotePath, MetaKind, MetaValues, asString } =
+const { SettingsPatch, FrontmatterPatch, NotePath, NotebookPath, MetaKind, MetaValues, asString } =
 	await loadModule('schemas', 'src/shared/schemas.ts')
 
 console.log('settings patches:')
@@ -23,7 +23,12 @@ check('backslash traversal is rejected', !NotePath.safeParse('a\\..\\..\\b.md').
 check('mixed-separator traversal is rejected', !NotePath.safeParse('a\\../b.md').success)
 check('absolute path is rejected', !NotePath.safeParse('/etc/passwd').success)
 check('NUL byte is rejected', !NotePath.safeParse('a\0b.md').success)
+check('Windows-style absolute path is rejected', !NotePath.safeParse('C:\\Users\\x\\note.md').success)
+check('leading backslash is rejected', !NotePath.safeParse('\\etc\\passwd').success)
 check('normal path parses', NotePath.safeParse('work/a.md').success)
+check('empty notebook means the vault root', NotebookPath.safeParse('').success)
+check('nested notebook parses', NotebookPath.safeParse('work/deep').success)
+check('notebook traversal is rejected', !NotebookPath.safeParse('..\\escape').success)
 check('meta kind is constrained', !MetaKind.safeParse('trash').success)
 check('non-string meta values are rejected', !MetaValues.safeParse({ a: 1 }).success)
 check('asString rejects numbers', (() => {
