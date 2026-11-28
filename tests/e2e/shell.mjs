@@ -89,7 +89,12 @@ await sleep(120)
 check('cancel keeps the trashed note', await js(`!document.querySelector('.confirm-dialog') && window.voidnotes.notes.listTrash().then(ns => ns.length > 0)`))
 await js(`[...document.querySelectorAll('.viewer-bar button')].find(e=>e.textContent==='Delete forever')?.click()`)
 await sleep(120)
-await clickText('.confirm-dialog button', 'Delete forever')
+// A real mouse press is mousedown first; the backdrop must not close the dialog
+// before the button's click runs the pending action. Keep a gap to let React flush.
+await js(`[...document.querySelectorAll('.confirm-dialog button')].find(e=>e.textContent==='Delete forever')?.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}))`)
+await sleep(150)
+check('mousedown on the confirm button keeps the dialog open', await js(`!!document.querySelector('.confirm-dialog')`))
+await js(`[...document.querySelectorAll('.confirm-dialog button')].find(e=>e.textContent==='Delete forever')?.click()`)
 await sleep(350)
 check('confirm permanently deletes', await js(`window.voidnotes.notes.listTrash().then(ns => ns.length === 0)`))
 

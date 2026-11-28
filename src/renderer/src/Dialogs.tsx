@@ -168,7 +168,12 @@ export function Dialogs({
 				/>
 			)}
 			{pendingDelete && (
-				<div className="modal-backdrop" onMouseDown={() => setPendingDelete(null)}>
+				<div className="modal-backdrop" onMouseDown={(event) => {
+					// A mousedown on either button bubbles here. Only close when the
+					// backdrop itself was pressed, or the confirm button unmounts
+					// before its click event can run the pending action.
+					if (event.target === event.currentTarget) setPendingDelete(null)
+				}}>
 					<div
 						className="confirm-dialog"
 						role="alertdialog"
