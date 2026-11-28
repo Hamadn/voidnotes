@@ -1,5 +1,6 @@
 // Package manifests, validation, contributions, install/uninstall and path safety.
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
@@ -97,6 +98,25 @@ try {
 	traversalRejected = true
 }
 check('traversal in manifest id is rejected', traversalRejected)
+await writePackage(source, 'minimal', {
+	id: 'minimal', name: 'Minimal', version: '1.0.0', kind: 'plugin',
+	commands: [{ id: 'minimal:go', title: 'Minimal go', run: 'app:preferences' }]
+})
+await writeFile(join(source, 'minimal', 'scratch.txt'), 'do not install')
+await store.install(join(source, 'minimal'))
+check('unreferenced files are not installed', !existsSync(join(dir, 'minimal', 'scratch.txt')))
+await writePackage(source, 'symlinked', {
+	id: 'symlinked', name: 'Symlinked', version: '1.0.0', kind: 'plugin', keymap: 'keymap.json'
+})
+await writeFile(join(source, 'outside.json'), '{"body":{}}')
+await symlink(join(source, 'outside.json'), join(source, 'symlinked', 'keymap.json'))
+let symlinkRejected = false
+try {
+	await store.install(join(source, 'symlinked'))
+} catch {
+	symlinkRejected = true
+}
+check('referenced symlinks are rejected', symlinkRejected && !existsSync(join(dir, 'symlinked', 'keymap.json')))
 await writeFile(settingsFile, `${JSON.stringify({ theme: 'mint', disabledPackages: ['installed'] }, null, 2)}\n`)
 await store.uninstall('mint')
 const after = JSON.parse(await readFile(settingsFile, 'utf8'))

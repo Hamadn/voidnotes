@@ -1,5 +1,6 @@
-import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { rejectSymlinks } from './fs'
 import { sanitizeCss } from '../shared/css'
 import { parseKeymap } from '../shared/keymap'
 import type {
@@ -112,6 +113,7 @@ export class PackageStore {
 		]
 		for (const file of files) {
 			if (!relativeFile(file)) throw new Error(`invalid file path: ${file}`)
+			rejectSymlinks(dir, file)
 			await readFile(join(dir, file), 'utf8')
 		}
 	}
@@ -207,7 +209,20 @@ export class PackageStore {
 		} catch (err) {
 			if (!(err instanceof Error && 'code' in err && err.code === 'ENOENT')) throw err
 		}
-		await cp(source, target, { recursive: true })
+		// Copy only the manifest and files it references. A source tree can
+		// contain editor scratch files (or symlinks) that must never be installed.
+		const referenced = [
+			...(manifest.palette ? [manifest.palette] : []),
+			...(manifest.keymap ? [manifest.keymap] : []),
+			...(manifest.styles ?? [])
+		]
+		for (const rel of [MANIFEST, ...referenced]) {
+			rejectSymlinks(source, rel)
+			const data = await readFile(join(source, rel))
+			const destination = join(target, rel)
+			await mkdir(dirname(destination), { recursive: true })
+			await writeFile(destination, data)
+		}
 		const settings = loadSettings(this.settingsFile)
 		const disabled = (settings.disabledPackages ?? []).filter((id) => id !== manifest.id)
 		saveSettings(this.settingsFile, { ...settings, disabledPackages: disabled })
