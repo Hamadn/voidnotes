@@ -132,5 +132,15 @@ const [raceA, raceB] = await Promise.all([
 check('concurrent creates get distinct paths', raceA.path !== raceB.path, `${raceA.path} / ${raceB.path}`)
 check('both concurrent notes exist', ex(`${root}/${raceA.path}`) && ex(`${root}/${raceB.path}`))
 
+console.log('\nself-write bookkeeping:')
+store.selfWrites.clear()
+for (let i = 0; i < 20; i++) store.selfWrites.set(`${root}/old-${i}.md`, Date.now() - 5000)
+store.markSelfWrite(`${root}/fresh.md`)
+check(
+	'expired self-write markers are pruned',
+	store.selfWrites.size === 1 && store.selfWrites.has(`${root}/fresh.md`),
+	`size=${store.selfWrites.size}`
+)
+
 store.close()
 summary()

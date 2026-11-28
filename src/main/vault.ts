@@ -397,7 +397,13 @@ export class VaultStore {
 	}
 
 	private markSelfWrite(absPath: string): void {
-		this.selfWrites.set(absPath, Date.now())
+		const now = Date.now()
+		// Markers are only read when a matching watcher event arrives, so an
+		// untouched path could keep its entry forever. Sweep on every mark.
+		for (const [path, at] of this.selfWrites) {
+			if (now - at >= SELF_WRITE_WINDOW_MS || path === absPath) this.selfWrites.delete(path)
+		}
+		this.selfWrites.set(absPath, now)
 	}
 
 	private isSelfWrite(absPath: string): boolean {
