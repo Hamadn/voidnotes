@@ -319,18 +319,19 @@ export class VaultStore {
 	async createFromTemplate(templatePath: string, notebook: string, title: string): Promise<NoteMeta> {
 		const raw = await readFile(this.abs(templatePath), 'utf8')
 		const parsed = matter(raw)
-		delete parsed.data['_template']
+		const data = parsed.data as Record<string, unknown>
+		delete data['_template']
 		const today = new Date().toISOString().slice(0, 10)
 		const dir = this.abs(notebook)
 		await mkdir(dir, { recursive: true })
 		// Write the final content once — creating a blank note and immediately
 		// overwriting it doubles the disk I/O and leaves a needless watcher event.
 		const content = matter.stringify(parsed.content, {
-			...parsed.data,
+			...data,
 			title,
 			created: today,
 			updated: today,
-			status: parsed.data['status'] ?? 'active',
+			status: data['status'] ?? 'active',
 			template: templatePath
 		})
 		const at = await uniqueWrite(dir, slugifyFilename(title), content, (candidate) => this.markSelfWrite(candidate))

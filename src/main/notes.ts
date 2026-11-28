@@ -102,7 +102,9 @@ function asDateString(value: unknown): string | undefined {
 
 /** Build NoteMeta from a note's raw file content plus its stat times. */
 export function buildNoteMeta(relPath: string, raw: string, born: Date, modified: Date): NoteMeta {
-	const { data, content } = matter(raw)
+	const parsed = matter(raw)
+	const data = parsed.data as Record<string, unknown>
+	const content = parsed.content
 	const fileName = relPath.split('/').pop() ?? relPath
 	const fallbackTitle = fileName.replace(/\.md$/i, '')
 	const title =

@@ -175,7 +175,7 @@ function useBrowserAgentForYouTube(): void {
 	})
 }
 
-app.whenReady().then(() => {
+void app.whenReady().then(() => {
 	useBrowserAgentForYouTube()
 	shutdown = registerIpc(
 		() => BrowserWindow.getFocusedWindow() ?? getMainWindow(),
@@ -187,7 +187,7 @@ app.whenReady().then(() => {
 	app.on('activate', () => {
 		if (BrowserWindow.getAllWindows().length === 0) createWindow()
 	})
-})
+}).catch((err: unknown) => console.error('[voidnotes] startup failed', err))
 
 app.on('window-all-closed', () => {
 	if (process.platform !== 'darwin') app.quit()

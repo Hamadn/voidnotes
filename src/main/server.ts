@@ -104,7 +104,7 @@ function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
 					? parsed as Record<string, unknown>
 					: {})
 			} catch (err) {
-				reject(err)
+				reject(err instanceof Error ? err : new Error(String(err)))
 			}
 		})
 		req.on('error', reject)

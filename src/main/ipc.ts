@@ -358,7 +358,7 @@ export function registerIpc(
 		!(IPC_INVOKE_CHANNELS as readonly string[]).includes(channel)
 	)
 	if (missing.length || extra.length) {
-		throw new Error(`IPC channel drift: missing [${missing}], extra [${extra}]`)
+		throw new Error(`IPC channel drift: missing ${JSON.stringify(missing)}, extra ${JSON.stringify(extra)}`)
 	}
 	if (![...sentEvents].every((channel) => isEventChannel(channel))) {
 		throw new Error('IPC event channel drift')

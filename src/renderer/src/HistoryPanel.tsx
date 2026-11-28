@@ -150,7 +150,7 @@ export function HistoryPanel({ note, onClose, onRestored, onError }: HistoryPane
 								<p>This vault has no revision history yet.</p>
 								<button type="button" disabled={busy} onClick={() => void run(async () => {
 									await window.voidnotes.history.init()
-									await refresh()
+									refresh()
 								})}>Initialize history</button>
 							</div>
 						)}
@@ -213,7 +213,7 @@ export function HistoryPanel({ note, onClose, onRestored, onError }: HistoryPane
 						disabled={busy || !status?.repo || !status?.dirty}
 						onClick={() => void run(async () => {
 							await window.voidnotes.history.snapshot()
-							await refresh()
+							refresh()
 						})}
 					>Snapshot now</button>
 				</div>

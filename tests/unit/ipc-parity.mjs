@@ -28,6 +28,12 @@ check('print window declares safe web preferences', [
 	'nodeIntegration: false', 'contextIsolation: true', 'sandbox: true', 'webSecurity: true'
 ].every((option) => printSource.includes(option)))
 
+section('lint and CI')
+const lintConfig = await readFile(join(root, 'eslint.config.js'), 'utf8')
+check('lint is type-aware and checks security rules',
+	lintConfig.includes('recommendedTypeChecked') && lintConfig.includes('eslint-plugin-security') &&
+	lintConfig.includes('no-floating-promises'))
+
 section('setup guide')
 const setup = await readFile(join(root, 'setup.md'), 'utf8')
 check('setup documents install, checks and vault layout',

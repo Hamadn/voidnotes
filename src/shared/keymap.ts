@@ -211,7 +211,7 @@ export function parseKeymap(text: string): Keymap {
 			throw new Error(`scope ${selector} must be an object`)
 		}
 		const scope: Record<string, string> = Object.create(null) as Record<string, string>
-		for (const [stroke, command] of Object.entries(bindings)) {
+		for (const [stroke, command] of Object.entries(bindings as Record<string, unknown>)) {
 			if (UNSAFE_KEYS.has(stroke)) throw new Error(`unsafe stroke name: ${stroke}`)
 			if (typeof command !== 'string') throw new Error(`${selector} ${stroke} must map to a command`)
 			scope[stroke] = command
