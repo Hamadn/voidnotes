@@ -129,6 +129,17 @@ check('delete moves the note to trash', (await call(`/notes/${createdPath}`, { m
 check('trashed note is gone from the list', !(await call('/notes')).data.some((n) => n.path === createdPath))
 check('trash contains the note', (await store.listTrash()).some((n) => n.path.includes(createdPath.split('/').pop())))
 
+console.log('\nfrontmatter validation:')
+check('prototype key is rejected over HTTP', (await call('/notes/work/note.md', {
+	method: 'PUT',
+	body: { frontmatter: JSON.parse('{"__proto__":{"polluted":true}}') }
+})).status === 400)
+check('nested value is rejected over HTTP', (await call('/notes/work/note.md', {
+	method: 'PUT',
+	body: { frontmatter: { title: { nested: true } } }
+})).status === 400)
+check('rejected patch left the note intact', (await call('/notes/work/note.md')).data.frontmatter.title === 'Alpha note')
+
 console.log('\nrate limit:')
 let rateLimited = false
 for (let i = 0; i < 150 && !rateLimited; i++) {

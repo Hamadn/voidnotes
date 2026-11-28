@@ -13,7 +13,7 @@ import { ThemeCatalog } from './theme-catalog'
 import { LocalServer } from './server'
 import { DirectoryCapabilities } from './capabilities'
 import { loadSettings, saveSettings } from './settings'
-import { asString, FrontmatterPatch, MetaKind, MetaValues, NotePath, SettingsPatch } from '../shared/schemas'
+import { asString, MetaKind, MetaValues, NotePath, parseFrontmatterPatch, SettingsPatch } from '../shared/schemas'
 import type { Settings, WindowOptions } from '../shared/types'
 
 /**
@@ -202,7 +202,7 @@ export function registerIpc(
 	ipcMain.handle('notes:update', (_e, relPath: unknown, raw: unknown) => {
 		if (!store) throw new Error('no vault open')
 		const path = NotePath.parse(relPath)
-		const patch = FrontmatterPatch.parse(raw)
+		const patch = parseFrontmatterPatch(raw)
 		return store.updateFrontmatter(path, patch)
 	})
 	ipcMain.handle('notes:rename', (_e, relPath: string, title: string) => {

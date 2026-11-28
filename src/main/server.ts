@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname } from 'node:path'
 import { splitNote } from './notes'
+import { parseFrontmatterPatch } from '../shared/schemas'
 import type { VaultStore } from './vault'
 import type { LocalServerSettings, NoteMeta, Settings } from '../shared/types'
 
@@ -21,16 +22,18 @@ const RATE_WINDOW_MS = 60_000
 const RATE_LIMIT = 120
 const requestTimes = new Map<string, number[]>()
 
-/** Small token bucket per loopback client; keeps brute force local. */
-function withinRate(remote: string): boolean {
+/** Small token bucket per authenticated user; keeps brute force local. */
+function withinRate(key: string): boolean {
 	const now = Date.now()
-	const recent = (requestTimes.get(remote) ?? []).filter((time) => now - time < RATE_WINDOW_MS)
-	if (recent.length >= RATE_LIMIT) {
-		requestTimes.set(remote, recent)
-		return false
+	for (const [id, times] of requestTimes) {
+		const recent = times.filter((time) => now - time < RATE_WINDOW_MS)
+		if (recent.length === 0) requestTimes.delete(id)
+		else requestTimes.set(id, recent)
 	}
+	const recent = requestTimes.get(key) ?? []
+	if (recent.length >= RATE_LIMIT) return false
 	recent.push(now)
-	requestTimes.set(remote, recent)
+	requestTimes.set(key, recent)
 	return true
 }
 
@@ -208,14 +211,16 @@ export class LocalServer {
 			send(res, 403, { error: 'cross-origin requests are not allowed' })
 			return
 		}
-		if (!withinRate(remote)) {
-			send(res, 429, { error: 'too many requests' })
-			return
-		}
 		const supplied = parseCredentials(req.headers.authorization ?? '')
 		if (!supplied || !sameSecret(supplied.username, credentials.username) || !sameSecret(supplied.password, credentials.password)) {
 			res.setHeader('WWW-Authenticate', 'Basic realm="voidnotes"')
 			send(res, 401, { error: 'unauthorized' })
+			return
+		}
+		// Only authenticated clients consume the bucket, so a local process
+		// cannot starve the MCP server with bogus credentials.
+		if (!withinRate(supplied.username)) {
+			send(res, 429, { error: 'too many requests' })
 			return
 		}
 
@@ -342,17 +347,18 @@ export class LocalServer {
 			send(res, 400, { error: 'body must be a string' })
 			return
 		}
-		if (hasFrontmatter && (
-			!body['frontmatter'] || typeof body['frontmatter'] !== 'object' || Array.isArray(body['frontmatter'])
-		)) {
-			send(res, 400, { error: 'frontmatter must be an object' })
-			return
+		let patch: Record<string, unknown> | null = null
+		if (hasFrontmatter) {
+			try {
+				patch = parseFrontmatterPatch(body['frontmatter'])
+			} catch {
+				send(res, 400, { error: 'frontmatter must contain only safe YAML values' })
+				return
+			}
 		}
 		let note: NoteMeta | null = null
 		if (hasBody) note = await store.write(path, body['body'] as string)
-		if (hasFrontmatter) {
-			note = await store.updateFrontmatter(path, body['frontmatter'] as Record<string, unknown>)
-		}
+		if (patch) note = await store.updateFrontmatter(path, patch)
 		send(res, 200, note)
 	}
 }

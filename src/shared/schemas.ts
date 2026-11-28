@@ -56,6 +56,11 @@ export const NotePath = z.string().min(1).refine(
 	{ message: 'note path must be vault-relative and must not contain ..' }
 )
 
+/** One parser for every frontmatter write surface (IPC and HTTP). */
+export function parseFrontmatterPatch(raw: unknown): Record<string, unknown> {
+	return FrontmatterPatch.parse(raw) as Record<string, unknown>
+}
+
 export const MetaKind = z.enum(['tags', 'notebooks'])
 export const MetaValues = z.record(z.string(), z.string())
 
