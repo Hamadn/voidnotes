@@ -113,17 +113,23 @@ export class ExportStore {
 		const rendered = await renderMarkdown(plain)
 		let html = applyWidths(rendered, widths)
 		const images = new ImageStore(this.root)
-		const sources = [...html.matchAll(/<img\s+src="([^"]+)"/g)].map((match) => match[1] ?? '')
+		const sources = new Set([...html.matchAll(/<img\s+src="([^"]+)"/g)].map((match) => match[1] ?? ''))
+		const inlined = new Map<string, string>()
 		for (const src of sources) {
 			if (/^(?:https?:|data:|blob:)/i.test(src)) continue
 			try {
 				const { mime, base64 } = await images.read(relPath, src)
-				html = html.replace(`src="${src}"`, `src="data:${mime};base64,${base64}"`)
+				inlined.set(src, `data:${mime};base64,${base64}`)
 			} catch (err) {
 				// leave a broken image reference rather than failing the whole export
 				console.error(`[export] cannot inline image ${src}`, err)
 			}
 		}
+		// One pass over all <img> tags: replace() with a string only rewrote the first.
+		html = html.replace(/<img\s+src="([^"]+)"/g, (tag, src: string) => {
+			const data = inlined.get(src)
+			return data ? tag.replace(`src="${src}"`, `src="${data}"`) : tag
+		})
 		return renderHtml(title, html)
 	}
 
