@@ -98,7 +98,12 @@ function embedHtml(id: string): string {
 
 /** Turn standalone YouTube links into responsive privacy-enhanced frames. */
 export function youtubeEmbed(body: string): string {
+	let fence: Fence | null = null
 	return body.split('\n').map((line) => {
+		const opening = inFence(line, fence)
+		const wasFenced = fence !== null
+		fence = opening
+		if (wasFenced || fence !== null) return line
 		const id = youtubeId(line.trim())
 		return id ? embedHtml(id) : line
 	}).join('\n')
@@ -110,7 +115,12 @@ export function youtubeEmbed(body: string): string {
  */
 export function embedLinks(body: string, nonce = makeNonce()): MathReplace {
 	const rendered: string[] = []
+	let fence: Fence | null = null
 	const next = body.split('\n').map((line) => {
+		const opening = inFence(line, fence)
+		const wasFenced = fence !== null
+		fence = opening
+		if (wasFenced || fence !== null) return line
 		const id = youtubeId(line.trim())
 		if (!id) return line
 		return token(nonce, 'EMBED', rendered.push(embedHtml(id)) - 1)

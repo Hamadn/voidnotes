@@ -4,6 +4,7 @@ import { check, summary } from '../helpers/check.mjs'
 
 const {
 	applyBreaks,
+	embedLinks,
 	expandEmoji,
 	replaceMath,
 	prepareMarkdown,
@@ -79,5 +80,11 @@ const embedded = youtubeEmbed('before\nhttps://youtu.be/dQw4w9WgXcQ\nafter\n[lin
 check('standalone link becomes an embed', embedded.includes('youtube-nocookie.com/embed/dQw4w9WgXcQ') && embedded.includes('vn-embed-youtube'))
 check('embed includes a fallback link', embedded.includes('href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"'))
 check('markdown links are left alone', embedded.includes('[link](https://youtu.be/dQw4w9WgXcQ)'))
+const fenced = youtubeEmbed(['```', 'https://youtu.be/dQw4w9WgXcQ', '```'].join('\n'))
+check('standalone links inside fences are not embedded', fenced.includes('https://youtu.be/dQw4w9WgXcQ') && !fenced.includes('youtube-nocookie.com'))
+const fencedEmbed = embedLinks('```\nhttps://youtu.be/dQw4w9WgXcQ\n```\nhttps://youtu.be/dQw4w9WgXcQ')
+check('only the link outside a fence is tokenized', fencedEmbed.body.split('\n')[1] === 'https://youtu.be/dQw4w9WgXcQ' && fencedEmbed.body.includes(token(fencedEmbed.nonce, 'EMBED', 0)))
+const restoredFenced = fencedEmbed.restore(fencedEmbed.body)
+check('only the out-of-fence link becomes an embed', (restoredFenced.match(/vn-embed-youtube/g) ?? []).length === 1 && restoredFenced.includes('https://youtu.be/dQw4w9WgXcQ'))
 
 summary()
