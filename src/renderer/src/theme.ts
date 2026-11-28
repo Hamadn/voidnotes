@@ -231,10 +231,11 @@ export function mergePalette(base: Palette, override: PackagePalette): Palette {
 	}
 }
 
-export function applyPalette(palette: Palette): void {
-	const root = document.documentElement
+/** One source of truth for every --vn-* custom property. */
+export function paletteTokens(palette: Palette): Record<string, string> {
+	const tokens: Record<string, string> = {}
 	const c = palette.colors
-	const set = (name: string, value: string): void => root.style.setProperty(`--vn-${name}`, value)
+	const set = (name: string, value: string): void => { tokens[`--vn-${name}`] = value }
 
 	set('text-primary', c.textPrimary)
 	set('text-secondary', c.textSecondary)
@@ -282,5 +283,21 @@ export function applyPalette(palette: Palette): void {
 	set('font-ui', palette.font.ui)
 	set('font-mono', palette.font.monospace)
 	set('radius', palette.corner.radius)
+	return tokens
+}
+
+/** Fallback stylesheet for first paint, generated from the default palette. */
+export function rootTokenCss(palette: Palette): string {
+	const declarations = Object.entries(paletteTokens(palette))
+		.map(([name, value]) => `${name}: ${value};`)
+		.join(' ')
+	return `:root { ${declarations} }`
+}
+
+export function applyPalette(palette: Palette): void {
+	const root = document.documentElement
+	for (const [name, value] of Object.entries(paletteTokens(palette))) {
+		root.style.setProperty(name, value)
+	}
 	root.dataset['appearance'] = palette.appearance
 }
