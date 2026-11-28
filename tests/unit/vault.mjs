@@ -36,6 +36,8 @@ check('search requires all terms', (await store.search('zebra missing')).length 
 check('search is case-insensitive', (await store.search('ZEBRA')).length === 1)
 await store.write('work/note.md', 'Body replaced with pangolin.\n')
 check('index follows in-app edits', (await store.search('pangolin')).length === 1 && (await store.search('zebra')).length === 0)
+check('case-insensitive title search survives edits', (await store.search('ALPHA')).some((n) => n.path === 'work/note.md'))
+check('case-insensitive body search survives edits', (await store.search('PANGOLIN')).length === 1)
 
 console.log('\nfrontmatter operations:')
 const status = await store.updateFrontmatter('work/note.md', { status: 'completed', pinned: true })

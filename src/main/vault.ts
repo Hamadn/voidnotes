@@ -386,7 +386,8 @@ export class VaultStore {
 		try {
 			const parsed = matter(await readFile(this.abs(relPath), 'utf8'))
 			const title = typeof parsed.data['title'] === 'string' ? parsed.data['title'] : relPath
-			this.index.set(relPath, `${title} ${searchableText(parsed.content)}`)
+			// scanFull() lowercases indexed text; in-app edits must do the same.
+			this.index.set(relPath, `${title} ${searchableText(parsed.content)}`.toLowerCase())
 		} catch {
 			this.index.delete(relPath)
 		}
