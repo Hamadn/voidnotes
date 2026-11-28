@@ -1,5 +1,6 @@
 // Keystroke parsing, scope resolution and the forward-compatible keys.json store.
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
@@ -78,6 +79,18 @@ check('merged keymap is written back', onDisk.body['mod-,'] === 'app:preferences
 await upgraded.reset()
 check('reset restores the defaults', (await readFile(file, 'utf8')).includes('"mod-,"') && !(await readFile(file, 'utf8')).includes('my:custom'))
 upgraded.close()
+section('bare filename')
+const previousCwd = process.cwd()
+process.chdir(dir)
+try {
+	const bare = new KeymapStore('bare-keys.json')
+	await bare.open()
+	check('a bare filename writes into the current directory', existsSync(join(dir, 'bare-keys.json')))
+	bare.close()
+} finally {
+	process.chdir(previousCwd)
+}
+
 await rm(dir, { recursive: true, force: true })
 
 summary()
