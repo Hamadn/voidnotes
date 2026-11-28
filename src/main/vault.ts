@@ -2,7 +2,7 @@ import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import matter from 'gray-matter'
-import { atomicWrite, rejectSymlinks } from './fs'
+import { atomicWrite, isNotFound, rejectSymlinks } from './fs'
 import {
 	applyFrontmatter,
 	buildNoteMeta,
@@ -18,10 +18,6 @@ import type { NoteMeta } from '../shared/types'
 
 const SELF_WRITE_WINDOW_MS = 2000
 const CHANGE_DEBOUNCE_MS = 150
-
-function isNotFound(err: unknown): boolean {
-	return err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT'
-}
 
 /** CodeMirror edits with LF; an untouched CRLF note must still count as unchanged. */
 function sameBody(a: string, b: string): boolean {
@@ -98,7 +94,8 @@ export class VaultStore {
 			return Object.fromEntries(
 				Object.entries(parsed).filter(([, value]) => typeof value === 'string')
 			) as Record<string, string>
-		} catch {
+		} catch (err) {
+			if (!isNotFound(err)) console.error(`[vault] cannot read .vault/${kind}.json`, err)
 			return {}
 		}
 	}
@@ -284,7 +281,8 @@ export class VaultStore {
 		let entries
 		try {
 			entries = await readdir(join(this.root, '.trash'), { withFileTypes: true })
-		} catch {
+		} catch (err) {
+			if (!isNotFound(err)) console.error('[vault] cannot read .trash', err)
 			return 0
 		}
 		let count = 0
@@ -425,7 +423,8 @@ export class VaultStore {
 			const title = typeof parsed.data['title'] === 'string' ? parsed.data['title'] : relPath
 			// scanFull() lowercases indexed text; in-app edits must do the same.
 			this.index.set(relPath, `${title} ${searchableText(parsed.content)}`.toLowerCase())
-		} catch {
+		} catch (err) {
+			console.error(`[vault] cannot index ${relPath}`, err)
 			this.index.delete(relPath)
 		}
 	}

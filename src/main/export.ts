@@ -119,8 +119,9 @@ export class ExportStore {
 			try {
 				const { mime, base64 } = await images.read(relPath, src)
 				html = html.replace(`src="${src}"`, `src="data:${mime};base64,${base64}"`)
-			} catch {
+			} catch (err) {
 				// leave a broken image reference rather than failing the whole export
+				console.error(`[export] cannot inline image ${src}`, err)
 			}
 		}
 		return renderHtml(title, html)

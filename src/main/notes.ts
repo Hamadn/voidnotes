@@ -1,6 +1,7 @@
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join, dirname, extname } from 'node:path'
 import matter from 'gray-matter'
+import { isNotFound } from './fs'
 import { NOTE_STATUSES, type NoteMeta, type NoteStatus } from '../shared/types'
 
 /** Characters Windows (and common sense) forbid in file names. */
@@ -165,7 +166,8 @@ export async function scanFull(root: string): Promise<Array<{ path: string; text
 		let entries
 		try {
 			entries = await readdir(join(root, rel), { withFileTypes: true })
-		} catch {
+		} catch (err) {
+			if (!isNotFound(err)) console.error(`[notes] cannot scan ${rel || '.'}`, err)
 			return // the directory may not exist (`.trash` on a fresh vault)
 		}
 		for (const entry of entries) {
@@ -192,7 +194,8 @@ export async function scanDirectory(root: string, relDir: string): Promise<NoteM
 	let entries
 	try {
 		entries = await readdir(join(root, relDir), { withFileTypes: true })
-	} catch {
+	} catch (err) {
+		if (!isNotFound(err)) console.error(`[notes] cannot scan ${relDir}`, err)
 		return notes // the directory does not exist yet
 	}
 	for (const entry of entries) {

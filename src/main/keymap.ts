@@ -60,8 +60,9 @@ export class KeymapStore {
 				const merged = mergeDefaults(user)
 				this.current = merged
 				if (JSON.stringify(merged) !== JSON.stringify(user)) await this.write(merged)
-			} catch {
+			} catch (err) {
 				// keep the last good map; the file stays untouched for editing
+				console.error('[keymap] invalid keys.json, keeping the previous map', err)
 			}
 		}
 		this.watcher = watch(this.file, { ignoreInitial: true })
@@ -95,8 +96,9 @@ export class KeymapStore {
 			this.current = merged
 			if (JSON.stringify(merged) !== JSON.stringify(user)) await this.write(merged)
 			this.emit()
-		} catch {
+		} catch (err) {
 			// invalid edit — keep the previous map until the user fixes it
+			console.error('[keymap] invalid edit, keeping the previous map', err)
 		}
 	}
 

@@ -79,6 +79,17 @@ await store.writeMeta('notebooks', { work: 'star' })
 check('tag colors round-trip', (await store.readMeta('tags')).work === 'teal')
 check('notebook icons round-trip', (await store.readMeta('notebooks')).work === 'star')
 
+const logged = []
+const originalError = console.error
+console.error = (...args) => logged.push(args.map(String).join(' '))
+try {
+	await writeFile(`${root}/.vault/tags.json`, '{ broken json')
+	const meta = await store.readMeta('tags')
+	check('a malformed meta file is ignored and logged', Object.keys(meta).length === 0 && logged.some((line) => line.includes('tags.json')))
+} finally {
+	console.error = originalError
+}
+
 console.log('\npath safety:')
 await rm(join(root, '..', 'escape'), { recursive: true, force: true })
 const inside = await store.create('work', 'Inside')

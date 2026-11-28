@@ -32,8 +32,9 @@ async function setupNodeDom(): Promise<void> {
 				configurable: true,
 				writable: true
 			})
-		} catch {
+		} catch (err) {
 			// some window properties are not installable on the Node global
+			console.debug(`[mermaid] skipped global ${key}`, err)
 		}
 	}
 	Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true, writable: true })
@@ -94,7 +95,9 @@ export function extractMermaid(body: string, nonce = makeNonce()): MermaidBlocks
 				let valid: unknown = false
 				try {
 					valid = await api.parse(source, { suppressErrors: true })
-				} catch {
+				} catch (err) {
+					// Expected while the user is still typing a diagram.
+					console.debug('[mermaid] parse rejected', err)
 					valid = false
 				}
 				if (valid === false) {
@@ -104,7 +107,8 @@ export function extractMermaid(body: string, nonce = makeNonce()): MermaidBlocks
 				try {
 					const { svg } = await api.render(`vn-diagram-${++nextId}`, source)
 					result = result.split(placeholder).join(`<div class="vn-mermaid">${svg}</div>`)
-				} catch {
+				} catch (err) {
+					console.error('[mermaid] render failed', err)
 					result = result.split(placeholder).join(ERROR_HTML)
 				}
 			}

@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { atomicWriteSync } from './fs'
+import { atomicWriteSync, isNotFound } from './fs'
 import type { Settings } from '../shared/types'
 
 /**
@@ -11,7 +11,8 @@ export function loadSettings(file: string): Settings {
 	try {
 		const parsed = JSON.parse(readFileSync(file, 'utf8'))
 		return typeof parsed === 'object' && parsed !== null ? (parsed as Settings) : {}
-	} catch {
+	} catch (err) {
+		if (!isNotFound(err)) console.error('[settings] cannot read', file, err)
 		return {}
 	}
 }
