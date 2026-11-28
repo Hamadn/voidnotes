@@ -46,14 +46,14 @@ export class VaultStore {
 	}
 
 	open(): void {
-		void this.rebuildIndex()
+		void this.rebuildIndex().catch((err: unknown) => console.error('[vault] index rebuild failed', err))
 		this.watcher = watch(this.root, {
 			ignoreInitial: true,
 			ignored: /(^|[/\\])\./ // dot-dirs: .trash, .git, …
 		})
 		this.watcher.on('all', (_event, absPath) => {
 			if (!this.watcher || this.isSelfWrite(absPath)) return
-			void this.reindexPath(this.rel(absPath))
+			void this.reindexPath(this.rel(absPath)).catch((err: unknown) => console.error('[vault] reindex failed', err))
 			this.scheduleChange()
 		})
 	}

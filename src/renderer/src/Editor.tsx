@@ -570,7 +570,9 @@ export function Editor({
 			if (pendingSaveRef.current) return pendingSaveRef.current
 			if (!dirtyRef.current || !viewRef.current) return Promise.resolve()
 			handlersRef.current.onSavingChange(true)
-			const pending = saveRef.current().finally(() => {
+			const pending = saveRef.current().catch((err: unknown) => {
+				handlersRef.current.onError(String(err))
+			}).finally(() => {
 				pendingSaveRef.current = null
 				handlersRef.current.onSavingChange(false)
 			})

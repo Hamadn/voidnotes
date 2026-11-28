@@ -12,6 +12,11 @@ const geometryTimers = new Map<number, ReturnType<typeof setTimeout>>()
 let mainWindowId: number | null = null
 let nextSlot = 1
 
+// A forgotten .catch() in a watcher or IPC callback must not take down the app.
+process.on('unhandledRejection', (reason) => {
+	console.error('[voidnotes] unhandled rejection', reason)
+})
+
 function getMainWindow(): BrowserWindow | null {
 	if (mainWindowId === null) return null
 	const win = BrowserWindow.fromId(mainWindowId)
@@ -42,7 +47,7 @@ function openExternal(raw: string): void {
 		return
 	}
 	if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:') return
-	void shell.openExternal(url.toString())
+	void shell.openExternal(url.toString()).catch((err: unknown) => console.error('[shell] open failed', err))
 }
 
 const appFile = join(__dirname, '../renderer/index.html')
@@ -125,10 +130,11 @@ function createWindow(options: WindowOptions = {}): BrowserWindow {
 		openExternal(url)
 	})
 
+	const loadError = (err: unknown): void => console.error(`[window ${slot}] load failed`, err)
 	if (process.env['ELECTRON_RENDERER_URL']) {
-		void win.loadURL(process.env['ELECTRON_RENDERER_URL'])
+		void win.loadURL(process.env['ELECTRON_RENDERER_URL']).catch(loadError)
 	} else {
-		void win.loadFile(join(__dirname, '../renderer/index.html'))
+		void win.loadFile(join(__dirname, '../renderer/index.html')).catch(loadError)
 	}
 	console.log(`[voidnotes] window ready (slot ${slot}${simple ? ', simple' : ''})`)
 	return win

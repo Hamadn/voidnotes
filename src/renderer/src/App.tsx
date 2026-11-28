@@ -255,11 +255,11 @@ function App(): React.JSX.Element {
 			event.stopPropagation()
 			void runCommand(id, commandContext).then((ran) => {
 				if (ran) recordRecent(id)
-			})
+			}).catch((err) => fail(String(err)))
 		}
 		document.addEventListener('keydown', onKeyDown, true)
 		return () => document.removeEventListener('keydown', onKeyDown, true)
-	}, [effectiveKeymap, commandContext, palette, preferencesOpen, historyOpen, pendingDelete, templateTitleFor])
+	}, [effectiveKeymap, commandContext, palette, preferencesOpen, historyOpen, pendingDelete, templateTitleFor, fail])
 
 	const paletteItems = useMemo<PaletteItem[]>(
 		() => buildPaletteItems({
@@ -275,7 +275,7 @@ function App(): React.JSX.Element {
 			queueMicrotask(() => {
 				void runCommand(item.id, commandContext).then((ran) => {
 					if (ran) recordRecent(item.id)
-				})
+				}).catch((err) => fail(String(err)))
 			})
 		} else if (palette === 'notebooks') {
 			chooseContext(item.id ? { kind: 'notebook', path: item.id } : { kind: 'all' })

@@ -68,12 +68,12 @@ export class KeymapStore {
 		this.watcher = watch(this.file, { ignoreInitial: true })
 		this.watcher.on('change', () => {
 			if (Date.now() - this.selfWriteAt < SELF_WRITE_WINDOW_MS) return
-			void this.reload()
+			void this.reload().catch((err: unknown) => console.error('[keymap] reload failed', err))
 		})
 	}
 
 	close(): void {
-		void this.watcher?.close()
+		void this.watcher?.close().catch((err: unknown) => console.error('[keymap] watcher close failed', err))
 		this.watcher = null
 	}
 

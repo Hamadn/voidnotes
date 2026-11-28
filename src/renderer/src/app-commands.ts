@@ -117,7 +117,7 @@ export function buildCommands(d: CommandDeps): Command[] {
 			title: `Set status: ${status}`,
 			category: 'Note',
 			when: (c: CommandContext) => c.canEdit,
-			run: () => { if (selectedNote) void window.voidnotes.notes.update(selectedNote.path, { status }).then(() => refresh()) }
+			run: () => { if (selectedNote) void window.voidnotes.notes.update(selectedNote.path, { status }).then(() => refresh()).catch((err) => fail(String(err))) }
 		})),
 		{ id: 'notes:search', title: 'Search all notes', category: 'Notes', when: (c) => c.vaultOpen, run: () => setPalette('search') },
 		{ id: 'notes:select-next', title: 'Select next note', category: 'Notes', when: (c) => c.hasNote, run: () => moveSelection(1) },

@@ -33,10 +33,10 @@ export function useVault(onError: (message: string | null) => void) {
 		let disposed = false
 		void window.voidnotes.vault.meta('tags').then((value) => {
 			if (!disposed) setTagColors(value)
-		})
+		}).catch((err) => onError(String(err)))
 		void window.voidnotes.vault.meta('notebooks').then((value) => {
 			if (!disposed) setNotebookIcons(value)
-		})
+		}).catch((err) => onError(String(err)))
 		void window.voidnotes.vault.get().then((path) => {
 			if (disposed) return
 			setVault(path)

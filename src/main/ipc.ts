@@ -48,7 +48,7 @@ export function registerIpc(
 ): () => void {
 	let store: VaultStore | null = null
 	const keymaps = new KeymapStore(join(dirname(settingsFile), 'keys.json'))
-	void keymaps.open()
+	void keymaps.open().catch((err: unknown) => console.error('[keymap] open failed', err))
 	const packages = new PackageStore(join(dirname(settingsFile), 'packages'), settingsFile)
 	const themeCatalog = new ThemeCatalog(packages)
 	const localServer = new LocalServer(() => store)
@@ -356,8 +356,8 @@ export function registerIpc(
 	)
 
 	return () => {
-		void store?.close()
+		void store?.close().catch((err: unknown) => console.error('[vault] close failed', err))
 		keymaps.close()
-		void localServer.close()
+		void localServer.close().catch((err: unknown) => console.error('[server] close failed', err))
 	}
 }
