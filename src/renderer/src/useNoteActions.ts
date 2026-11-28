@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import type { ListContext, NoteMeta, ViewMode } from '../../shared/types'
 
 export interface NoteActionDeps {
@@ -100,8 +101,8 @@ export function useNoteActions(d: NoteActionDeps) {
 		if (paths.length === 0) return
 		const count = paths.length
 		setPendingDelete({
-			message: count === 1 ? 'Move this note to trash?' : `Move ${count} notes to trash?`,
-			label: 'Move to trash',
+			message: count === 1 ? t('confirm.trash.one') : t('confirm.trash.many', { count }),
+			label: t('confirm.moveToTrash'),
 			action: () => {
 				if (paths.includes(selectedPath ?? '')) setSelectedPath(null)
 				void runOnPaths((path) => window.voidnotes.notes.trash(path), paths)
@@ -114,8 +115,8 @@ export function useNoteActions(d: NoteActionDeps) {
 			const count = trashed.length
 			setPendingDelete({
 				message: count === 1
-					? 'Permanently delete 1 note from trash?'
-					: `Permanently delete ${count} notes from trash?`,
+					? t('confirm.emptyTrash.one')
+					: t('confirm.emptyTrash.many', { count }),
 				action: () => { void runOnPaths(async () => { await window.voidnotes.notes.emptyTrash() }, ['']) }
 			})
 		}).catch((err) => fail(String(err)))

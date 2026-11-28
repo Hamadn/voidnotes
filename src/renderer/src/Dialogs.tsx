@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { t } from '../../shared/i18n'
 import { recentCommands } from './commands'
 import type { ListContext, NoteMeta, PackageInfo, RegistryTheme, Settings } from '../../shared/types'
 import { HistoryPanel } from './HistoryPanel'
@@ -7,13 +8,13 @@ import { Preferences } from './Preferences'
 import { useDialogFocus } from './useDialogFocus'
 
 const PALETTE_TITLES: Record<PaletteMode, string> = {
-	commands: 'Commands',
-	notebooks: 'Go to notebook',
-	tags: 'Go to tag',
-	notes: 'Go to note',
-	templates: 'New from template',
-	search: 'Search all notes',
-	bindings: 'Keybindings'
+	commands: t('palette.commands'),
+	notebooks: t('palette.notebooks'),
+	tags: t('palette.tags'),
+	notes: t('palette.notes'),
+	templates: t('palette.templates'),
+	search: t('palette.search'),
+	bindings: t('palette.bindings')
 }
 
 export interface DialogsProps {
@@ -154,8 +155,8 @@ export function Dialogs({
 					onUninstallPackage={(id) => {
 						setPreferencesOpen(false)
 						setPendingDelete({
-							message: `Uninstall package "${id}"?`,
-							label: 'Uninstall',
+							message: t('confirm.uninstall', { id }),
+							label: t('confirm.uninstall.label'),
 							action: () => { void window.voidnotes.packages.uninstall(id).catch((err) => fail(String(err))) }
 						})
 					}}
@@ -171,16 +172,16 @@ export function Dialogs({
 					onResetSettings={() => {
 						setPreferencesOpen(false)
 						setPendingDelete({
-							message: 'Reset all preferences to defaults?',
-							label: 'Reset',
+							message: t('confirm.resetPreferences'),
+							label: t('confirm.reset.label'),
 							action: () => { void resetSettings() }
 						})
 					}}
 					onResetKeymap={() => {
 						setPreferencesOpen(false)
 						setPendingDelete({
-							message: 'Reset all keybindings to defaults?',
-							label: 'Reset',
+							message: t('confirm.resetKeymap'),
+							label: t('confirm.reset.label'),
 							action: () => { void window.voidnotes.keymap.reset().catch((err) => fail(String(err))) }
 						})
 					}}
@@ -205,12 +206,12 @@ export function Dialogs({
 					>
 						<p>{pendingDelete.message}</p>
 						<div className="dialog-actions">
-							<button type="button" autoFocus onClick={() => setPendingDelete(null)}>Cancel</button>
+							<button type="button" autoFocus onClick={() => setPendingDelete(null)}>{t('confirm.cancel')}</button>
 							<button type="button" className="danger" onClick={() => {
 								const action = pendingDelete.action
 								setPendingDelete(null)
 								action()
-							}}>{pendingDelete.label ?? 'Delete forever'}</button>
+							}}>{pendingDelete.label ?? t('confirm.deleteForever')}</button>
 						</div>
 					</div>
 				</div>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { formatDate, t } from '../../shared/i18n'
 import { createSerializer } from '../../shared/latest'
 import type { HistoryStatus, NoteMeta, Revision } from '../../shared/types'
 import { useDialogFocus } from './useDialogFocus'
@@ -11,11 +12,6 @@ interface HistoryPanelProps {
 }
 
 type Tab = 'diff' | 'version'
-
-function formatDate(iso: string): string {
-	const date = new Date(iso)
-	return Number.isNaN(date.getTime()) ? iso : date.toLocaleString()
-}
 
 function Patch({ text }: { text: string }): React.JSX.Element {
 	return (
@@ -143,18 +139,18 @@ export function HistoryPanel({ note, onClose, onRestored, onError }: HistoryPane
 
 				<div className="history-body">
 					<aside className="history-list">
-						{status === null && <p className="history-empty">Loading…</p>}
-						{status && !status.git && <p className="history-empty">git is not installed.</p>}
+						{status === null && <p className="history-empty">{t('history.loading')}</p>}
+						{status && !status.git && <p className="history-empty">{t('history.noGit')}</p>}
 						{showInit && (
 							<div className="history-empty">
-								<p>This vault has no revision history yet.</p>
+								<p>{t('history.init')}</p>
 								<button type="button" disabled={busy} onClick={() => void run(async () => {
 									await window.voidnotes.history.init()
 									refresh()
-								})}>Initialize history</button>
+								})}>{t('history.initialize')}</button>
 							</div>
 						)}
-						{empty && <p className="history-empty">No revisions for this note.</p>}
+						{empty && <p className="history-empty">{t('history.empty')}</p>}
 						{revisions.map((revision) => (
 							<button
 								type="button"
@@ -182,7 +178,7 @@ export function HistoryPanel({ note, onClose, onRestored, onError }: HistoryPane
 								{tab === 'diff' ? (
 									patch ? <Patch text={patch} /> : <pre className="history-patch">No changes in this commit.</pre>
 								) : (
-									<pre className="history-patch">{version === null ? 'Loading…' : version}</pre>
+									<pre className="history-patch">{version === null ? t('history.loading') : version}</pre>
 								)}
 								<div className="history-restore">
 									{dirty && <p className="history-warning">This note has uncommitted changes — restoring will overwrite them.</p>}
@@ -215,7 +211,7 @@ export function HistoryPanel({ note, onClose, onRestored, onError }: HistoryPane
 							await window.voidnotes.history.snapshot()
 							refresh()
 						})}
-					>Snapshot now</button>
+					>{t('history.snapshot')}</button>
 				</div>
 			</div>
 		</div>
