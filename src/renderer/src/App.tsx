@@ -244,6 +244,9 @@ function App(): React.JSX.Element {
 	useEffect(() => {
 		function onKeyDown(event: KeyboardEvent): void {
 			if (event.defaultPrevented) return
+			// Dialogs own their keyboard interaction; never run global commands
+			// behind an open modal (Escape is handled by the dialog focus hook).
+			if (palette || preferencesOpen || historyOpen || pendingDelete || templateTitleFor) return
 			const target = event.target instanceof Element ? event.target : document.body
 			const id = resolveCommand(effectiveKeymap, strokeFromEvent(event), matchedSelectors(target, effectiveKeymap))
 			if (!id || !getCommand(id)) return
@@ -255,7 +258,7 @@ function App(): React.JSX.Element {
 		}
 		document.addEventListener('keydown', onKeyDown, true)
 		return () => document.removeEventListener('keydown', onKeyDown, true)
-	}, [effectiveKeymap, commandContext])
+	}, [effectiveKeymap, commandContext, palette, preferencesOpen, historyOpen, pendingDelete, templateTitleFor])
 
 	const paletteItems = useMemo<PaletteItem[]>(
 		() => buildPaletteItems({
