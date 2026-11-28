@@ -27,6 +27,13 @@ check('print window declares safe web preferences', [
 	'nodeIntegration: false', 'contextIsolation: true', 'sandbox: true', 'webSecurity: true'
 ].every((option) => printSource.includes(option)))
 
+section('setup guide')
+const setup = await readFile(join(root, 'setup.md'), 'utf8')
+check('setup documents install, checks and vault layout',
+	setup.includes('pnpm install') && setup.includes('pnpm typecheck') && setup.includes('.vault/templates'))
+check('setup has no machine-local reference paths',
+	!setup.includes('npm run') && !setup.includes('Inkdrop Internals') && !setup.includes('Inkdrop Templates'))
+
 section('ipc parity')
 check('main and preload register channels', handled.size > 20 && invoked.size > 20, `${handled.size} handlers, ${invoked.size} invokes`)
 const missingHandlers = [...invoked].filter((channel) => !handled.has(channel))
