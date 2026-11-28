@@ -158,14 +158,20 @@ export function searchableText(body: string): string {
 		.toLowerCase()
 }
 
-/** Read every note's full text to build the search index. */
+/** Read every note's full text to build the search index, including `.trash/`. */
 export async function scanFull(root: string): Promise<Array<{ path: string; text: string }>> {
 	const out: Array<{ path: string; text: string }> = []
-	async function walk(rel: string): Promise<void> {
-		for (const entry of await readdir(join(root, rel), { withFileTypes: true })) {
-			if (entry.name.startsWith('.')) continue
+	async function walk(rel: string, includeDots: boolean): Promise<void> {
+		let entries
+		try {
+			entries = await readdir(join(root, rel), { withFileTypes: true })
+		} catch {
+			return // the directory may not exist (`.trash` on a fresh vault)
+		}
+		for (const entry of entries) {
+			if (!includeDots && entry.name.startsWith('.')) continue
 			const child = rel ? `${rel}/${entry.name}` : entry.name
-			if (entry.isDirectory()) await walk(child)
+			if (entry.isDirectory()) await walk(child, includeDots)
 			else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') {
 				const raw = await readFile(join(root, child), 'utf8')
 				const { data, content } = matter(raw)
@@ -174,7 +180,9 @@ export async function scanFull(root: string): Promise<Array<{ path: string; text
 			}
 		}
 	}
-	await walk('')
+	await walk('', false)
+	// search() also returns trashed notes, so their text must be indexed too.
+	await walk('.trash', true)
 	return out
 }
 

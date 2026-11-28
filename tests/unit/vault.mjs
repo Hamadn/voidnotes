@@ -133,6 +133,14 @@ const [raceA, raceB] = await Promise.all([
 check('concurrent creates get distinct paths', raceA.path !== raceB.path, `${raceA.path} / ${raceB.path}`)
 check('both concurrent notes exist', ex(`${root}/${raceA.path}`) && ex(`${root}/${raceB.path}`))
 
+console.log('\nsearch across a restart:')
+await writeFile(`${root}/.trash/searchable.md`, '---\ntitle: Trashed searchable\n---\n\nQuokkaUnique.\n')
+const reopened = new VaultStore(root, () => {})
+reopened.open()
+await new Promise((r) => setTimeout(r, 250))
+check('trashed notes stay searchable after a restart', (await reopened.search('quokkaunique')).some((n) => n.path === '.trash/searchable.md'))
+await reopened.close()
+
 console.log('\nrename idempotence:')
 const stable = await store.create('work', 'Stable Name')
 await store.updateFrontmatter(stable.path, { title: 'Different Title' })
