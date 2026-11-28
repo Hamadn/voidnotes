@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
-import { tmpDir } from '../helpers/paths.mjs'
+import { fixtureDir } from '../helpers/paths.mjs'
 
 const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
 const {
@@ -18,7 +18,7 @@ const {
 	tagColorIndex
 } = await loadModule('list', 'src/renderer/src/list.ts')
 
-const root = join(tmpDir, 'unit-list', 'vault')
+const root = join(fixtureDir('unit-list'), 'vault')
 
 const ex = (p) => existsSync(p)
 

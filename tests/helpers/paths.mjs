@@ -10,6 +10,9 @@ export const root = resolve(helpersDir, '..', '..')
 // No dot-prefixed segment: VaultStore ignores dot-paths in its watcher.
 export const tmpDir = resolve(root, 'tests', 'tmp')
 
-export function suiteTmp(name) {
-	return resolve(tmpDir, name)
+/** Per-process scratch directory so suites can run in parallel safely. */
+export function fixtureDir(name) {
+	return resolve(tmpDir, `${name}-${process.pid}`)
 }
+
+export const suiteTmp = fixtureDir

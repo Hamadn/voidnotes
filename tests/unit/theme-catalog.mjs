@@ -3,12 +3,12 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
-import { tmpDir } from '../helpers/paths.mjs'
+import { fixtureDir } from '../helpers/paths.mjs'
 
 const { ThemeCatalog, mapPalette } = await loadModule('theme-catalog', 'src/main/theme-catalog.ts')
 const { PackageStore } = await loadModule('packages', 'src/main/packages.ts')
 
-const base = join(tmpDir, 'unit-theme-catalog')
+const base = fixtureDir('unit-theme-catalog')
 const dir = join(base, 'packages')
 const settingsFile = join(base, 'settings.json')
 await rm(base, { recursive: true, force: true })

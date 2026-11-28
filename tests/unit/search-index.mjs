@@ -3,11 +3,11 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
-import { tmpDir } from '../helpers/paths.mjs'
+import { fixtureDir } from '../helpers/paths.mjs'
 
 const { SearchIndex } = await loadModule('search-index', 'src/main/search-index.ts')
 
-const root = join(tmpDir, 'unit-search-index')
+const root = fixtureDir('unit-search-index')
 await rm(root, { recursive: true, force: true })
 await mkdir(root, { recursive: true })
 await writeFile(join(root, 'a.md'), '---\ntitle: Alpha\n---\n\nUnique pangolin.\n')

@@ -5,14 +5,14 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
-import { tmpDir } from '../helpers/paths.mjs'
+import { fixtureDir } from '../helpers/paths.mjs'
 
 const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
 const { scanVault, slugifyFilename, splitNote, uniqueWrite } = await loadModule('notes', 'src/main/notes.ts')
 const { parseCodeBlockInfo } = await loadModule('codeblock', 'src/shared/codeblock.ts')
 const { diffReplace, flipTask } = await loadModule('text', 'src/shared/text.ts')
 
-const vault = join(tmpDir, 'unit-notes', 'vault')
+const vault = join(fixtureDir('unit-notes'), 'vault')
 
 // ── fixture ──────────────────────────────────────────────────────────────────
 await rm(vault, { recursive: true, force: true })

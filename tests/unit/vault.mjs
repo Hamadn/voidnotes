@@ -5,12 +5,12 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
-import { tmpDir } from '../helpers/paths.mjs'
+import { fixtureDir } from '../helpers/paths.mjs'
 
 const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
 
-const root = join(tmpDir, 'unit-vault', 'vault')
-const project = join(tmpDir, 'unit-vault', 'project')
+const root = join(fixtureDir('unit-vault'), 'vault')
+const project = join(fixtureDir('unit-vault'), 'project')
 
 const ex = (p) => existsSync(p)
 await rm(root, { recursive: true, force: true })
@@ -160,7 +160,7 @@ check('rename with an unchanged title keeps the filename', same.path === stable.
 check('rename with an unchanged title updates frontmatter', same.title === 'Stable Name')
 
 console.log('\ntransactional trash / restore:')
-const txRoot = join(tmpDir, 'unit-vault', 'transactional')
+const txRoot = join(fixtureDir('unit-vault'), 'transactional')
 await mkdir(`${txRoot}/.trash`, { recursive: true })
 await mkdir(`${txRoot}/notes`, { recursive: true })
 await writeFile(`${txRoot}/notes/Stuck.md`, '---\ntitle: Stuck\n---\n\nBody.\n')
@@ -200,7 +200,7 @@ check(
 await store.close()
 
 console.log('\nclose lifecycle:')
-const closedDir = join(tmpDir, 'unit-vault', 'closing')
+const closedDir = join(fixtureDir('unit-vault'), 'closing')
 await mkdir(closedDir, { recursive: true })
 let externalChanges = 0
 const closing = new VaultStore(closedDir, () => externalChanges++)

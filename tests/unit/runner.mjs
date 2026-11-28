@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { check, section, summary } from '../helpers/check.mjs'
-import { root } from '../helpers/paths.mjs'
+import { fixtureDir, root, tmpDir } from '../helpers/paths.mjs'
 
 section('skip marker')
 const result = spawnSync(process.execPath, ['--input-type=module', '-e',
@@ -10,5 +10,9 @@ const result = spawnSync(process.execPath, ['--input-type=module', '-e',
 ], { cwd: root, encoding: 'utf8' })
 check('skip exits zero', result.status === 0, String(result.status))
 check('skip prints a detectable marker', result.stdout.includes('SKIP: probe reason'), result.stdout.trim())
+
+section('fixture isolation')
+const fixture = fixtureDir('probe')
+check('fixtures are per process', fixture.includes(String(process.pid)) && fixture.startsWith(tmpDir), fixture)
 
 summary()

@@ -3,10 +3,10 @@ import { mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, section, summary } from '../helpers/check.mjs'
-import { tmpDir } from '../helpers/paths.mjs'
+import { fixtureDir } from '../helpers/paths.mjs'
 
 const { atomicWrite, atomicWriteSync } = await loadModule('fs-atomic', 'src/main/fs.ts')
-const dir = join(tmpDir, 'unit-atomic')
+const dir = fixtureDir('unit-atomic')
 await rm(dir, { recursive: true, force: true })
 await mkdir(dir, { recursive: true })
 const file = join(dir, 'settings.json')

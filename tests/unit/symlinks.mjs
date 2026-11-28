@@ -3,14 +3,14 @@ import { mkdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, section, summary } from '../helpers/check.mjs'
-import { tmpDir } from '../helpers/paths.mjs'
+import { fixtureDir } from '../helpers/paths.mjs'
 
 const { VaultStore } = await loadModule('vault-symlink', 'src/main/vault.ts')
 const { ImageStore } = await loadModule('images-symlink', 'src/main/images.ts')
 const { ExportStore } = await loadModule('export-symlink', 'src/main/export.ts')
 const { HistoryStore } = await loadModule('history-symlink', 'src/main/history.ts')
 
-const base = join(tmpDir, 'unit-symlink')
+const base = fixtureDir('unit-symlink')
 const vault = join(base, 'vault')
 const outside = join(base, 'outside')
 await rm(base, { recursive: true, force: true })

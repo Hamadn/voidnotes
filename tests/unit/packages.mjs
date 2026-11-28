@@ -4,12 +4,12 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
-import { tmpDir } from '../helpers/paths.mjs'
+import { fixtureDir } from '../helpers/paths.mjs'
 
 const { PackageStore } = await loadModule('packages', 'src/main/packages.ts')
 const { loadSettings, saveSettings } = await loadModule('settings', 'src/main/settings.ts')
 
-const base = join(tmpDir, 'unit-packages')
+const base = fixtureDir('unit-packages')
 const dir = join(base, 'packages')
 const settingsFile = join(base, 'settings.json')
 const source = join(base, 'source')

@@ -2,9 +2,9 @@ import { build } from 'esbuild'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { root, tmpDir } from './paths.mjs'
+import { fixtureDir, root } from './paths.mjs'
 
-const outDir = join(tmpDir, 'bundle')
+const outDir = fixtureDir('bundle')
 const cache = new Map()
 
 /**

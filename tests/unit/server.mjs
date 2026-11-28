@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
-import { tmpDir } from '../helpers/paths.mjs'
+import { fixtureDir } from '../helpers/paths.mjs'
 
 const { LocalServer } = await loadModule('server', 'src/main/server.ts')
 const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
@@ -20,7 +20,7 @@ function freePort() {
 	})
 }
 
-const vault = join(tmpDir, 'unit-server', 'vault')
+const vault = join(fixtureDir('unit-server'), 'vault')
 await rm(vault, { recursive: true, force: true })
 await mkdir(join(vault, 'work'), { recursive: true })
 await mkdir(join(vault, '.git'), { recursive: true })
