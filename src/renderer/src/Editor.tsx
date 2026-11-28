@@ -289,6 +289,8 @@ export interface EditorApi {
 	focusFind: (query?: string) => void
 	getScrollRatio: () => number
 	setScrollRatio: (ratio: number) => void
+	/** True while a save is still in flight (including after a note switch). */
+	hasPending: () => boolean
 }
 
 interface EditorProps {
@@ -371,6 +373,9 @@ export function Editor({
 	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const pathRef = useRef(path)
 	const saveRef = useRef<() => Promise<void>>(async () => {})
+	const flushRef = useRef<() => Promise<void>>(async () => {})
+	const pendingSaveRef = useRef<Promise<void> | null>(null)
+	const unmountingRef = useRef(false)
 	const handlersRef = useRef({ onSaved, onError, onBodyChange, onFrontmatter, onDirtyChange })
 	const insertImageRef = useRef<(file: File, at?: number) => Promise<void>>(async () => {})
 	const [title, setTitle] = useState(note?.title ?? '')
@@ -512,7 +517,7 @@ export function Editor({
 						handlersRef.current.onBodyChange(update.state.doc.toString())
 						setDocText(update.state.doc.toString())
 						if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
-						saveTimerRef.current = setTimeout(() => void saveRef.current(), SAVE_DEBOUNCE_MS)
+						saveTimerRef.current = setTimeout(() => void flushRef.current(), SAVE_DEBOUNCE_MS)
 					})
 				]
 			})
@@ -520,10 +525,12 @@ export function Editor({
 		viewRef.current = view
 
 		return () => {
-			if (dirtyRef.current) void saveRef.current()
+			unmountingRef.current = true
 			if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+			if (dirtyRef.current) void flushRef.current()
 			view.destroy()
 			viewRef.current = null
+			if (apiRef) apiRef.current = null
 		}
 		// one EditorView per mount; the parent remounts on note switch
 		// eslint-disable-next-line react-hooks/exhaustive-deps
@@ -536,8 +543,14 @@ export function Editor({
 				const current = viewRef.current.state.doc.toString()
 				const disk = await window.voidnotes.notes.read(pathRef.current)
 				if (disk.body !== baseBodyRef.current) {
-					setConflict(true)
-					handlersRef.current.onDirtyChange(true)
+					if (unmountingRef.current) {
+						// A conflict banner on a dying component is invisible; surface
+						// the loss through the app-level error channel instead.
+						handlersRef.current.onError('This note changed on disk; pending edits were not saved.')
+					} else {
+						setConflict(true)
+						handlersRef.current.onDirtyChange(true)
+					}
 					return
 				}
 				await window.voidnotes.notes.write(pathRef.current, current)
@@ -548,6 +561,15 @@ export function Editor({
 			} catch (err) {
 				handlersRef.current.onError(String(err))
 			}
+		}
+		// Coalesce debounce, manual saves and unmount flushes into one in-flight
+		// promise so callers (and beforeunload) can observe it.
+		flushRef.current = () => {
+			if (pendingSaveRef.current) return pendingSaveRef.current
+			if (!dirtyRef.current || !viewRef.current) return Promise.resolve()
+			const pending = saveRef.current().finally(() => { pendingSaveRef.current = null })
+			pendingSaveRef.current = pending
+			return pending
 		}
 	}, [])
 
@@ -575,6 +597,7 @@ export function Editor({
 	useEffect(() => {
 		pathRef.current = path
 		dirtyRef.current = false
+		handlersRef.current.onDirtyChange(false)
 		let cancelled = false
 		void window.voidnotes.notes
 			.read(path)
@@ -647,7 +670,8 @@ export function Editor({
 				const scroller = viewRef.current?.scrollDOM
 				if (!scroller) return
 				scroller.scrollTop = ratio * (scroller.scrollHeight - scroller.clientHeight)
-			}
+			},
+			hasPending: () => pendingSaveRef.current !== null
 		}
 		return () => {
 			apiRef.current = null
@@ -753,7 +777,7 @@ export function Editor({
 		baseBodyRef.current = current
 		setConflict(false)
 		dirtyRef.current = true
-		void saveRef.current()
+		void flushRef.current()
 	}
 
 	return (

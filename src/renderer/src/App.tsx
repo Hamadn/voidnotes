@@ -65,7 +65,7 @@ function App(): React.JSX.Element {
 	// A native window close goes through beforeunload in the renderer.
 	useEffect(() => {
 		const onBeforeUnload = (event: BeforeUnloadEvent): void => {
-			if (!saving) return
+			if (!saving && !editorApi.current?.hasPending()) return
 			event.preventDefault()
 			event.returnValue = ''
 		}
