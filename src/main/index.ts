@@ -1,7 +1,7 @@
 import { app, BrowserWindow, session, shell } from 'electron'
 import { join } from 'path'
-import { pathToFileURL } from 'url'
 import { registerIpc } from './ipc'
+import { isAppUrl } from './app-url'
 import { loadSettings, saveSettings } from './settings'
 import type { Settings, WindowOptions, WindowState } from '../shared/types'
 
@@ -45,24 +45,8 @@ function openExternal(raw: string): void {
 	void shell.openExternal(url.toString())
 }
 
-/** True only for the app document: the dev-server origin or the packaged index.html. */
-function isAppUrl(raw: string): boolean {
-	let url: URL
-	try {
-		url = new URL(raw)
-	} catch {
-		return false
-	}
-	const dev = process.env['ELECTRON_RENDERER_URL']
-	if (dev) {
-		try {
-			return url.origin === new URL(dev).origin
-		} catch {
-			return false
-		}
-	}
-	return url.href === pathToFileURL(join(__dirname, '../renderer/index.html')).href
-}
+const appFile = join(__dirname, '../renderer/index.html')
+const fromApp = (raw: string): boolean => isAppUrl(raw, appFile)
 
 function createWindow(options: WindowOptions = {}): BrowserWindow {
 	const settings = loadSettings(settingsFile)
@@ -136,7 +120,7 @@ function createWindow(options: WindowOptions = {}): BrowserWindow {
 
 	// A note must never be able to navigate the window away from the app.
 	win.webContents.on('will-navigate', (event, url) => {
-		if (isAppUrl(url)) return
+		if (fromApp(url)) return
 		event.preventDefault()
 		openExternal(url)
 	})

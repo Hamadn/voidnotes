@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { BrowserWindow, dialog, ipcMain, shell, type OpenDialogOptions } from 'electron'
+import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
 import { VaultStore } from './vault'
 import { HistoryStore } from './history'
 import { ImageStore, mimeForExtension } from './images'
@@ -11,10 +11,30 @@ import { splitNote } from './notes'
 import { PackageStore } from './packages'
 import { ThemeCatalog } from './theme-catalog'
 import { LocalServer } from './server'
+import { isAppUrl } from './app-url'
 import { DirectoryCapabilities } from './capabilities'
 import { loadSettings, saveSettings } from './settings'
 import { asString, MetaKind, MetaValues, NotePath, parseFrontmatterPatch, SettingsPatch } from '../shared/schemas'
 import type { Settings, WindowOptions } from '../shared/types'
+
+const appFile = join(__dirname, '../renderer/index.html')
+
+/**
+ * Register a privileged handler only for the app document. A renderer that
+ * somehow navigates elsewhere must not be able to call the whole bridge.
+ */
+function secureHandle<A extends unknown[]>(
+	channel: string,
+	listener: (event: IpcMainInvokeEvent, ...args: A) => unknown
+): void {
+	ipcMain.handle(channel, (event, ...args: unknown[]) => {
+		if (!isAppUrl(event.senderFrame?.url ?? '', appFile)) {
+			throw new Error('unauthorized IPC sender')
+		}
+		const run = listener as (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
+		return run(event, ...args)
+	})
+}
 
 /**
  * All filesystem access lives here; the renderer only talks to this surface
@@ -87,9 +107,9 @@ export function registerIpc(
 		return path
 	}
 
-	ipcMain.handle('settings:get', () => loadSettings(settingsFile))
-	ipcMain.handle('settings:path', () => settingsFile)
-	ipcMain.handle('settings:update', (_e, raw: unknown) => {
+	secureHandle('settings:get', () => loadSettings(settingsFile))
+	secureHandle('settings:path', () => settingsFile)
+	secureHandle('settings:update', (_e, raw: unknown) => {
 		const patch = SettingsPatch.parse(raw)
 		const next = { ...loadSettings(settingsFile), ...patch }
 		saveSettings(settingsFile, next)
@@ -97,27 +117,27 @@ export function registerIpc(
 		sendPackages()
 		return next
 	})
-	ipcMain.handle('settings:reset', () => {
+	secureHandle('settings:reset', () => {
 		const next: Settings = { vaultPath: loadSettings(settingsFile).vaultPath }
 		saveSettings(settingsFile, next)
 		applyServer(next)
 		sendPackages()
 		return next
 	})
-	ipcMain.handle('windows:open', (_e, options: WindowOptions) => {
+	secureHandle('windows:open', (_e, options: WindowOptions) => {
 		createWindow(options)
 		return true
 	})
-	ipcMain.handle('app:choose-directory', (_e, title: string) => chooseDirectory(asString(title)))
-	ipcMain.handle('app:open-config', () => shell.openPath(dirname(settingsFile)))
+	secureHandle('app:choose-directory', (_e, title: string) => chooseDirectory(asString(title)))
+	secureHandle('app:open-config', () => shell.openPath(dirname(settingsFile)))
 
-	ipcMain.handle('vault:get', () => {
+	secureHandle('vault:get', () => {
 		const path = savedVault()
 		if (path && store?.path !== path) openVault(path)
 		return store?.path ?? null
 	})
 
-	ipcMain.handle('vault:choose', async () => {
+	secureHandle('vault:choose', async () => {
 		const path = await chooseDirectory('Choose your notes folder')
 		if (!path) return null
 		saveSettings(settingsFile, { ...loadSettings(settingsFile), vaultPath: path })
@@ -125,64 +145,64 @@ export function registerIpc(
 		return path
 	})
 
-	ipcMain.handle('keymap:get', () => keymaps.get())
-	ipcMain.handle('keymap:path', () => keymaps.path)
-	ipcMain.handle('keymap:reset', () => keymaps.reset())
+	secureHandle('keymap:get', () => keymaps.get())
+	secureHandle('keymap:path', () => keymaps.path)
+	secureHandle('keymap:reset', () => keymaps.reset())
 
-	ipcMain.handle('packages:path', () => packages.path)
-	ipcMain.handle('packages:list', () => packages.list())
-	ipcMain.handle('packages:load', () => packages.load())
-	ipcMain.handle('packages:install', async () => {
+	secureHandle('packages:path', () => packages.path)
+	secureHandle('packages:list', () => packages.list())
+	secureHandle('packages:load', () => packages.load())
+	secureHandle('packages:install', async () => {
 		const source = await chooseDirectory('Choose a package folder')
 		if (!source) return null
 		const info = await packages.install(source)
 		sendPackages()
 		return info
 	})
-	ipcMain.handle('packages:uninstall', async (_e, id: string) => {
+	secureHandle('packages:uninstall', async (_e, id: string) => {
 		await packages.uninstall(asString(id))
 		sendPackages()
 		return true
 	})
 
-	ipcMain.handle('themes:list', () => themeCatalog.list())
-	ipcMain.handle('themes:import', async (_e, id: string) => {
+	secureHandle('themes:list', () => themeCatalog.list())
+	secureHandle('themes:import', async (_e, id: string) => {
 		const info = await themeCatalog.import(asString(id))
 		sendPackages()
 		return info
 	})
 
-	ipcMain.handle('notes:list', () => store?.list() ?? [])
-	ipcMain.handle('notes:listTrash', () => store?.listTrash() ?? [])
-	ipcMain.handle('notes:listTemplates', () => store?.listTemplates() ?? [])
-	ipcMain.handle('vault:meta', (_e, kind: string) =>
+	secureHandle('notes:list', () => store?.list() ?? [])
+	secureHandle('notes:listTrash', () => store?.listTrash() ?? [])
+	secureHandle('notes:listTemplates', () => store?.listTemplates() ?? [])
+	secureHandle('vault:meta', (_e, kind: string) =>
 		store?.readMeta(kind === 'tags' ? 'tags' : 'notebooks') ?? {}
 	)
-	ipcMain.handle('vault:meta:write', (_e, kind: unknown, values: unknown) =>
+	secureHandle('vault:meta:write', (_e, kind: unknown, values: unknown) =>
 		store?.writeMeta(MetaKind.parse(kind), MetaValues.parse(values))
 	)
-	ipcMain.handle('notes:search', (_e, query: string) => store?.search(asString(query)) ?? [])
-	ipcMain.handle('notes:read', (_e, relPath: string) => {
+	secureHandle('notes:search', (_e, query: string) => store?.search(asString(query)) ?? [])
+	secureHandle('notes:read', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.read(relPath).then((raw) => splitNote(raw))
 	})
-	ipcMain.handle('notes:write', (_e, relPath: string, body: string) => {
+	secureHandle('notes:write', (_e, relPath: string, body: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.write(asString(relPath), String(body))
 	})
-	ipcMain.handle('notes:create', (_e, notebook: string, title: string) => {
+	secureHandle('notes:create', (_e, notebook: string, title: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.create(asString(notebook), asString(title))
 	})
-	ipcMain.handle('notes:fromTemplate', (_e, templatePath: string, notebook: string, title: string) => {
+	secureHandle('notes:fromTemplate', (_e, templatePath: string, notebook: string, title: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.createFromTemplate(asString(templatePath), asString(notebook), asString(title))
 	})
-	ipcMain.handle('notes:applyTemplate', (_e, relPath: string, templatePath: string) => {
+	secureHandle('notes:applyTemplate', (_e, relPath: string, templatePath: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.applyTemplate(asString(relPath), asString(templatePath))
 	})
-	ipcMain.handle('notes:plan', (_e, projectDir: string, notePath: string) => {
+	secureHandle('notes:plan', (_e, projectDir: string, notePath: string) => {
 		if (!store) throw new Error('no vault open')
 		const dir = asString(projectDir)
 		if (!projectDirs.has(dir)) {
@@ -190,34 +210,34 @@ export function registerIpc(
 		}
 		return store.createPlan(dir, asString(notePath))
 	})
-	ipcMain.handle('notes:trash', (_e, relPath: string) => {
+	secureHandle('notes:trash', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.trash(asString(relPath))
 	})
-	ipcMain.handle('notes:restore', (_e, relPath: string) => {
+	secureHandle('notes:restore', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.restore(asString(relPath))
 	})
-	ipcMain.handle('notes:emptyTrash', () => store?.emptyTrash() ?? 0)
-	ipcMain.handle('notes:update', (_e, relPath: unknown, raw: unknown) => {
+	secureHandle('notes:emptyTrash', () => store?.emptyTrash() ?? 0)
+	secureHandle('notes:update', (_e, relPath: unknown, raw: unknown) => {
 		if (!store) throw new Error('no vault open')
 		const path = NotePath.parse(relPath)
 		const patch = parseFrontmatterPatch(raw)
 		return store.updateFrontmatter(path, patch)
 	})
-	ipcMain.handle('notes:rename', (_e, relPath: string, title: string) => {
+	secureHandle('notes:rename', (_e, relPath: string, title: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.rename(asString(relPath), asString(title))
 	})
-	ipcMain.handle('notes:duplicate', (_e, relPath: string) => {
+	secureHandle('notes:duplicate', (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.duplicate(asString(relPath))
 	})
-	ipcMain.handle('notes:move', (_e, relPath: string, notebook: string) => {
+	secureHandle('notes:move', (_e, relPath: string, notebook: string) => {
 		if (!store) throw new Error('no vault open')
 		return store.move(asString(relPath), asString(notebook))
 	})
-	ipcMain.handle('notes:setPinned', (_e, relPath: string, pinned: boolean) => {
+	secureHandle('notes:setPinned', (_e, relPath: string, pinned: boolean) => {
 		if (!store) throw new Error('no vault open')
 		return store.setPinned(asString(relPath), Boolean(pinned))
 	})
@@ -233,7 +253,7 @@ export function registerIpc(
 		return new ExportStore(store.path)
 	}
 
-	ipcMain.handle('export:note', async (_e, relPath: string, format: string) => {
+	secureHandle('export:note', async (_e, relPath: string, format: string) => {
 		const path = asString(relPath)
 		const kind = ['md', 'html', 'pdf'].includes(format) ? format : 'md'
 		const name = await exporter().saveName(path, kind)
@@ -283,11 +303,11 @@ export function registerIpc(
 		return path
 	}
 
-	ipcMain.handle('export:vault', async () => {
+	secureHandle('export:vault', async () => {
 		const destination = await chooseFolder('Export notes to folder')
 		return destination ? exporter().allMarkdown(destination) : 0
 	})
-	ipcMain.handle('import:notes', async () => {
+	secureHandle('import:notes', async () => {
 		const source = await chooseFolder('Import markdown folder')
 		return source ? exporter().importFolder(source) : 0
 	})
@@ -297,13 +317,13 @@ export function registerIpc(
 		return new ImageStore(store.path)
 	}
 
-	ipcMain.handle('images:save', (_e, notePath: string, bytes: Uint8Array, mime: string) =>
+	secureHandle('images:save', (_e, notePath: string, bytes: Uint8Array, mime: string) =>
 		images().save(asString(notePath), new Uint8Array(bytes), asString(mime))
 	)
-	ipcMain.handle('images:read', (_e, notePath: string, src: string) =>
+	secureHandle('images:read', (_e, notePath: string, src: string) =>
 		images().read(asString(notePath), asString(src))
 	)
-	ipcMain.handle('images:choose', async (_e, notePath: string) => {
+	secureHandle('images:choose', async (_e, notePath: string) => {
 		const options: OpenDialogOptions = {
 			title: 'Insert image',
 			properties: ['openFile'],
@@ -318,20 +338,20 @@ export function registerIpc(
 		return images().save(asString(notePath), await readFile(file), mime)
 	})
 
-	ipcMain.handle('history:status', () => history().status())
-	ipcMain.handle('history:init', () => history().init())
-	ipcMain.handle('history:commits', (_e, relPath: string) => history().commits(asString(relPath)))
-	ipcMain.handle('history:dirty', (_e, relPath: string) => history().dirty(asString(relPath)))
-	ipcMain.handle('history:diff', (_e, relPath: string, revision: string) =>
+	secureHandle('history:status', () => history().status())
+	secureHandle('history:init', () => history().init())
+	secureHandle('history:commits', (_e, relPath: string) => history().commits(asString(relPath)))
+	secureHandle('history:dirty', (_e, relPath: string) => history().dirty(asString(relPath)))
+	secureHandle('history:diff', (_e, relPath: string, revision: string) =>
 		history().diff(asString(relPath), asString(revision))
 	)
-	ipcMain.handle('history:show', (_e, relPath: string, revision: string) =>
+	secureHandle('history:show', (_e, relPath: string, revision: string) =>
 		history().show(asString(relPath), asString(revision))
 	)
-	ipcMain.handle('history:restore', (_e, relPath: string, revision: string) =>
+	secureHandle('history:restore', (_e, relPath: string, revision: string) =>
 		history().restore(asString(relPath), asString(revision))
 	)
-	ipcMain.handle('history:snapshot', (_e, message?: string) =>
+	secureHandle('history:snapshot', (_e, message?: string) =>
 		history().snapshot(message === undefined ? undefined : asString(message))
 	)
 
