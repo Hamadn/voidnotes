@@ -161,7 +161,7 @@ class ImageWidget extends WidgetType {
 		image.src = this.url
 		image.alt = this.alt
 		image.className = 'vn-inline-image'
-		image.dataset.vnSrc = this.src
+		image.dataset['vnSrc'] = this.src
 		if (this.width) image.style.width = `${this.width}px`
 		return image
 	}

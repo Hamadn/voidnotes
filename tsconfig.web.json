@@ -12,6 +12,8 @@
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,
 		"noFallthroughCasesInSwitch": true,
+		"noPropertyAccessFromIndexSignature": true,
+		"tsBuildInfoFile": "node_modules/.cache/tsconfig.web.tsbuildinfo",
 		"skipLibCheck": true,
 		"isolatedModules": true,
 		"noEmit": true

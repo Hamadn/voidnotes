@@ -258,7 +258,7 @@ export function Preview({
 				}
 				if (width) image.style.width = `${width}px`
 				if (src && !/^(?:https?:|data:|blob:|file:)/i.test(src)) {
-					image.dataset.vnSrc = src
+					image.dataset['vnSrc'] = src
 					void window.voidnotes.images.read(notePath, src).then(({ mime, base64 }) => {
 						image.src = `data:${mime};base64,${base64}`
 					}).catch(() => {})
@@ -278,7 +278,7 @@ export function Preview({
 					stopDrag()
 					const width = Math.round(image.getBoundingClientRect().width)
 					image.style.width = ''
-					callbacks.current.onResizeImage(image.dataset.vnSrc ?? image.getAttribute('src') ?? '', width)
+					callbacks.current.onResizeImage(image.dataset['vnSrc'] ?? image.getAttribute('src') ?? '', width)
 				}
 				stopDrag = (): void => {
 					document.removeEventListener('pointermove', move)

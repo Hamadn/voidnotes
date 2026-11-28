@@ -33,6 +33,13 @@ const lintConfig = await readFile(join(root, 'eslint.config.js'), 'utf8')
 check('lint is type-aware and checks security rules',
 	lintConfig.includes('recommendedTypeChecked') && lintConfig.includes('eslint-plugin-security') &&
 	lintConfig.includes('no-floating-promises'))
+const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+check('package pins the toolchain and exposes formatting',
+	pkg.packageManager?.startsWith('pnpm@') && pkg.engines?.node === '>=22' && !!pkg.scripts?.format)
+const nodeTsconfig = JSON.parse(await readFile(join(root, 'tsconfig.node.json'), 'utf8'))
+check('tsconfig tightens index access and caches build info out of the repo root',
+	nodeTsconfig.compilerOptions.noPropertyAccessFromIndexSignature === true &&
+	nodeTsconfig.compilerOptions.tsBuildInfoFile.startsWith('node_modules/'))
 
 section('setup guide')
 const setup = await readFile(join(root, 'setup.md'), 'utf8')
