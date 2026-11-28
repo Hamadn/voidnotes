@@ -194,7 +194,12 @@ export class VaultStore {
 	async rename(relPath: string, title: string): Promise<NoteMeta> {
 		const from = this.abs(relPath)
 		const dir = dirname(from)
-		const to = await uniquePath(dir, slugifyFilename(title))
+		const stem = slugifyFilename(title)
+		// Renaming to the current title should update frontmatter in place, not create "-2.md".
+		if (stem === basename(from).replace(/\.md$/i, '')) {
+			return this.updateFrontmatter(relPath, { title })
+		}
+		const to = await uniquePath(dir, stem)
 		this.markSelfWrite(from)
 		this.markSelfWrite(to)
 		await rename(from, to)

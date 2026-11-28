@@ -132,6 +132,13 @@ const [raceA, raceB] = await Promise.all([
 check('concurrent creates get distinct paths', raceA.path !== raceB.path, `${raceA.path} / ${raceB.path}`)
 check('both concurrent notes exist', ex(`${root}/${raceA.path}`) && ex(`${root}/${raceB.path}`))
 
+console.log('\nrename idempotence:')
+const stable = await store.create('work', 'Stable Name')
+await store.updateFrontmatter(stable.path, { title: 'Different Title' })
+const same = await store.rename(stable.path, 'Stable Name')
+check('rename with an unchanged title keeps the filename', same.path === stable.path && !ex(`${root}/work/Stable Name-2.md`))
+check('rename with an unchanged title updates frontmatter', same.title === 'Stable Name')
+
 console.log('\ntransactional trash / restore:')
 const txRoot = join(tmpDir, 'unit-vault', 'transactional')
 await mkdir(`${txRoot}/.trash`, { recursive: true })
