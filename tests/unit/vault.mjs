@@ -95,6 +95,21 @@ try {
 	readEscape = err
 }
 check('read rejects a path outside the vault', readEscape !== null)
+await writeFile(`${root}/.trash/Backslash.md`, '---\ntitle: Backslash\ntrashed_from: ..\\..\\escape\n---\n\nBody.\n')
+let backslashRestore = null
+try {
+	await store.restore('.trash/Backslash.md')
+} catch (err) {
+	backslashRestore = err
+}
+check('restore rejects backslash traversal', backslashRestore !== null)
+let backslashMove = null
+try {
+	await store.move('work/deep/other.md', '..\\..\\escape')
+} catch (err) {
+	backslashMove = err
+}
+check('move rejects backslash traversal', backslashMove !== null)
 
 console.log('\nsave and create safety:')
 const brokenPath = `${root}/work/broken.md`

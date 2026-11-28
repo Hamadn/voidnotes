@@ -19,6 +19,10 @@ check('nested objects are rejected', !FrontmatterPatch.safeParse({ title: { x: 1
 
 console.log('\npaths and strings:')
 check('traversal is rejected', !NotePath.safeParse('a/../b.md').success)
+check('backslash traversal is rejected', !NotePath.safeParse('a\\..\\..\\b.md').success)
+check('mixed-separator traversal is rejected', !NotePath.safeParse('a\\../b.md').success)
+check('absolute path is rejected', !NotePath.safeParse('/etc/passwd').success)
+check('NUL byte is rejected', !NotePath.safeParse('a\0b.md').success)
 check('normal path parses', NotePath.safeParse('work/a.md').success)
 check('meta kind is constrained', !MetaKind.safeParse('trash').success)
 check('non-string meta values are rejected', !MetaValues.safeParse({ a: 1 }).success)

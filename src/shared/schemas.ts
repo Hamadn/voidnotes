@@ -47,10 +47,13 @@ export const FrontmatterPatch = z.unknown()
 	})
 	.pipe(z.record(z.string(), FRONTMATTER_VALUE))
 
-/** Vault-relative path: never allow `..`, even before VaultStore.abs() sees it. */
+/** Vault-relative path: reject `..` with either separator, and absolute paths. */
 export const NotePath = z.string().min(1).refine(
-	(value) => !value.split('/').includes('..'),
-	{ message: 'note path must not contain ..' }
+	(value) => {
+		if (value.includes('\0') || value.startsWith('/')) return false
+		return !value.replace(/\\/g, '/').split('/').includes('..')
+	},
+	{ message: 'note path must be vault-relative and must not contain ..' }
 )
 
 export const MetaKind = z.enum(['tags', 'notebooks'])

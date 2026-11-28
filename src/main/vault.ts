@@ -1,5 +1,5 @@
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import matter from 'gray-matter'
 import {
@@ -227,10 +227,12 @@ export class VaultStore {
 		const abs = this.abs(relPath)
 		const parsed = matter(await readFile(abs, 'utf8'))
 		const original = typeof parsed.data['trashed_from'] === 'string' ? parsed.data['trashed_from'] : ''
-		if (original && original.split('/').some((part) => part === '..')) {
+		const originalRel = original.replace(/\\/g, '/')
+		if (originalRel && originalRel.split('/').some((part) => part === '..')) {
 			throw new Error(`invalid original notebook: ${original}`)
 		}
-		const dir = original ? join(this.root, original) : this.root
+		// Reuse the same containment check as every other path.
+		const dir = originalRel ? this.abs(originalRel) : this.root
 		await mkdir(dir, { recursive: true })
 		const to = await uniquePath(dir, basename(abs).replace(/\.md$/i, ''))
 		await writeFile(abs, applyFrontmatter(await readFile(abs, 'utf8'), {
@@ -265,10 +267,11 @@ export class VaultStore {
 
 	/** Move a note into another notebook, keeping its name unless it collides. */
 	async move(relPath: string, notebook: string): Promise<NoteMeta> {
-		if (notebook && notebook.split('/').some((part) => part === '' || part === '..')) {
+		const notebookRel = notebook.replace(/\\/g, '/')
+		if (notebookRel && notebookRel.split('/').some((part) => part === '' || part === '..')) {
 			throw new Error(`invalid notebook: ${notebook}`)
 		}
-		const dir = notebook ? join(this.root, notebook) : this.root
+		const dir = notebookRel ? this.abs(notebookRel) : this.root
 		await mkdir(dir, { recursive: true })
 		const from = this.abs(relPath)
 		const to = await uniquePath(dir, basename(from).replace(/\.md$/i, ''))
@@ -351,8 +354,14 @@ export class VaultStore {
 	// ── internals ────────────────────────────────────────────────────────────
 
 	private abs(relPath: string): string {
-		const abs = resolve(this.root, relPath)
-		if (abs !== this.root && !abs.startsWith(this.root + '/')) {
+		// Normalize both separators so Windows and POSIX agree on what `..` means.
+		const normalized = relPath.replace(/\\/g, '/')
+		if (normalized.split('/').includes('..')) {
+			throw new Error(`path escapes the vault: ${relPath}`)
+		}
+		const abs = resolve(this.root, normalized)
+		// `sep` (not '/') is required here: resolve() uses platform separators.
+		if (abs !== this.root && !abs.startsWith(this.root + sep)) {
 			throw new Error(`path escapes the vault: ${relPath}`)
 		}
 		return abs
