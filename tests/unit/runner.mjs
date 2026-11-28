@@ -1,5 +1,6 @@
 // Runner helpers: skipped suites must exit 0 and emit a machine-readable marker.
 import { spawnSync } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { check, section, summary } from '../helpers/check.mjs'
 import { fixtureDir, root, tmpDir } from '../helpers/paths.mjs'
@@ -21,5 +22,10 @@ let attempts = 0
 check('poll stops as soon as the condition holds',
 	await poll(() => ++attempts === 3, 1000, 1) && attempts === 3, `attempts=${attempts}`)
 check('poll reports timeout', await poll(() => false, 10, 1) === false)
+
+section('deterministic dates')
+const runnerSource = await readFile(join(root, 'tests', 'run.mjs'), 'utf8')
+check('runner pins TZ=UTC for every suite', runnerSource.includes("TZ: 'UTC'"))
+check('suites assert today from UTC', runnerSource.includes('TZ') && process.env['TZ'] === 'UTC')
 
 summary()
