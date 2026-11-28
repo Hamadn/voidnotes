@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createSerializer } from '../../shared/latest'
 import type { HistoryStatus, NoteMeta, Revision } from '../../shared/types'
 import { useDialogFocus } from './useDialogFocus'
 
@@ -48,41 +49,34 @@ export function HistoryPanel({ note, onClose, onRestored, onError }: HistoryPane
 	const [confirming, setConfirming] = useState(false)
 	const [busy, setBusy] = useState(false)
 	const [dirtyTick, setDirtyTick] = useState(0)
+	const [statusQueue] = useState(createSerializer)
 
-	async function refresh(): Promise<void> {
-		if (!path) return
-		const next = await window.voidnotes.history.status()
-		const commits = next.repo ? await window.voidnotes.history.commits(path) : []
-		setStatus(next)
-		setRevisions(commits)
-		setSelected(commits[0]?.hash ?? null)
+	/** One signal drives the single status loader below. */
+	function refresh(): void {
+		setDirtyTick((tick) => tick + 1)
 	}
 
 	useEffect(() => {
 		const unsubscribe = window.voidnotes.notes.onChanged(() => {
 			setDirtyTick((tick) => tick + 1)
-			void window.voidnotes.history.status().then(setStatus).catch(onError)
 		})
 		return unsubscribe
-	}, [onError])
+	}, [])
 
 	useEffect(() => {
 		let cancelled = false
-		void (async () => {
-			try {
-				if (!path) return
-				const next = await window.voidnotes.history.status()
-				const commits = next.repo ? await window.voidnotes.history.commits(path) : []
-				if (cancelled) return
-				setStatus(next)
-				setRevisions(commits)
-				setSelected(commits[0]?.hash ?? null)
-			} catch (error) {
-				if (!cancelled) onError(String(error))
-			}
-		})()
+		void statusQueue.run(async () => {
+			const next = await window.voidnotes.history.status()
+			const commits = next.repo && path ? await window.voidnotes.history.commits(path) : []
+			if (cancelled) return
+			setStatus(next)
+			setRevisions(commits)
+			setSelected(commits[0]?.hash ?? null)
+		}).catch((error: unknown) => {
+			if (!cancelled) onError(String(error))
+		})
 		return () => { cancelled = true }
-	}, [path, onError])
+	}, [path, dirtyTick, onError, statusQueue])
 
 	useEffect(() => {
 		let cancelled = false

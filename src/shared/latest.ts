@@ -14,3 +14,24 @@ export function createLatest(): { next: () => number; isLatest: (ticket: number)
 		}
 	}
 }
+
+/** Run async tasks one at a time so IPC reads cannot overlap or reorder. */
+export function createSerializer(): {
+	run: <T>(task: () => Promise<T>) => Promise<T>
+	pending: () => number
+} {
+	let tail: Promise<void> = Promise.resolve()
+	let waiting = 0
+	return {
+		run<T>(task: () => Promise<T>): Promise<T> {
+			waiting++
+			const result = tail.then(task, task)
+			tail = result.then(() => {}, () => {})
+			void result.then(() => { waiting-- }, () => { waiting-- })
+			return result
+		},
+		pending(): number {
+			return waiting
+		}
+	}
+}
