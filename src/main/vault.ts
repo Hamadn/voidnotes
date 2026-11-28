@@ -3,13 +3,12 @@ import { basename, dirname, join, resolve, sep } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import matter from 'gray-matter'
 import { atomicWrite, isNotFound, rejectSymlinks } from './fs'
+import { SearchIndex } from './search-index'
 import {
 	applyFrontmatter,
 	buildNoteMeta,
 	scanDirectory,
-	scanFull,
 	scanVault,
-	searchableText,
 	slugifyFilename,
 	uniquePath,
 	uniqueWrite
@@ -32,7 +31,7 @@ export class VaultStore {
 	private selfWrites = new Map<string, number>()
 	private debounce: ReturnType<typeof setTimeout> | null = null
 	/** The only state kept purely in memory, rebuilt from disk on open. */
-	private index = new Map<string, string>()
+	private index = new SearchIndex()
 
 	constructor(
 		root: string,
@@ -110,11 +109,7 @@ export class VaultStore {
 	async search(query: string): Promise<NoteMeta[]> {
 		const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
 		if (terms.length === 0) return []
-		const hits = new Set(
-			[...this.index]
-				.filter(([, text]) => terms.every((term) => text.includes(term)))
-				.map(([path]) => path)
-		)
+		const hits = this.index.matching(terms)
 		const notes = [...(await this.list()), ...(await this.listTrash())]
 		return notes.filter((note) => hits.has(note.path))
 	}
@@ -201,7 +196,7 @@ export class VaultStore {
 		this.markSelfWrite(to)
 		await rename(from, to)
 		await atomicWrite(to, applyFrontmatter(await readFile(to, 'utf8'), { title }), 'utf8')
-		this.index.delete(relPath)
+		this.index.remove(relPath)
 		const next = this.rel(to)
 		await this.reindexPath(next)
 		return this.metaFor(next)
@@ -240,7 +235,7 @@ export class VaultStore {
 			await atomicWrite(abs, raw, 'utf8')
 			throw err
 		}
-		this.index.delete(relPath)
+		this.index.remove(relPath)
 		await this.reindexPath(this.rel(dest))
 	}
 
@@ -270,7 +265,7 @@ export class VaultStore {
 			await atomicWrite(abs, raw, 'utf8')
 			throw err
 		}
-		this.index.delete(relPath)
+		this.index.remove(relPath)
 		const next = this.rel(to)
 		await this.reindexPath(next)
 		return this.metaFor(next)
@@ -288,7 +283,7 @@ export class VaultStore {
 		let count = 0
 		for (const entry of entries) {
 			if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.md')) continue
-			this.index.delete(`.trash/${entry.name}`)
+			this.index.remove(`.trash/${entry.name}`)
 			await rm(join(this.root, '.trash', entry.name))
 			count++
 		}
@@ -309,7 +304,7 @@ export class VaultStore {
 		this.markSelfWrite(from)
 		this.markSelfWrite(to)
 		await rename(from, to)
-		this.index.delete(relPath)
+		this.index.remove(relPath)
 		const next = this.rel(to)
 		await this.reindexPath(next)
 		return this.metaFor(next)
@@ -412,20 +407,16 @@ export class VaultStore {
 	}
 
 	private async rebuildIndex(): Promise<void> {
-		const entries = await scanFull(this.root)
-		if (!this.watcher) return // closed while the scan was running
-		this.index = new Map(entries.map((entry) => [entry.path, entry.text]))
+		await this.index.rebuild(this.root)
+		if (!this.watcher) this.index.clear() // closed while the scan was running
 	}
 
 	private async reindexPath(relPath: string): Promise<void> {
 		try {
-			const parsed = matter(await readFile(this.abs(relPath), 'utf8'))
-			const title = typeof parsed.data['title'] === 'string' ? parsed.data['title'] : relPath
-			// scanFull() lowercases indexed text; in-app edits must do the same.
-			this.index.set(relPath, `${title} ${searchableText(parsed.content)}`.toLowerCase())
+			await this.index.update(this.abs(relPath), relPath)
 		} catch (err) {
 			console.error(`[vault] cannot index ${relPath}`, err)
-			this.index.delete(relPath)
+			this.index.remove(relPath)
 		}
 	}
 

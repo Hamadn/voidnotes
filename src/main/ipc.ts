@@ -1,12 +1,12 @@
 import { existsSync, statSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
 import { VaultStore } from './vault'
 import { HistoryStore } from './history'
 import { ImageStore, mimeForExtension } from './images'
-import { ExportStore, releaseTempHtml, tempHtml } from './export'
+import { ExportStore } from './export'
+import { printPdf } from './print'
 import { KeymapStore } from './keymap'
 import { splitNote } from './notes'
 import { PackageStore } from './packages'
@@ -273,34 +273,7 @@ export function registerIpc(
 		} else if (kind === 'html') {
 			await exporter().write(result.filePath, await exporter().html(path))
 		} else {
-			const html = await exporter().html(path)
-			const source = await tempHtml(html)
-			const document = new BrowserWindow({
-				show: false,
-				webPreferences: {
-					offscreen: true,
-					nodeIntegration: false,
-					contextIsolation: true,
-					sandbox: true,
-					webSecurity: true,
-					allowRunningInsecureContent: false,
-					webviewTag: false
-				}
-			})
-			try {
-				const printUrl = pathToFileURL(source).href
-				document.webContents.on('will-navigate', (event, url) => {
-					if (url !== printUrl) event.preventDefault()
-				})
-				document.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-				await document.loadFile(source)
-				const pdf = await document.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
-				await mkdir(dirname(result.filePath), { recursive: true })
-				await writeFile(result.filePath, pdf)
-			} finally {
-				document.destroy()
-				await releaseTempHtml(source).catch(() => {})
-			}
+			await printPdf(await exporter().html(path), result.filePath)
 		}
 		return result.filePath
 	})

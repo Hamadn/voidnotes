@@ -22,9 +22,10 @@ check('browser windows declare safe web preferences', [
 	'contextIsolation: true', 'nodeIntegration: false', 'sandbox: true',
 	'webSecurity: true', 'allowRunningInsecureContent: false', 'webviewTag: false'
 ].every((option) => main.includes(option)))
+const printSource = await readFile(join(root, 'src/main/print.ts'), 'utf8')
 check('print window declares safe web preferences', [
 	'nodeIntegration: false', 'contextIsolation: true', 'sandbox: true', 'webSecurity: true'
-].every((option) => ipc.includes(option)))
+].every((option) => printSource.includes(option)))
 
 section('ipc parity')
 check('main and preload register channels', handled.size > 20 && invoked.size > 20, `${handled.size} handlers, ${invoked.size} invokes`)
