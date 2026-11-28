@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { rejectSymlinks } from './fs'
 import { sanitizeCss } from '../shared/css'
 import { parseKeymap } from '../shared/keymap'
+import type { Settings } from '../shared/types'
 import type {
 	PackageCommand,
 	PackageContributions,
@@ -13,6 +14,13 @@ import type {
 import { loadSettings, saveSettings } from './settings'
 
 const MANIFEST = 'manifest.json'
+
+export interface SettingsAccess {
+	load: (file: string) => Settings
+	save: (file: string, settings: Settings) => void
+}
+
+const fileSettings: SettingsAccess = { load: loadSettings, save: saveSettings }
 
 /** Package ids become directory names, so they must stay plain path segments. */
 function validId(id: string): boolean {
@@ -83,7 +91,8 @@ function parseManifest(text: string): PackageManifest {
 export class PackageStore {
 	constructor(
 		private readonly dir: string,
-		private readonly settingsFile: string
+		private readonly settingsFile: string,
+		private readonly settings: SettingsAccess = fileSettings
 	) {}
 
 	get path(): string {
@@ -91,7 +100,7 @@ export class PackageStore {
 	}
 
 	private enabled(id: string): boolean {
-		const disabled = loadSettings(this.settingsFile).disabledPackages ?? []
+		const disabled = this.settings.load(this.settingsFile).disabledPackages ?? []
 		return !disabled.includes(id)
 	}
 
@@ -223,9 +232,9 @@ export class PackageStore {
 			await mkdir(dirname(destination), { recursive: true })
 			await writeFile(destination, data)
 		}
-		const settings = loadSettings(this.settingsFile)
+		const settings = this.settings.load(this.settingsFile)
 		const disabled = (settings.disabledPackages ?? []).filter((id) => id !== manifest.id)
-		saveSettings(this.settingsFile, { ...settings, disabledPackages: disabled })
+		this.settings.save(this.settingsFile, { ...settings, disabledPackages: disabled })
 		return {
 			id: manifest.id,
 			name: manifest.name,
@@ -261,9 +270,9 @@ export class PackageStore {
 
 	async uninstall(id: string): Promise<void> {
 		await rm(this.manifestDir(id), { recursive: true, force: true })
-		const settings = loadSettings(this.settingsFile)
+		const settings = this.settings.load(this.settingsFile)
 		const disabled = (settings.disabledPackages ?? []).filter((item) => item !== id)
-		saveSettings(this.settingsFile, {
+		this.settings.save(this.settingsFile, {
 			...settings,
 			disabledPackages: disabled,
 			theme: settings.theme === id ? undefined : settings.theme

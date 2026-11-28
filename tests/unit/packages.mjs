@@ -7,6 +7,7 @@ import { check, summary } from '../helpers/check.mjs'
 import { tmpDir } from '../helpers/paths.mjs'
 
 const { PackageStore } = await loadModule('packages', 'src/main/packages.ts')
+const { loadSettings, saveSettings } = await loadModule('settings', 'src/main/settings.ts')
 
 const base = join(tmpDir, 'unit-packages')
 const dir = join(base, 'packages')
@@ -57,6 +58,14 @@ check('valid packages are listed', listed.some((pkg) => pkg.id === 'mint' && pkg
 check('invalid manifests report an error', listed.find((pkg) => pkg.id === 'bad')?.error?.includes('id'))
 check('missing files report an error', listed.find((pkg) => pkg.id === 'missing')?.error?.includes('ENOENT'))
 check('everything starts enabled', listed.filter((pkg) => !pkg.error).every((pkg) => pkg.enabled))
+
+let injectedLoads = 0
+const injected = new PackageStore(dir, settingsFile, {
+	load: (file) => { injectedLoads++; return loadSettings(file) },
+	save: saveSettings
+})
+await injected.list()
+check('settings access can be injected', injectedLoads > 0, `${injectedLoads}`)
 
 console.log('\ncontributions:')
 const loaded = await store.load()
