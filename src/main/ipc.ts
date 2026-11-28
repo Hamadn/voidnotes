@@ -277,7 +277,15 @@ export function registerIpc(
 			const source = await tempHtml(html)
 			const document = new BrowserWindow({
 				show: false,
-				webPreferences: { offscreen: true, nodeIntegration: false, contextIsolation: true }
+				webPreferences: {
+					offscreen: true,
+					nodeIntegration: false,
+					contextIsolation: true,
+					sandbox: true,
+					webSecurity: true,
+					allowRunningInsecureContent: false,
+					webviewTag: false
+				}
 			})
 			try {
 				const printUrl = pathToFileURL(source).href

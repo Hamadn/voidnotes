@@ -76,7 +76,11 @@ function createWindow(options: WindowOptions = {}): BrowserWindow {
 		webPreferences: {
 			preload: join(__dirname, '../preload/index.cjs'),
 			contextIsolation: true,
+			nodeIntegration: false,
 			sandbox: true,
+			webSecurity: true,
+			allowRunningInsecureContent: false,
+			experimentalFeatures: false,
 			webviewTag: false,
 			additionalArguments: [
 				`--vn-window-options=${encodeURIComponent(JSON.stringify(payload))}`,

@@ -16,6 +16,16 @@ const invoked = new Set(channels(preload, /ipcRenderer\.invoke\(\s*'([^']+)'/g))
 const sent = new Set(channels(ipc, /webContents\.send\(\s*'([^']+)'/g))
 const listened = new Set(channels(preload, /ipcRenderer\.on\(\s*'([^']+)'/g))
 
+section('window hardening')
+const main = await readFile(join(root, 'src/main/index.ts'), 'utf8')
+check('browser windows declare safe web preferences', [
+	'contextIsolation: true', 'nodeIntegration: false', 'sandbox: true',
+	'webSecurity: true', 'allowRunningInsecureContent: false', 'webviewTag: false'
+].every((option) => main.includes(option)))
+check('print window declares safe web preferences', [
+	'nodeIntegration: false', 'contextIsolation: true', 'sandbox: true', 'webSecurity: true'
+].every((option) => ipc.includes(option)))
+
 section('ipc parity')
 check('main and preload register channels', handled.size > 20 && invoked.size > 20, `${handled.size} handlers, ${invoked.size} invokes`)
 const missingHandlers = [...invoked].filter((channel) => !handled.has(channel))
