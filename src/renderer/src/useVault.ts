@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { createSerializer } from '../../shared/latest'
 import type { NoteMeta } from '../../shared/types'
 
 /** Vault selection, the note lists and their shared watcher/metadata. */
@@ -10,8 +11,9 @@ export function useVault(onError: (message: string | null) => void) {
 	const [templates, setTemplates] = useState<NoteMeta[]>([])
 	const [tagColors, setTagColors] = useState<Record<string, string>>({})
 	const [notebookIcons, setNotebookIcons] = useState<Record<string, string>>({})
+	const [refreshQueue] = useState(createSerializer)
 
-	const refresh = useCallback(async (): Promise<void> => {
+	const refresh = useCallback((): Promise<void> => refreshQueue.run(async () => {
 		try {
 			const [all, trash, tmpl] = await Promise.all([
 				window.voidnotes.notes.list(),
@@ -25,7 +27,7 @@ export function useVault(onError: (message: string | null) => void) {
 		} catch (err) {
 			onError(String(err))
 		}
-	}, [onError])
+	}), [onError, refreshQueue])
 
 	useEffect(() => {
 		let disposed = false
