@@ -1,20 +1,21 @@
-// Static guard against the class of bug where a preload invoke loses its
-// main-process handler (or a handler is removed while its caller survives).
+// IPC contract parity, driven by the registry shared with main and preload.
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { loadModule } from '../helpers/bundle.mjs'
 import { check, section, summary } from '../helpers/check.mjs'
 import { root } from '../helpers/paths.mjs'
 
+const { IPC_INVOKE_CHANNELS, IPC_EVENTS } = await loadModule('channels', 'src/shared/channels.ts')
 const channels = (source, pattern) => [...source.matchAll(pattern)].map((match) => match[1])
+const same = (a, b) => a.size === b.size && [...a].every((item) => b.has(item))
 
 const ipc = await readFile(join(root, 'src/main/ipc.ts'), 'utf8')
 const preload = await readFile(join(root, 'src/preload/index.ts'), 'utf8')
 
-const handled = new Set(channels(ipc, /secureHandle\(\s*'([^']+)'/g))
-check('handlers are registered through the sender-guarded helper', ipc.includes('function secureHandle'))
-const invoked = new Set(channels(preload, /ipcRenderer\.invoke\(\s*'([^']+)'/g))
-const sent = new Set(channels(ipc, /webContents\.send\(\s*'([^']+)'/g))
-const listened = new Set(channels(preload, /ipcRenderer\.on\(\s*'([^']+)'/g))
+section('shared contract')
+check('invoke channels are unique', new Set(IPC_INVOKE_CHANNELS).size === IPC_INVOKE_CHANNELS.length)
+check('event channels are unique', new Set(IPC_EVENTS).size === IPC_EVENTS.length)
+check('guards are registered through the sender-checked helper', ipc.includes('function secureHandle'))
 
 section('window hardening')
 const main = await readFile(join(root, 'src/main/index.ts'), 'utf8')
@@ -35,15 +36,18 @@ check('setup has no machine-local reference paths',
 	!setup.includes('npm run') && !setup.includes('Inkdrop Internals') && !setup.includes('Inkdrop Templates'))
 
 section('ipc parity')
-check('main and preload register channels', handled.size > 20 && invoked.size > 20, `${handled.size} handlers, ${invoked.size} invokes`)
-const missingHandlers = [...invoked].filter((channel) => !handled.has(channel))
-const uncalledHandlers = [...handled].filter((channel) => !invoked.has(channel))
-const unlistenedSends = [...sent].filter((channel) => !listened.has(channel))
-const unsentListeners = [...listened].filter((channel) => !sent.has(channel))
-check('every preload invoke has an ipcMain handler', missingHandlers.length === 0, missingHandlers.join(', '))
-check('every handler has a preload caller', uncalledHandlers.length === 0, uncalledHandlers.join(', '))
-check('every pushed event has a renderer listener', unlistenedSends.length === 0, unlistenedSends.join(', '))
-check('every renderer listener has a sender', unsentListeners.length === 0, unsentListeners.join(', '))
+const handled = new Set(channels(ipc, /secureHandle\(\s*'([^']+)'/g))
+const invoked = new Set(channels(preload, /invoke\(\s*'([^']+)'/g))
+const sent = new Set(channels(ipc, /send\(\s*'([^']+)'/g))
+const listened = new Set(channels(preload, /on\(\s*'([^']+)'/g))
+check('main registers exactly the shared invoke channels', same(handled, new Set(IPC_INVOKE_CHANNELS)),
+	`missing=${[...IPC_INVOKE_CHANNELS].filter((c) => !handled.has(c))}`)
+check('preload invokes exactly the shared invoke channels', same(invoked, new Set(IPC_INVOKE_CHANNELS)),
+	`missing=${[...IPC_INVOKE_CHANNELS].filter((c) => !invoked.has(c))}`)
+check('sent events match the shared event list', same(sent, new Set(IPC_EVENTS)))
+check('renderer listeners match the shared event list', same(listened, new Set(IPC_EVENTS)))
+check('preload validates channels before invoking', preload.includes('isInvokeChannel(channel)'))
+check('main validates events before sending', ipc.includes('isEventChannel(channel)'))
 check('notes:setPinned is wired end to end', handled.has('notes:setPinned') && invoked.has('notes:setPinned'))
 
 summary()

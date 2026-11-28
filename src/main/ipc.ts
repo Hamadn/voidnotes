@@ -13,6 +13,7 @@ import { PackageStore } from './packages'
 import { ThemeCatalog } from './theme-catalog'
 import { LocalServer } from './server'
 import { isAppUrl } from './app-url'
+import { IPC_INVOKE_CHANNELS, isEventChannel } from '../shared/channels'
 import { DirectoryCapabilities } from './capabilities'
 import { loadSettings, mergeSettings, saveSettings } from './settings'
 import { asString, MetaKind, MetaValues, NotePath, NotebookPath, parseFrontmatterPatch, SettingsPatch } from '../shared/schemas'
@@ -24,10 +25,14 @@ const appFile = join(__dirname, '../renderer/index.html')
  * Register a privileged handler only for the app document. A renderer that
  * somehow navigates elsewhere must not be able to call the whole bridge.
  */
+const registeredChannels = new Set<string>()
+const sentEvents = new Set<string>()
+
 function secureHandle<A extends unknown[]>(
 	channel: string,
 	listener: (event: IpcMainInvokeEvent, ...args: A) => unknown
 ): void {
+	registeredChannels.add(channel)
 	ipcMain.handle(channel, (event, ...args: unknown[]) => {
 		if (!isAppUrl(event.senderFrame?.url ?? '', appFile)) {
 			throw new Error('unauthorized IPC sender')
@@ -59,28 +64,33 @@ export function registerIpc(
 			if (!win.isDestroyed()) action(win)
 		}
 	}
+	const send = (channel: string, ...args: unknown[]): void => {
+		if (!isEventChannel(channel)) throw new Error(`unknown IPC event: ${channel}`)
+		sentEvents.add(channel)
+		eachWindow((win) => win.webContents.send(channel, ...args))
+	}
 	const applyServer = (settings: Settings): void => {
 		void localServer.apply(settings).then(
-			() => eachWindow((win) => win.webContents.send('server:error', '')),
+			() => send('server:error', ''),
 			(err: unknown) => {
 				console.error('[server]', err)
-				eachWindow((win) => win.webContents.send('server:error', String(err)))
+				send('server:error', String(err))
 			}
 		)
 	}
 	applyServer(loadSettings(settingsFile))
 	const sendKeymap = (): void => {
 		const map = keymaps.get()
-		eachWindow((win) => win.webContents.send('keymap:changed', map))
+		send('keymap:changed', map)
 	}
 	const sendPackages = (): void => {
-		eachWindow((win) => win.webContents.send('packages:changed'))
+		send('packages:changed')
 	}
 	keymaps.onChange(sendKeymap)
 
 	async function openVault(path: string): Promise<void> {
 		await store?.close()
-		store = new VaultStore(path, () => eachWindow((win) => win.webContents.send('vault:changed')))
+		store = new VaultStore(path, () => send('vault:changed'))
 		store.open()
 	}
 
@@ -341,6 +351,18 @@ export function registerIpc(
 	secureHandle('history:snapshot', (_e, message?: string) =>
 		history().snapshot(message === undefined ? undefined : asString(message))
 	)
+
+	// Fail fast on drift between the shared contract and what main registered.
+	const missing = IPC_INVOKE_CHANNELS.filter((channel) => !registeredChannels.has(channel))
+	const extra = [...registeredChannels].filter((channel) =>
+		!(IPC_INVOKE_CHANNELS as readonly string[]).includes(channel)
+	)
+	if (missing.length || extra.length) {
+		throw new Error(`IPC channel drift: missing [${missing}], extra [${extra}]`)
+	}
+	if (![...sentEvents].every((channel) => isEventChannel(channel))) {
+		throw new Error('IPC event channel drift')
+	}
 
 	return () => {
 		void store?.close().catch((err: unknown) => console.error('[vault] close failed', err))

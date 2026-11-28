@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { isInvokeChannel } from '../shared/channels'
 import type { Keymap } from '../shared/keymap'
 import type { HistoryStatus, NoteContent, NoteMeta, PackageContributions, PackageInfo, RegistryTheme, Revision, SavedImage, Settings, WindowOptions } from '../shared/types'
 
@@ -22,11 +23,17 @@ function windowParams(): WindowOptions {
 	}
 }
 
+/** Only channels in the shared contract may cross the bridge. */
+function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
+	if (!isInvokeChannel(channel)) throw new Error(`unknown IPC channel: ${channel}`)
+	return ipcRenderer.invoke(channel, ...args) as Promise<T>
+}
+
 const api = {
 	windows: {
 		/** Open a new window, optionally showing a note or creating one. */
 		open: (options: WindowOptions = {}): Promise<boolean> =>
-			ipcRenderer.invoke('windows:open', options),
+			invoke('windows:open', options),
 		/** Options this window was created with. */
 		params: (): WindowOptions => windowParams()
 	},
@@ -36,34 +43,34 @@ const api = {
 		chrome: process.versions.chrome
 	},
 	settings: {
-		get: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),
-		path: (): Promise<string> => ipcRenderer.invoke('settings:path'),
-		update: (patch: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke('settings:update', patch),
-		reset: (): Promise<Settings> => ipcRenderer.invoke('settings:reset'),
+		get: (): Promise<Settings> => invoke('settings:get'),
+		path: (): Promise<string> => invoke('settings:path'),
+		update: (patch: Partial<Settings>): Promise<Settings> => invoke('settings:update', patch),
+		reset: (): Promise<Settings> => invoke('settings:reset'),
 		chooseDirectory: (title: string): Promise<string | null> =>
-			ipcRenderer.invoke('app:choose-directory', title),
-		openConfigFolder: (): Promise<string> => ipcRenderer.invoke('app:open-config')
+			invoke('app:choose-directory', title),
+		openConfigFolder: (): Promise<string> => invoke('app:open-config')
 	},
 	vault: {
 		/** Currently open vault path, or null if none chosen yet. */
-		get: (): Promise<string | null> => ipcRenderer.invoke('vault:get'),
+		get: (): Promise<string | null> => invoke('vault:get'),
 		/** Open a folder picker; persists the choice. Returns the path or null on cancel. */
-		choose: (): Promise<string | null> => ipcRenderer.invoke('vault:choose'),
+		choose: (): Promise<string | null> => invoke('vault:choose'),
 		meta: (kind: 'tags' | 'notebooks'): Promise<Record<string, string>> =>
-			ipcRenderer.invoke('vault:meta', kind),
+			invoke('vault:meta', kind),
 		writeMeta: (kind: 'tags' | 'notebooks', values: Record<string, string>): Promise<void> =>
-			ipcRenderer.invoke('vault:meta:write', kind, values)
+			invoke('vault:meta:write', kind, values)
 	},
 	themes: {
-		list: (): Promise<RegistryTheme[]> => ipcRenderer.invoke('themes:list'),
-		import: (id: string): Promise<PackageInfo> => ipcRenderer.invoke('themes:import', id)
+		list: (): Promise<RegistryTheme[]> => invoke('themes:list'),
+		import: (id: string): Promise<PackageInfo> => invoke('themes:import', id)
 	},
 	packages: {
-		list: (): Promise<PackageInfo[]> => ipcRenderer.invoke('packages:list'),
-		load: (): Promise<PackageContributions> => ipcRenderer.invoke('packages:load'),
-		path: (): Promise<string> => ipcRenderer.invoke('packages:path'),
-		install: (): Promise<PackageInfo | null> => ipcRenderer.invoke('packages:install'),
-		uninstall: (id: string): Promise<boolean> => ipcRenderer.invoke('packages:uninstall', id),
+		list: (): Promise<PackageInfo[]> => invoke('packages:list'),
+		load: (): Promise<PackageContributions> => invoke('packages:load'),
+		path: (): Promise<string> => invoke('packages:path'),
+		install: (): Promise<PackageInfo | null> => invoke('packages:install'),
+		uninstall: (id: string): Promise<boolean> => invoke('packages:uninstall', id),
 		onChanged: (callback: () => void): (() => void) => {
 			const listener = (): void => callback()
 			ipcRenderer.on('packages:changed', listener)
@@ -80,9 +87,9 @@ const api = {
 	},
 	keymap: {
 		/** Current keymap, loaded from keys.json (defaults written on first run). */
-		get: (): Promise<Keymap> => ipcRenderer.invoke('keymap:get'),
-		path: (): Promise<string> => ipcRenderer.invoke('keymap:path'),
-		reset: (): Promise<Keymap> => ipcRenderer.invoke('keymap:reset'),
+		get: (): Promise<Keymap> => invoke('keymap:get'),
+		path: (): Promise<string> => invoke('keymap:path'),
+		reset: (): Promise<Keymap> => invoke('keymap:reset'),
 		/** Edits to keys.json apply live. Returns unsubscribe. */
 		onChanged: (callback: (keymap: Keymap) => void): (() => void) => {
 			const listener = (_event: Electron.IpcRendererEvent, keymap: Keymap): void => callback(keymap)
@@ -92,61 +99,61 @@ const api = {
 	},
 	exporter: {
 		note: (relPath: string, format: 'md' | 'html' | 'pdf'): Promise<string | null> =>
-			ipcRenderer.invoke('export:note', relPath, format),
-		vault: (): Promise<number> => ipcRenderer.invoke('export:vault'),
-		import: (): Promise<number> => ipcRenderer.invoke('import:notes')
+			invoke('export:note', relPath, format),
+		vault: (): Promise<number> => invoke('export:vault'),
+		import: (): Promise<number> => invoke('import:notes')
 	},
 	images: {
 		save: (notePath: string, bytes: Uint8Array, mime: string): Promise<SavedImage> =>
-			ipcRenderer.invoke('images:save', notePath, bytes, mime),
+			invoke('images:save', notePath, bytes, mime),
 		choose: (notePath: string): Promise<SavedImage | null> =>
-			ipcRenderer.invoke('images:choose', notePath),
+			invoke('images:choose', notePath),
 		read: (notePath: string, src: string): Promise<{ mime: string; base64: string }> =>
-			ipcRenderer.invoke('images:read', notePath, src)
+			invoke('images:read', notePath, src)
 	},
 	history: {
-		status: (): Promise<HistoryStatus> => ipcRenderer.invoke('history:status'),
-		init: (): Promise<HistoryStatus> => ipcRenderer.invoke('history:init'),
-		commits: (relPath: string): Promise<Revision[]> => ipcRenderer.invoke('history:commits', relPath),
-		dirty: (relPath: string): Promise<boolean> => ipcRenderer.invoke('history:dirty', relPath),
+		status: (): Promise<HistoryStatus> => invoke('history:status'),
+		init: (): Promise<HistoryStatus> => invoke('history:init'),
+		commits: (relPath: string): Promise<Revision[]> => invoke('history:commits', relPath),
+		dirty: (relPath: string): Promise<boolean> => invoke('history:dirty', relPath),
 		diff: (relPath: string, revision: string): Promise<string> =>
-			ipcRenderer.invoke('history:diff', relPath, revision),
+			invoke('history:diff', relPath, revision),
 		show: (relPath: string, revision: string): Promise<string | null> =>
-			ipcRenderer.invoke('history:show', relPath, revision),
+			invoke('history:show', relPath, revision),
 		restore: (relPath: string, revision: string): Promise<void> =>
-			ipcRenderer.invoke('history:restore', relPath, revision),
+			invoke('history:restore', relPath, revision),
 		snapshot: (message?: string): Promise<Revision | null> =>
-			ipcRenderer.invoke('history:snapshot', message)
+			invoke('history:snapshot', message)
 	},
 	notes: {
-		list: (): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:list'),
-		listTrash: (): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:listTrash'),
-		listTemplates: (): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:listTemplates'),
-		search: (query: string): Promise<NoteMeta[]> => ipcRenderer.invoke('notes:search', query),
-		read: (relPath: string): Promise<NoteContent> => ipcRenderer.invoke('notes:read', relPath),
+		list: (): Promise<NoteMeta[]> => invoke('notes:list'),
+		listTrash: (): Promise<NoteMeta[]> => invoke('notes:listTrash'),
+		listTemplates: (): Promise<NoteMeta[]> => invoke('notes:listTemplates'),
+		search: (query: string): Promise<NoteMeta[]> => invoke('notes:search', query),
+		read: (relPath: string): Promise<NoteContent> => invoke('notes:read', relPath),
 		write: (relPath: string, body: string): Promise<NoteMeta> =>
-			ipcRenderer.invoke('notes:write', relPath, body),
+			invoke('notes:write', relPath, body),
 		create: (notebook: string, title: string): Promise<NoteMeta> =>
-			ipcRenderer.invoke('notes:create', notebook, title),
+			invoke('notes:create', notebook, title),
 		createFromTemplate: (templatePath: string, notebook: string, title: string): Promise<NoteMeta> =>
-			ipcRenderer.invoke('notes:fromTemplate', templatePath, notebook, title),
+			invoke('notes:fromTemplate', templatePath, notebook, title),
 		applyTemplate: (relPath: string, templatePath: string): Promise<NoteMeta> =>
-			ipcRenderer.invoke('notes:applyTemplate', relPath, templatePath),
+			invoke('notes:applyTemplate', relPath, templatePath),
 		plan: (projectDir: string, notePath: string): Promise<string> =>
-			ipcRenderer.invoke('notes:plan', projectDir, notePath),
+			invoke('notes:plan', projectDir, notePath),
 		update: (relPath: string, patch: Record<string, unknown>): Promise<NoteMeta> =>
-			ipcRenderer.invoke('notes:update', relPath, patch),
+			invoke('notes:update', relPath, patch),
 		rename: (relPath: string, title: string): Promise<NoteMeta> =>
-			ipcRenderer.invoke('notes:rename', relPath, title),
+			invoke('notes:rename', relPath, title),
 		duplicate: (relPath: string): Promise<NoteMeta> =>
-			ipcRenderer.invoke('notes:duplicate', relPath),
-		trash: (relPath: string): Promise<void> => ipcRenderer.invoke('notes:trash', relPath),
-		restore: (relPath: string): Promise<NoteMeta> => ipcRenderer.invoke('notes:restore', relPath),
-		emptyTrash: (): Promise<number> => ipcRenderer.invoke('notes:emptyTrash'),
+			invoke('notes:duplicate', relPath),
+		trash: (relPath: string): Promise<void> => invoke('notes:trash', relPath),
+		restore: (relPath: string): Promise<NoteMeta> => invoke('notes:restore', relPath),
+		emptyTrash: (): Promise<number> => invoke('notes:emptyTrash'),
 		setPinned: (relPath: string, pinned: boolean): Promise<NoteMeta> =>
-			ipcRenderer.invoke('notes:setPinned', relPath, pinned),
+			invoke('notes:setPinned', relPath, pinned),
 		move: (relPath: string, notebook: string): Promise<NoteMeta> =>
-			ipcRenderer.invoke('notes:move', relPath, notebook),
+			invoke('notes:move', relPath, notebook),
 		/** Subscribe to vault changes (external edits included). Returns unsubscribe. */
 		onChanged: (callback: () => void): (() => void) => {
 			const listener = (): void => callback()
