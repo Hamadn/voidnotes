@@ -10,7 +10,7 @@ const e2eOnly = args.includes('--e2e')
 const keep = args.includes('--keep')
 const filter = (args.find((arg) => arg.startsWith('--filter=')) ?? '').slice('--filter='.length)
 
-const unitSuites = ['ipc-parity', 'notes', 'vault', 'list', 'format', 'keymap', 'history', 'images', 'inline-images', 'export', 'table', 'server', 'packages', 'theme-catalog', 'markdown', 'mermaid', 'render', 'schemas', 'css', 'settings', 'capabilities', 'mcp-config', 'app-url', 'symlinks', 'atomic']
+const unitSuites = ['ipc-parity', 'notes', 'vault', 'list', 'format', 'keymap', 'history', 'images', 'inline-images', 'export', 'table', 'server', 'packages', 'theme-catalog', 'markdown', 'mermaid', 'render', 'schemas', 'css', 'settings', 'capabilities', 'mcp-config', 'app-url', 'symlinks', 'atomic', 'latest']
 const e2eSuites = ['shell', 'sidebar', 'pins', 'palette', 'find', 'editor', 'templates', 'preferences', 'flow', 'history', 'images', 'links', 'inline-images', 'export', 'table', 'windows', 'mcp', 'packages', 'markdown', 'a11y']
 const selected = (name) => !filter || name.includes(filter)
 
