@@ -23,9 +23,11 @@ check('chevron shows descendants again', await hasNested())
 
 console.log('\nkeyboard:')
 await js(`document.querySelector('.sidebar-body').focus()`)
-await js(`document.querySelector('.sidebar-body').dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}))`)
-await sleep(50)
-check('Tab jumps from sidebar to note-list search', await js(`document.activeElement?.placeholder === 'Search these notes'`))
+check('Tab is no longer trapped in the sidebar', await js(`(() => {
+	const e = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+	document.querySelector('.sidebar-body').dispatchEvent(e)
+	return !e.defaultPrevented
+})()`))
 
 console.log('\nbulk move:')
 await js(`document.querySelectorAll('.rows > .row')[1].click()`)
