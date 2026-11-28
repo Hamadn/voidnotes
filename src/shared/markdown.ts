@@ -160,7 +160,9 @@ export function replaceMath(body: string, nonce = makeNonce()): MathReplace {
 	}
 	let next = body.replace(/```math\s*\n([\s\S]*?)\n```/g, (_match, source: string) => placeholder(source, true))
 	next = next.replace(/\$\$([\s\S]+?)\$\$/g, (_match, source: string) => placeholder(source, true))
-	next = next.replace(/\$([^$\n]+)\$/g, (_match, source: string) => placeholder(source, false))
+	// A dollar sign followed by a digit is money ($5), not the start of math.
+	// Require real content so a stray "$" cannot pair with a later one either.
+	next = next.replace(/\$(?![\d\s])([^$\n]*[^\s$])\$/g, (_match, source: string) => placeholder(source, false))
 	return {
 		body: next,
 		nonce,

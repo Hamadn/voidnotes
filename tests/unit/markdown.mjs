@@ -54,6 +54,10 @@ const combined = prepareMarkdown('Line :smile:\nnext $a$\n')
 check('transforms compose', combined.body.includes('😄') && combined.body.includes(token(combined.nonce, 'MATH', 0)))
 check('nonces differ between renders', math.nonce !== combined.nonce)
 check('literal old-style token is untouched', combined.restore('<p>@@VN_MATH_0@@</p>') === '<p>@@VN_MATH_0@@</p>')
+const currency = replaceMath('I paid $5 and $10 today. Inline $x^2$ still works.')
+const currencyToken = token(currency.nonce, 'MATH', 0)
+check('currency amounts stay literal', currency.body.includes('$5 and $10') && currency.body.split(currencyToken).length - 1 === 1)
+check('real inline math still renders', currency.restore(`<p>${currencyToken}</p>`).includes('<math'))
 
 console.log('\ntable of contents:')
 const toc = tableOfContents([
