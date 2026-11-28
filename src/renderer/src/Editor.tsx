@@ -307,6 +307,7 @@ interface EditorProps {
 	onError: (message: string) => void
 	onBodyChange: (body: string) => void
 	onDirtyChange: (dirty: boolean) => void
+	onSavingChange: (saving: boolean) => void
 	apiRef?: RefObject<EditorApi | null>
 }
 
@@ -363,6 +364,7 @@ export function Editor({
 	onError,
 	onBodyChange,
 	onDirtyChange,
+	onSavingChange,
 	apiRef
 }: EditorProps): React.JSX.Element {
 	const hostRef = useRef<HTMLDivElement | null>(null)
@@ -376,7 +378,7 @@ export function Editor({
 	const flushRef = useRef<() => Promise<void>>(async () => {})
 	const pendingSaveRef = useRef<Promise<void> | null>(null)
 	const unmountingRef = useRef(false)
-	const handlersRef = useRef({ onSaved, onError, onBodyChange, onFrontmatter, onDirtyChange })
+	const handlersRef = useRef({ onSaved, onError, onBodyChange, onFrontmatter, onDirtyChange, onSavingChange })
 	const insertImageRef = useRef<(file: File, at?: number) => Promise<void>>(async () => {})
 	const [title, setTitle] = useState(note?.title ?? '')
 	const [tags, setTags] = useState<string[]>(note?.tags ?? [])
@@ -392,8 +394,8 @@ export function Editor({
 	const baseBodyRef = useRef('')
 
 	useEffect(() => {
-		handlersRef.current = { onSaved, onError, onBodyChange, onFrontmatter, onDirtyChange }
-	}, [onSaved, onError, onBodyChange, onFrontmatter, onDirtyChange])
+		handlersRef.current = { onSaved, onError, onBodyChange, onFrontmatter, onDirtyChange, onSavingChange }
+	}, [onSaved, onError, onBodyChange, onFrontmatter, onDirtyChange, onSavingChange])
 
 	useEffect(() => {
 		insertImageRef.current = async (file, at) => {
@@ -567,7 +569,11 @@ export function Editor({
 		flushRef.current = () => {
 			if (pendingSaveRef.current) return pendingSaveRef.current
 			if (!dirtyRef.current || !viewRef.current) return Promise.resolve()
-			const pending = saveRef.current().finally(() => { pendingSaveRef.current = null })
+			handlersRef.current.onSavingChange(true)
+			const pending = saveRef.current().finally(() => {
+				pendingSaveRef.current = null
+				handlersRef.current.onSavingChange(false)
+			})
 			pendingSaveRef.current = pending
 			return pending
 		}

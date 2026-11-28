@@ -73,6 +73,7 @@ check('a skip link targets the viewer', await js(`(() => {
 })()`))
 check('save state is announced politely', await js(`document.querySelector('.save-state')?.getAttribute('aria-live') === 'polite'`))
 check('faint text meets AA contrast', await js(`getComputedStyle(document.documentElement).getPropertyValue('--vn-text-faint').trim() === '#8a93a3'`))
+check('view toggles are always in the DOM for keyboard users', await js(`[...document.querySelectorAll('.floating-view button')].map(b => b.textContent).join(',') === 'Edit,Split,Preview'`))
 
 await app.close()
 summary()

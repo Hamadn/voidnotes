@@ -4,6 +4,7 @@ import type { NoteMeta } from '../../shared/types'
 /** Vault selection, the note lists and their shared watcher/metadata. */
 export function useVault(onError: (message: string | null) => void) {
 	const [vault, setVault] = useState<string | null>(null)
+	const [vaultLoading, setVaultLoading] = useState(true)
 	const [notes, setNotes] = useState<NoteMeta[]>([])
 	const [trashed, setTrashed] = useState<NoteMeta[]>([])
 	const [templates, setTemplates] = useState<NoteMeta[]>([])
@@ -37,7 +38,12 @@ export function useVault(onError: (message: string | null) => void) {
 		void window.voidnotes.vault.get().then((path) => {
 			if (disposed) return
 			setVault(path)
+			setVaultLoading(false)
 			if (path) void refresh()
+		}).catch((err) => {
+			if (disposed) return
+			setVaultLoading(false)
+			onError(String(err))
 		})
 		const unsubscribe = window.voidnotes.notes.onChanged(() => {
 			void refresh()
@@ -46,7 +52,7 @@ export function useVault(onError: (message: string | null) => void) {
 			disposed = true
 			unsubscribe()
 		}
-	}, [refresh])
+	}, [refresh, onError])
 
 	function setTagColor(tag: string, color: string): void {
 		const next = { ...tagColors, [tag]: color }
@@ -61,7 +67,7 @@ export function useVault(onError: (message: string | null) => void) {
 	}
 
 	return {
-		vault, setVault, notes, trashed, templates, tagColors, notebookIcons,
+		vault, vaultLoading, setVault, notes, trashed, templates, tagColors, notebookIcons,
 		refresh, setTagColor, setNotebookIcon
 	}
 }

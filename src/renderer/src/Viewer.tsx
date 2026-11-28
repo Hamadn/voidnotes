@@ -46,6 +46,8 @@ export interface ViewerProps {
 	showInstructions: boolean
 	refresh: () => Promise<void>
 	setSaving: (value: boolean) => void
+	dirty: boolean
+	setDirty: (value: boolean) => void
 	moveNotes: (paths: string[], notebook: string) => Promise<void>
 	fail: (message: string) => void
 	setLiveBody: (body: string) => void
@@ -54,7 +56,6 @@ export interface ViewerProps {
 	previewApi: RefObject<PreviewApi | null>
 	notes: NoteMeta[]
 	openNote: (path: string) => void
-	floating: boolean
 	distractionFree: boolean
 	viewMode: ViewMode
 	updateSettings: (patch: Partial<Settings>) => void
@@ -67,9 +68,9 @@ export function Viewer({
 	duplicateSelected, togglePinned, openInWindow, closeNote, trashNotes, context,
 	runOnPaths, confirmEmptyTrash, showEditor, showPreview, showBlankSlate,
 	setTemplateForCurrentNote, setPalette, setBlankSlateDismissedFor, editorVersion,
-	allTags, notebooks, editorPrefs, settings, showInstructions, refresh, setSaving,
+	allTags, notebooks, editorPrefs, settings, showInstructions, refresh, setSaving, dirty, setDirty,
 	moveNotes, fail, setLiveBody, setBodyLoadedFor, editorApi, previewApi, notes,
-	openNote, floating, distractionFree, viewMode, updateSettings, error
+	openNote, distractionFree, viewMode, updateSettings, error
 }: ViewerProps): React.JSX.Element {
 	return (
 			<section className="viewer-pane" id="viewer">
@@ -93,7 +94,7 @@ export function Viewer({
 							)}
 							{readOnly && <span className="viewer-tag">In trash / template</span>}
 							{selectedNote.template && <span className="viewer-tag">Template</span>}
-							<span className="save-state" aria-live="polite">{saving ? 'Saving…' : 'Saved'}</span>
+							<span className="save-state" aria-live="polite">{saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
 							<span className="grow" />
 							{!readOnly && (
 								<>
@@ -130,7 +131,8 @@ export function Viewer({
 									bullet={settings.markdown?.bullet ?? '-'}
 									showInstructions={showInstructions}
 									onSaved={() => void refresh()}
-									onDirtyChange={setSaving}
+									onDirtyChange={setDirty}
+									onSavingChange={setSaving}
 									onFrontmatter={() => void refresh()}
 									onMoveNote={(notebook) => void moveNotes([selectedNote.path], notebook)}
 									onError={fail}
@@ -164,7 +166,7 @@ export function Viewer({
 								/>
 							)}
 						</div>
-						{floating && !distractionFree && (
+						{!distractionFree && (
 							<div className="floating-view">
 								<button type="button" className={viewMode === 'edit' ? 'active' : ''} onClick={() => updateSettings({ viewMode: 'edit' })}>Edit</button>
 								<button type="button" className={viewMode === 'split' ? 'active' : ''} onClick={() => updateSettings({ viewMode: 'split' })}>Split</button>

@@ -30,6 +30,7 @@ import { Sidebar, buildNotebookTree } from './Sidebar'
 
 function App(): React.JSX.Element {
 	const [error, setError] = useState<string | null>(null)
+	const [dirty, setDirty] = useState(false)
 	const [saving, setSaving] = useState(false)
 	const [pendingDelete, setPendingDelete] = useState<{ message: string; action: () => void; label?: string } | null>(null)
 	const commandsRef = useRef<Command[]>([])
@@ -43,7 +44,6 @@ function App(): React.JSX.Element {
 	const [palette, setPalette] = useState<PaletteMode | null>(null)
 	const [preferencesOpen, setPreferencesOpen] = useState(false)
 	const [historyOpen, setHistoryOpen] = useState(false)
-	const [floating, setFloating] = useState(false)
 	const [distractionFree, setDistractionFree] = useState(false)
 	const [showInstructions, setShowInstructions] = useState(false)
 	const [renaming, setRenaming] = useState(false)
@@ -65,19 +65,19 @@ function App(): React.JSX.Element {
 	// A native window close goes through beforeunload in the renderer.
 	useEffect(() => {
 		const onBeforeUnload = (event: BeforeUnloadEvent): void => {
-			if (!saving && !editorApi.current?.hasPending()) return
+			if (!dirty && !saving && !editorApi.current?.hasPending()) return
 			event.preventDefault()
 			event.returnValue = ''
 		}
 		window.addEventListener('beforeunload', onBeforeUnload)
 		return () => window.removeEventListener('beforeunload', onBeforeUnload)
-	}, [saving])
+	}, [dirty, saving])
 
 	const fail = useCallback((message: string | null): void => setError(message), [])
 	const { settings, paths, updateSettings, resetSettings } = usePreferences(fail)
 	const viewMode: ViewMode = settings.viewMode ?? 'split'
 
-	const { vault, setVault, notes, trashed, templates, tagColors, notebookIcons, refresh, setTagColor, setNotebookIcon } = useVault(fail)
+	const { vault, vaultLoading, setVault, notes, trashed, templates, tagColors, notebookIcons, refresh, setTagColor, setNotebookIcon } = useVault(fail)
 	const { selectedPath, setSelectedPath, selectedRows, setSelectedRows, navigateHistory, seedHistory, chooseContext, closeNote, openNote, moveSelection, selectRow } = useSelection({ setContext, setQuery, displayRef })
 	const { packages, packageList, registryThemes, serverError, effectiveKeymap } = useIntegrations(fail)
 
@@ -310,6 +310,10 @@ function App(): React.JSX.Element {
 		}
 	}
 
+	if (vaultLoading) {
+		return <main className="welcome"><p>Loading vault…</p></main>
+	}
+
 	if (!vault) {
 		return (
 			<main className="welcome">
@@ -332,11 +336,7 @@ function App(): React.JSX.Element {
 		liveBody.trim() === ''
 
 	return (
-		<main
-			className={`shell${distractionFree ? ' distraction' : ''}`}
-			onMouseMove={() => setFloating(true)}
-			onMouseLeave={() => setFloating(false)}
-		>
+		<main className={`shell${distractionFree ? ' distraction' : ''}`}>
 			<a className="skip-link" href="#viewer">Skip to note</a>
 			<Sidebar
 				vaultPath={vault}
@@ -388,6 +388,7 @@ function App(): React.JSX.Element {
 				liveBody={liveBody}
 				previewBody={previewBody}
 				saving={saving}
+				dirty={dirty}
 				renaming={renaming}
 				renameDraft={renameDraft}
 				setRenameDraft={setRenameDraft}
@@ -415,6 +416,7 @@ function App(): React.JSX.Element {
 				showInstructions={showInstructions}
 				refresh={refresh}
 				setSaving={setSaving}
+				setDirty={setDirty}
 				moveNotes={moveNotes}
 				fail={fail}
 				setLiveBody={setLiveBody}
@@ -423,7 +425,6 @@ function App(): React.JSX.Element {
 				previewApi={previewApi}
 				notes={notes}
 				openNote={openNote}
-				floating={floating}
 				distractionFree={distractionFree}
 				viewMode={viewMode}
 				updateSettings={updateSettings}
