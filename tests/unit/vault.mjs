@@ -1,6 +1,6 @@
 // Store operations: search index, frontmatter, rename/duplicate/move,
 // trash/restore/empty, templates/plans and the .vault meta files.
-import { mkdir, rm, readFile, writeFile, readdir } from 'node:fs/promises'
+import { mkdir, rm, readFile, writeFile, readdir, chmod } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
@@ -131,6 +131,34 @@ const [raceA, raceB] = await Promise.all([
 ])
 check('concurrent creates get distinct paths', raceA.path !== raceB.path, `${raceA.path} / ${raceB.path}`)
 check('both concurrent notes exist', ex(`${root}/${raceA.path}`) && ex(`${root}/${raceB.path}`))
+
+console.log('\ntransactional trash / restore:')
+const txRoot = join(tmpDir, 'unit-vault', 'transactional')
+await mkdir(`${txRoot}/.trash`, { recursive: true })
+await mkdir(`${txRoot}/notes`, { recursive: true })
+await writeFile(`${txRoot}/notes/Stuck.md`, '---\ntitle: Stuck\n---\n\nBody.\n')
+await writeFile(`${txRoot}/.trash/Back.md`, '---\ntitle: Back\ntrashed_from: notes\n---\n\nBody.\n')
+const canDenyWrites = typeof process.getuid !== 'function' || process.getuid() !== 0
+if (canDenyWrites) {
+	const tx = new VaultStore(txRoot, () => {})
+	let trashError = null
+	await chmod(`${txRoot}/.trash`, 0o500)
+	try { await tx.trash('notes/Stuck.md') } catch (err) { trashError = err }
+	await chmod(`${txRoot}/.trash`, 0o700)
+	check('a failed trash move reports the error', trashError !== null)
+	check('failed trash leaves the note in its notebook', ex(`${txRoot}/notes/Stuck.md`) && !ex(`${txRoot}/.trash/Stuck.md`))
+	check('failed trash rolls back the marker', !(await readFile(`${txRoot}/notes/Stuck.md`, 'utf8')).includes('trashed_from'))
+
+	let restoreError = null
+	await chmod(`${txRoot}/notes`, 0o500)
+	try { await tx.restore('.trash/Back.md') } catch (err) { restoreError = err }
+	await chmod(`${txRoot}/notes`, 0o700)
+	check('a failed restore move reports the error', restoreError !== null)
+	check('failed restore keeps the note in trash', ex(`${txRoot}/.trash/Back.md`))
+	check('failed restore keeps the original marker', (await readFile(`${txRoot}/.trash/Back.md`, 'utf8')).includes('trashed_from: notes'))
+} else {
+	console.log('  (skipped: root can write to read-only directories)')
+}
 
 console.log('\nself-write bookkeeping:')
 store.selfWrites.clear()

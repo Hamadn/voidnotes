@@ -226,12 +226,18 @@ export class VaultStore {
 		const fromNotebook = dirname(relPath) === '.' ? '' : dirname(relPath)
 		const stem = basename(abs).replace(/\.md$/i, '')
 		const dest = await uniquePath(trashDir, stem)
+		const raw = await readFile(abs, 'utf8')
+		const marked = applyFrontmatter(raw, { trashed_from: fromNotebook })
 		this.markSelfWrite(abs)
 		this.markSelfWrite(dest)
-		await atomicWrite(abs, applyFrontmatter(await readFile(abs, 'utf8'), {
-			trashed_from: fromNotebook
-		}), 'utf8')
-		await rename(abs, dest)
+		await atomicWrite(abs, marked, 'utf8')
+		try {
+			await rename(abs, dest)
+		} catch (err) {
+			// Without rollback the note stays put but claims to be trashed.
+			await atomicWrite(abs, raw, 'utf8')
+			throw err
+		}
 		this.index.delete(relPath)
 		await this.reindexPath(this.rel(dest))
 	}
@@ -240,7 +246,8 @@ export class VaultStore {
 	async restore(relPath: string): Promise<NoteMeta> {
 		if (!relPath.startsWith('.trash/')) throw new Error('only trashed notes can be restored')
 		const abs = this.abs(relPath)
-		const parsed = matter(await readFile(abs, 'utf8'))
+		const raw = await readFile(abs, 'utf8')
+		const parsed = matter(raw)
 		const original = typeof parsed.data['trashed_from'] === 'string' ? parsed.data['trashed_from'] : ''
 		const originalRel = original.replace(/\\/g, '/')
 		if (originalRel && originalRel.split('/').some((part) => part === '..')) {
@@ -250,12 +257,17 @@ export class VaultStore {
 		const dir = originalRel ? this.abs(originalRel) : this.root
 		await mkdir(dir, { recursive: true })
 		const to = await uniquePath(dir, basename(abs).replace(/\.md$/i, ''))
+		const cleared = applyFrontmatter(raw, { trashed_from: undefined })
 		this.markSelfWrite(abs)
 		this.markSelfWrite(to)
-		await atomicWrite(abs, applyFrontmatter(await readFile(abs, 'utf8'), {
-			trashed_from: undefined
-		}), 'utf8')
-		await rename(abs, to)
+		await atomicWrite(abs, cleared, 'utf8')
+		try {
+			await rename(abs, to)
+		} catch (err) {
+			// Restore the marker so a later retry still knows the original folder.
+			await atomicWrite(abs, raw, 'utf8')
+			throw err
+		}
 		this.index.delete(relPath)
 		const next = this.rel(to)
 		await this.reindexPath(next)
