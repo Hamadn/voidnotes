@@ -67,7 +67,7 @@ export function useSelection({ setContext, setQuery, displayRef }: SelectionDeps
 		setAnchorPath(next.path)
 	}
 
-	function selectRow(path: string, event: React.MouseEvent): void {
+	function selectRow(path: string, event: React.MouseEvent | React.KeyboardEvent): void {
 		pushHistory(path)
 		setSelectedPath(path)
 		const display = displayRef.current

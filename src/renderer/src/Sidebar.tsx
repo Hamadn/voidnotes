@@ -97,7 +97,7 @@ interface SidebarProps {
 	appearance: 'system' | 'dark' | 'light'
 	onCycleAppearance: () => void
 	/** Tab from the sidebar lands in the note-list search field. */
-	onTabToNotes: () => void
+
 }
 
 function flattenTree(
@@ -137,8 +137,7 @@ export function Sidebar({
 	onChooseVault,
 	onOpenPalette,
 	appearance,
-	onCycleAppearance,
-	onTabToNotes
+	onCycleAppearance
 }: SidebarProps): React.JSX.Element {
 	const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
 	const [activeIndex, setActiveIndex] = useState(0)
@@ -227,10 +226,6 @@ export function Sidebar({
 				if (collapsed.has(row.path) !== shouldCollapse) toggleFolder(row.path)
 			}
 			return
-		} else if (event.key === 'Tab' && !event.shiftKey) {
-			event.preventDefault()
-			onTabToNotes()
-			return
 		} else return
 		event.preventDefault()
 		setActiveIndex(next)
@@ -257,7 +252,7 @@ export function Sidebar({
 				</div>
 			</header>
 
-			<div className="sidebar-body" tabIndex={0} onKeyDown={onKeyDown} aria-label="Notebooks and tags">
+			<div className="sidebar-body" role="tree" tabIndex={0} onKeyDown={onKeyDown} aria-label="Notebooks and tags">
 				{rows.map((row, index) => (
 					<div
 						key={row.id}
@@ -268,9 +263,12 @@ export function Sidebar({
 						style={{ paddingLeft: `${0.5 + row.depth * 0.9}rem` }}
 						role="treeitem"
 						tabIndex={-1}
+						aria-level={row.depth + 1}
+						aria-expanded={row.chevron ? !collapsed.has(row.path ?? '') : undefined}
 						aria-selected={active === contextKey(row.context)}
 						onClick={() => {
 							setActiveIndex(index)
+							rowRefs.current[index]?.focus()
 							onContext(row.context)
 						}}
 					>

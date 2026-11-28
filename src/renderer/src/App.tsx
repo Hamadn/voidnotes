@@ -349,7 +349,6 @@ function App(): React.JSX.Element {
 				onOpenPalette={() => setPalette('commands')}
 				appearance={settings.appearance ?? 'system'}
 				onCycleAppearance={cycleAppearance}
-				onTabToNotes={() => searchRef.current?.focus()}
 			/>
 
 			<NoteList

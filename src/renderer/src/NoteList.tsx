@@ -21,7 +21,7 @@ interface NoteListProps {
 	searchRef: RefObject<HTMLInputElement | null>
 	selectedPath: string | null
 	selectedRows: Set<string>
-	onSelectRow: (path: string, event: React.MouseEvent) => void
+	onSelectRow: (path: string, event: React.MouseEvent | React.KeyboardEvent) => void
 	onTag: (tag: string) => void
 	onTogglePinned: (paths: string[], pinned: boolean) => void
 	onMove: (paths: string[], notebook: string) => void
@@ -37,7 +37,7 @@ interface RowsProps {
 	tagColors: Record<string, string>
 	selectedPath: string | null
 	selectedRows: Set<string>
-	onSelectRow: (path: string, event: React.MouseEvent) => void
+	onSelectRow: (path: string, event: React.MouseEvent | React.KeyboardEvent) => void
 	onTag: (tag: string) => void
 }
 
@@ -50,7 +50,16 @@ function Rows({ notes, tagColors, selectedPath, selectedRows, onSelectRow, onTag
 					className={`row${selectedPath === note.path ? ' selected' : ''}${
 						selectedRows.has(note.path) ? ' checked' : ''
 					}`}
+					role="option"
+					tabIndex={0}
+					aria-selected={selectedPath === note.path || selectedRows.has(note.path)}
 					onClick={(event) => onSelectRow(note.path, event)}
+					onKeyDown={(event) => {
+						if (event.key === 'Enter' || event.key === ' ') {
+							event.preventDefault()
+							onSelectRow(note.path, event)
+						}
+					}}
 				>
 					<div className="row-title">
 						<StatusIcon status={note.status} />
@@ -184,13 +193,13 @@ export function NoteList({
 				</div>
 			)}
 
-			<div className="rows">
+			<div className="rows" role="listbox" aria-multiselectable="true" aria-label="Notes">
 				{notes.length === 0 && (
-					<p className="empty">{emptyMessage(context, query, allNotes.length === 0)}</p>
+					<p className="empty" role="presentation">{emptyMessage(context, query, allNotes.length === 0)}</p>
 				)}
 				{showPinnedSection && (
 					<>
-						<div className="section-header">Pinned</div>
+						<div className="section-header" role="presentation">Pinned</div>
 						<Rows
 							notes={pinned}
 							tagColors={tagColors}
@@ -199,7 +208,7 @@ export function NoteList({
 							onSelectRow={onSelectRow}
 							onTag={onTag}
 						/>
-						<div className="section-header">{contextTitle(context)}</div>
+						<div className="section-header" role="presentation">{contextTitle(context)}</div>
 					</>
 				)}
 				<Rows

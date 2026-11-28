@@ -377,6 +377,11 @@ button:focus-visible {
 	background: var(--vn-bg-hover);
 }
 
+.row:focus-visible {
+	outline: 1px solid var(--vn-focus-ring);
+	outline-offset: -1px;
+}
+
 .row.selected {
 	background: var(--vn-bg-selected);
 }
