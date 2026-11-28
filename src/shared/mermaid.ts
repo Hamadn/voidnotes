@@ -1,6 +1,6 @@
 import { makeNonce, token } from './tokens'
 
-interface MermaidApi {
+export interface MermaidApi {
 	initialize: (config: Record<string, unknown>) => void
 	/** With `suppressErrors`, returns `false` instead of logging or throwing on bad input. */
 	parse: (text: string, options?: { suppressErrors?: boolean }) => Promise<unknown>
@@ -18,43 +18,18 @@ export interface MermaidBlocks {
 
 let nextId = 0
 let mermaidPromise: Promise<MermaidApi> | null = null
+/** The renderer has a DOM; Node callers install an explicit adapter at startup. */
+let provider: (() => Promise<MermaidApi>) | null = null
 
-/** Mermaid needs a DOM in Node; Electron's renderer already has one. */
-async function setupNodeDom(): Promise<void> {
-	if (typeof document !== 'undefined') return
-	const { JSDOM } = await import('jsdom')
-	const dom = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true })
-	for (const key of Object.getOwnPropertyNames(dom.window)) {
-		if (key in globalThis) continue
-		try {
-			Object.defineProperty(globalThis, key, {
-				value: dom.window[key as keyof typeof dom.window],
-				configurable: true,
-				writable: true
-			})
-		} catch (err) {
-			// some window properties are not installable on the Node global
-			console.debug(`[mermaid] skipped global ${key}`, err)
-		}
-	}
-	Object.defineProperty(globalThis, 'window', { value: dom.window, configurable: true, writable: true })
-	Object.defineProperty(globalThis, 'document', { value: dom.window.document, configurable: true, writable: true })
-	const proto = dom.window.SVGElement.prototype as unknown as Record<string, unknown>
-	if (typeof proto['getBBox'] !== 'function') {
-		proto['getBBox'] = () => ({ x: 0, y: 0, width: 80, height: 16 })
-	}
-	if (typeof proto['getComputedTextLength'] !== 'function') {
-		proto['getComputedTextLength'] = () => 80
-	}
+export function setMermaidProvider(next: () => Promise<MermaidApi>): void {
+	provider = next
+	mermaidPromise = null
 }
 
 async function mermaid(): Promise<MermaidApi> {
 	if (!mermaidPromise) {
-		const pending = (async () => {
-			await setupNodeDom()
-			const module = await import('mermaid')
-			return module.default as MermaidApi
-		})()
+		const load = provider ?? (async () => (await import('mermaid')).default as MermaidApi)
+		const pending = load()
 		mermaidPromise = pending
 		// A transient import failure must not poison every later render.
 		void pending.catch(() => {

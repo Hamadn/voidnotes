@@ -7,6 +7,7 @@ import { escapeHtml, safeUrl } from './urls'
 import { makeNonce } from './tokens'
 
 export { escapeHtml } from './urls'
+export { setMermaidProvider } from './mermaid'
 
 /**
  * Markdown author HTML is data, not markup. Generated HTML (YouTube embeds,

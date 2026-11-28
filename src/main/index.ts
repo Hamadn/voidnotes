@@ -3,6 +3,8 @@ import { join } from 'path'
 import { registerIpc } from './ipc'
 import { isAppUrl } from './app-url'
 import { loadSettings, saveSettings } from './settings'
+import { setMermaidProvider } from '../shared/mermaid'
+import { nodeMermaid } from './mermaid-node'
 import type { Settings, WindowOptions, WindowState } from '../shared/types'
 
 let shutdown: (() => void) | null = null
@@ -11,6 +13,9 @@ const windows = new Map<number, BrowserWindow>()
 const geometryTimers = new Map<number, ReturnType<typeof setTimeout>>()
 let mainWindowId: number | null = null
 let nextSlot = 1
+
+// Main-process exports render Mermaid against a restricted, one-off DOM.
+setMermaidProvider(nodeMermaid)
 
 // A forgotten .catch() in a watcher or IPC callback must not take down the app.
 process.on('unhandledRejection', (reason) => {

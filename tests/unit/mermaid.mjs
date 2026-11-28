@@ -2,7 +2,9 @@
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
 
-const { extractMermaid } = await loadModule('mermaid-render', 'src/shared/mermaid.ts')
+const { extractMermaid, setMermaidProvider } = await loadModule('mermaid-render', 'src/shared/mermaid.ts')
+const { nodeMermaid } = await loadModule('mermaid-node', 'src/main/mermaid-node.ts')
+setMermaidProvider(nodeMermaid)
 const { token } = await loadModule('tokens', 'src/shared/tokens.ts')
 const mermaidToken = (blocks) => token(blocks.nonce, 'MERMAID', 0)
 

@@ -2,7 +2,9 @@
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
 
-const { renderMarkdown, escapeHtml } = await loadModule('render', 'src/shared/render.ts')
+const { renderMarkdown, escapeHtml, setMermaidProvider } = await loadModule('render', 'src/shared/render.ts')
+const { nodeMermaid } = await loadModule('mermaid-node', 'src/main/mermaid-node.ts')
+setMermaidProvider(nodeMermaid)
 
 console.log('author HTML:')
 const unsafe = await renderMarkdown('Hello <script>alert(1)</script>\n\n<div style="position:fixed">x</div>')
