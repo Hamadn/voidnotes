@@ -4,8 +4,21 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 
+const configuredUrl = process.env['VOIDNOTES_SERVER_URL'] ?? 'http://127.0.0.1:19840'
+let baseUrl
+try {
+	baseUrl = new URL(configuredUrl)
+} catch {
+	console.error('VOIDNOTES_SERVER_URL is not a valid URL.')
+	process.exit(1)
+}
+if (baseUrl.protocol !== 'http:' || !['127.0.0.1', '::1', '[::1]', 'localhost'].includes(baseUrl.hostname) || baseUrl.username || baseUrl.password) {
+	console.error('VOIDNOTES_SERVER_URL must be a loopback http:// URL without credentials.')
+	process.exit(1)
+}
+
 const config = {
-	baseUrl: process.env['VOIDNOTES_SERVER_URL'] ?? 'http://127.0.0.1:19840',
+	baseUrl: baseUrl.href,
 	username: process.env['VOIDNOTES_USERNAME'] ?? '',
 	password: process.env['VOIDNOTES_PASSWORD'] ?? ''
 }
@@ -27,6 +40,8 @@ async function api(path, options = {}) {
 	const token = Buffer.from(`${config.username}:${config.password}`).toString('base64')
 	const response = await fetch(url, {
 		method: options.method ?? 'GET',
+		// Never forward the Basic credentials to a redirect target.
+		redirect: 'error',
 		headers: {
 			authorization: `Basic ${token}`,
 			'content-type': 'application/json'
