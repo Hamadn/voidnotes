@@ -1,5 +1,5 @@
 // Settings file is private: it can hold the local server password.
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
@@ -15,6 +15,29 @@ check('settings are written 0600', mode === 0o600, mode.toString(8))
 check('settings round-trip', loadSettings(file).viewMode === 'split')
 saveSettings(file, { viewMode: 'edit' })
 check('rewriting keeps 0600', ((await stat(file)).mode & 0o777) === 0o600)
+
+console.log('\nvalidation:')
+const logged = []
+const originalError = console.error
+console.error = (...args) => logged.push(args.map(String).join(' '))
+try {
+	await writeFile(file, JSON.stringify({
+		viewMode: 'orbit',
+		theme: 'dark',
+		futureField: 7,
+		__proto__: { pollution: true }
+	}))
+	const validated = loadSettings(file)
+	check('an invalid field is dropped, valid fields survive', !('viewMode' in validated) && validated.theme === 'dark')
+	check('unknown fields survive for forward compatibility', validated.futureField === 7)
+	check('unsafe keys are dropped', !Object.hasOwn(validated, '__proto__') && ({}).pollution === undefined)
+	check('invalid fields are logged', logged.some((line) => line.includes('viewMode')))
+} finally {
+	console.error = originalError
+}
+await writeFile(file, '[]')
+check('a non-object settings file falls back to defaults', Object.keys(loadSettings(file)).length === 0)
+
 await rm(dir, { recursive: true, force: true })
 
 summary()
