@@ -11,6 +11,12 @@ check('unknown keys are rejected', !SettingsPatch.safeParse({ vaultPath: '/x', e
 check('bad enum is rejected', !SettingsPatch.safeParse({ appearance: 'neon' }).success)
 check('non-loopback bind is rejected', !SettingsPatch.safeParse({ localServer: { bind: '0.0.0.0' } }).success)
 
+const { VIEW_MODES, SORT_ORDERS } = await loadModule('types', 'src/shared/types.ts')
+check('view modes and sort orders come from one list',
+	VIEW_MODES.every((mode) => SettingsPatch.safeParse({ viewMode: mode }).success) &&
+	SORT_ORDERS.every((order) => SettingsPatch.safeParse({ sort: order }).success) &&
+	!SettingsPatch.safeParse({ viewMode: 'quad' }).success)
+
 console.log('\nfrontmatter patches:')
 check('valid patch parses', FrontmatterPatch.safeParse({ status: 'active', pinned: true, tags: ['a'] }).success)
 check('undefined removes a key', FrontmatterPatch.safeParse({ pinned: undefined }).success)

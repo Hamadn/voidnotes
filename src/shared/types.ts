@@ -5,7 +5,8 @@ export const NOTE_STATUSES = ['none', 'active', 'on-hold', 'completed', 'dropped
 
 export type NoteStatus = (typeof NOTE_STATUSES)[number]
 
-export type ViewMode = 'edit' | 'split' | 'preview'
+export const VIEW_MODES = ['edit', 'split', 'preview'] as const
+export type ViewMode = (typeof VIEW_MODES)[number]
 
 export interface EditorPreferences {
 	lineNumbers: boolean
@@ -80,13 +81,10 @@ export type ListContext =
 	| { kind: 'trash' }
 	| { kind: 'pinned' }
 
-export type SortOrder =
-	| 'title-asc'
-	| 'title-desc'
-	| 'created-desc'
-	| 'created-asc'
-	| 'updated-desc'
-	| 'updated-asc'
+export const SORT_ORDERS = [
+	'title-asc', 'title-desc', 'created-desc', 'created-asc', 'updated-desc', 'updated-asc'
+] as const
+export type SortOrder = (typeof SORT_ORDERS)[number]
 
 export interface WindowBounds {
 	x: number

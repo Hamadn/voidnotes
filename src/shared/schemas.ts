@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { SORT_ORDERS, VIEW_MODES } from './types'
 
 /** Every field is optional because the renderer sends partial patches. */
 export const SettingsPatch = z.object({
@@ -9,10 +10,8 @@ export const SettingsPatch = z.object({
 		simple: z.boolean().optional()
 	})).optional(),
 	appearance: z.enum(['system', 'dark', 'light']).optional(),
-	viewMode: z.enum(['edit', 'split', 'preview']).optional(),
-	sort: z.enum([
-		'title-asc', 'title-desc', 'created-desc', 'created-asc', 'updated-desc', 'updated-asc'
-	]).optional(),
+	viewMode: z.enum(VIEW_MODES).optional(),
+	sort: z.enum(SORT_ORDERS).optional(),
 	editor: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
 	preview: z.object({ fontSize: z.number(), scrollPastEnd: z.boolean() }).partial().optional(),
 	markdown: z.object({ bullet: z.string(), wrapping: z.enum(['wrap', 'prose']) }).partial().optional(),

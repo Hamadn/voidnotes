@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { rejectSymlinks } from './fs'
+import type { SavedImage } from '../shared/types'
 
 const EXTENSIONS: Record<string, string> = {
 	'image/png': 'png',
@@ -13,12 +14,6 @@ const EXTENSIONS: Record<string, string> = {
 	'image/bmp': 'bmp',
 	'image/avif': 'avif',
 	'image/x-icon': 'ico'
-}
-
-export interface SavedImage {
-	relPath: string
-	url: string
-	reused: boolean
 }
 
 export function extensionFor(mime: string): string | null {
