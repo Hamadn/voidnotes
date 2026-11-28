@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
-import { check, section, summary } from '../helpers/check.mjs'
+import { check, section, skip, summary } from '../helpers/check.mjs'
 
 const { HistoryStore } = await loadModule('history', 'src/main/history.ts')
 
@@ -17,10 +17,7 @@ await writeFile(join(vault, note), first)
 section('status and initialization')
 const before = await store.status()
 check('git is available', before.git, JSON.stringify(before))
-if (!before.git) {
-	console.log('\nSKIP: git is not installed')
-	process.exit(0)
-}
+if (!before.git) skip('git is not installed')
 check('a plain vault is not a repo', !before.repo)
 const initialized = await store.init('Initial snapshot')
 check('init creates a repo with one commit', initialized.repo && initialized.commits === 1, JSON.stringify(initialized))

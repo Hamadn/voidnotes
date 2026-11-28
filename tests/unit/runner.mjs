@@ -1,0 +1,14 @@
+// Runner helpers: skipped suites must exit 0 and emit a machine-readable marker.
+import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
+import { check, section, summary } from '../helpers/check.mjs'
+import { root } from '../helpers/paths.mjs'
+
+section('skip marker')
+const result = spawnSync(process.execPath, ['--input-type=module', '-e',
+	`import { skip } from ${JSON.stringify(join(root, 'tests', 'helpers', 'check.mjs'))}; skip('probe reason')`
+], { cwd: root, encoding: 'utf8' })
+check('skip exits zero', result.status === 0, String(result.status))
+check('skip prints a detectable marker', result.stdout.includes('SKIP: probe reason'), result.stdout.trim())
+
+summary()
