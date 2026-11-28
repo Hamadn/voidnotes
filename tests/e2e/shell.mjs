@@ -24,11 +24,20 @@ check('rows carry excerpt, status icon and tags', await js(`!!document.querySele
 check('pinned section sits above the rest', await js(`(() => { const h = [...document.querySelectorAll('.section-header')].map(e=>e.textContent); return h[0]==='Pinned' && h[1]==='All notes' })()`))
 
 console.log('\nlayout at several widths:')
-for (const width of [1248, 1000, 820, 700]) {
+for (const width of [1248, 1000, 820, 700, 560]) {
 	await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false })
 	await sleep(150)
 	const overflow = await js(`JSON.stringify(['.shell','.sidebar','.sidebar-header','.sidebar-body','.notelist','.note-list-header','.viewer-pane','.viewer-bar','.row','.row-title','.row-meta'].flatMap(s => [...document.querySelectorAll(s)].map(e => ({s, sw:e.scrollWidth, cw:e.clientWidth}))).filter(x => x.sw > x.cw + 1))`)
 	check(`no horizontal overflow at ${width}px`, overflow === '[]', overflow)
+	if (width <= 820) {
+		check(`panes stack at ${width}px`, await js(`(() => {
+			const panes = document.querySelector('.panes')
+			return !panes || getComputedStyle(panes).flexDirection === 'column'
+		})()`))
+	}
+	if (width === 560) {
+		check('sidebar gives way at 560px', await js(`getComputedStyle(document.querySelector('.sidebar')).display === 'none'`))
+	}
 }
 await send('Emulation.clearDeviceMetricsOverride')
 
