@@ -51,5 +51,14 @@ check('global shortcuts do not fire behind a dialog', await js(`!document.queryS
 await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
 await sleep(100)
 
+console.log('\ndestructive confirmation:')
+const before = await js(`window.voidnotes.notes.list().then(ns => ns.length)`)
+await js(`[...document.querySelectorAll('.viewer-bar button')].find(b => b.textContent === 'Trash')?.click()`)
+await sleep(150)
+check('trash asks for confirmation', await js(`!!document.querySelector('.confirm-dialog') && document.querySelector('.confirm-dialog button.danger')?.textContent === 'Move to trash'`))
+await js(`document.querySelector('.confirm-dialog button.danger')?.click()`)
+await sleep(350)
+check('trash happens only after confirmation', await js(`window.voidnotes.notes.list().then(ns => ns.length === ${before - 1})`))
+
 await app.close()
 summary()

@@ -5,7 +5,7 @@ export interface NoteActionDeps {
 	setContext: (context: ListContext) => void
 	setSelectedPath: (path: string | null) => void
 	setSelectedRows: (rows: Set<string>) => void
-	setPendingDelete: (value: { message: string; action: () => void } | null) => void
+	setPendingDelete: (value: { message: string; action: () => void; label?: string } | null) => void
 	setDraft: (draft: string) => void
 	setError: (message: string | null) => void
 	setRenaming: (value: boolean) => void
@@ -97,8 +97,16 @@ export function useNoteActions(d: NoteActionDeps) {
 	}
 
 	async function trashNotes(paths: string[]): Promise<void> {
-		if (paths.includes(selectedPath ?? '')) setSelectedPath(null)
-		await runOnPaths((path) => window.voidnotes.notes.trash(path), paths)
+		if (paths.length === 0) return
+		const count = paths.length
+		setPendingDelete({
+			message: count === 1 ? 'Move this note to trash?' : `Move ${count} notes to trash?`,
+			label: 'Move to trash',
+			action: () => {
+				if (paths.includes(selectedPath ?? '')) setSelectedPath(null)
+				void runOnPaths((path) => window.voidnotes.notes.trash(path), paths)
+			}
+		})
 	}
 
 	function confirmEmptyTrash(): void {

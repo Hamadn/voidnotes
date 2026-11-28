@@ -31,7 +31,7 @@ import { Sidebar, buildNotebookTree } from './Sidebar'
 function App(): React.JSX.Element {
 	const [error, setError] = useState<string | null>(null)
 	const [saving, setSaving] = useState(false)
-	const [pendingDelete, setPendingDelete] = useState<{ message: string; action: () => void } | null>(null)
+	const [pendingDelete, setPendingDelete] = useState<{ message: string; action: () => void; label?: string } | null>(null)
 	const commandsRef = useRef<Command[]>([])
 	const [draft, setDraft] = useState('')
 	const [context, setContext] = useState<ListContext>({ kind: 'all' })

@@ -50,8 +50,8 @@ export interface DialogsProps {
 	setTagColor: (tag: string, color: string) => void
 	setNotebookIcon: (path: string, icon: string) => void
 	setPreferencesOpen: (value: boolean) => void
-	pendingDelete: { message: string; action: () => void } | null
-	setPendingDelete: (value: { message: string; action: () => void } | null) => void
+	pendingDelete: { message: string; action: () => void; label?: string } | null
+	setPendingDelete: (value: { message: string; action: () => void; label?: string } | null) => void
 }
 
 export function Dialogs({
@@ -152,7 +152,12 @@ export function Dialogs({
 						void window.voidnotes.packages.install().catch((err) => fail(String(err)))
 					}}
 					onUninstallPackage={(id) => {
-						void window.voidnotes.packages.uninstall(id).catch((err) => fail(String(err)))
+						setPreferencesOpen(false)
+						setPendingDelete({
+							message: `Uninstall package "${id}"?`,
+							label: 'Uninstall',
+							action: () => { void window.voidnotes.packages.uninstall(id).catch((err) => fail(String(err))) }
+						})
 					}}
 					onTogglePackage={(id, enabled) => {
 						const current = settings.disabledPackages ?? []
@@ -163,9 +168,21 @@ export function Dialogs({
 					onOpenConfigFolder={() => {
 						void window.voidnotes.settings.openConfigFolder().catch((err) => fail(String(err)))
 					}}
-					onResetSettings={() => void resetSettings()}
+					onResetSettings={() => {
+						setPreferencesOpen(false)
+						setPendingDelete({
+							message: 'Reset all preferences to defaults?',
+							label: 'Reset',
+							action: () => { void resetSettings() }
+						})
+					}}
 					onResetKeymap={() => {
-						void window.voidnotes.keymap.reset().catch((err) => fail(String(err)))
+						setPreferencesOpen(false)
+						setPendingDelete({
+							message: 'Reset all keybindings to defaults?',
+							label: 'Reset',
+							action: () => { void window.voidnotes.keymap.reset().catch((err) => fail(String(err))) }
+						})
 					}}
 					onTagColor={setTagColor}
 					onNotebookIcon={setNotebookIcon}
@@ -193,7 +210,7 @@ export function Dialogs({
 								const action = pendingDelete.action
 								setPendingDelete(null)
 								action()
-							}}>Delete forever</button>
+							}}>{pendingDelete.label ?? 'Delete forever'}</button>
 						</div>
 					</div>
 				</div>
