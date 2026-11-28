@@ -30,6 +30,7 @@
 		"chokidar": "6.0.0",
 		"codemirror": "6.0.2",
 		"gemoji": "^8.1.0",
+		"github-slugger": "2.0.0",
 		"gray-matter": "4.0.3",
 		"jsdom": "^31.0.1",
 		"katex": "^0.19.1",

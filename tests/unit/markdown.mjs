@@ -13,6 +13,7 @@ const {
 	youtubeEmbed
 } = await loadModule('markdown', 'src/shared/markdown.ts')
 const { token } = await loadModule('tokens', 'src/shared/tokens.ts')
+const { renderMarkdown } = await loadModule('render', 'src/shared/render.ts')
 
 console.log('line breaks:')
 const broken = applyBreaks([
@@ -74,6 +75,10 @@ check('fenced headings are ignored', !toc.includes('Not a heading'))
 const mixedFenceToc = tableOfContents(['```', '# Hidden', '~~~', '# Still hidden', '```', '# Shown'].join('\n'))
 check('mismatched fence keeps headings hidden', !mixedFenceToc.includes('Hidden') && !mixedFenceToc.includes('Still hidden') && mixedFenceToc.includes('Shown'))
 check('no headings yields empty result', tableOfContents('just text') === '')
+const unicodeToc = tableOfContents('# Héllo World!\n# Héllo World!')
+check('TOC slugs Unicode and deduplicates', unicodeToc.includes('(#héllo-world)') && unicodeToc.includes('(#héllo-world-1)'), unicodeToc)
+const headingHtml = await renderMarkdown('# Héllo World!\n# Héllo World!')
+check('rendered headings carry matching ids', headingHtml.includes('<h1 id="héllo-world">') && headingHtml.includes('<h1 id="héllo-world-1">'), headingHtml)
 
 console.log('\nyoutube embeds:')
 check('watch URL yields the video id', youtubeId('https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10') === 'dQw4w9WgXcQ')

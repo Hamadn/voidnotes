@@ -1,3 +1,4 @@
+import GithubSlugger from 'github-slugger'
 import { Marked, type Renderer, type Tokens } from 'marked'
 import { parseCodeBlockInfo } from './codeblock'
 import { prepareMarkdown } from './markdown'
@@ -48,18 +49,26 @@ const codeWithHeader = {
 	}
 }
 
-const previewMarked = new Marked({ gfm: true })
-previewMarked.use({ renderer: { ...safeHtml, ...codeWithHeader } })
-const plainMarked = new Marked({ gfm: true })
-plainMarked.use({ renderer: safeHtml })
-
 /** One render path for preview and export; both escape author HTML. */
 export async function renderMarkdown(body: string, options: { codeHeader?: boolean } = {}): Promise<string> {
 	// One nonce per render keeps author text from impersonating a generated token.
 	const nonce = makeNonce()
 	const diagrams = extractMermaid(body, nonce)
 	const prepared = prepareMarkdown(diagrams.body, nonce)
-	const parser = options.codeHeader ? previewMarked : plainMarked
+	// Heading ids are per-render: duplicate headings get a numeric suffix, and
+	// tableOfContents() uses the same slugger so its links resolve.
+	const slugger = new GithubSlugger()
+	const renderer: Partial<Renderer> = {
+		...safeHtml,
+		...(options.codeHeader ? codeWithHeader : {}),
+		heading(this: Renderer, token: Tokens.Heading): string {
+			const inner = this.parser.parseInline(token.tokens)
+			const text = inner.replace(/<[^>]*>/g, '')
+			return `<h${token.depth} id="${escapeHtml(slugger.slug(text))}">${inner}</h${token.depth}>\n`
+		}
+	}
+	const parser = new Marked({ gfm: true })
+	parser.use({ renderer })
 	const html = prepared.restore(String(parser.parse(prepared.body, { async: false })))
 	return diagrams.render(html)
 }

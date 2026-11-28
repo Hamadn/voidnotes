@@ -1,3 +1,4 @@
+import GithubSlugger from 'github-slugger'
 import { nameToEmoji } from 'gemoji'
 import katex from 'katex'
 import { makeNonce, token } from './tokens'
@@ -189,16 +190,9 @@ export function prepareMarkdown(body: string, nonce = makeNonce()): MathReplace 
 	}
 }
 
-function slug(text: string): string {
-	return text
-		.toLowerCase()
-		.replace(/[^\w\s-]/g, '')
-		.trim()
-		.replace(/\s+/g, '-')
-}
-
 /** Markdown list of links to the note's headings. */
 export function tableOfContents(doc: string): string {
+	const slugger = new GithubSlugger()
 	const headings: Array<{ level: number; title: string }> = []
 	let fence: Fence | null = null
 	for (const line of doc.split('\n')) {
@@ -214,6 +208,6 @@ export function tableOfContents(doc: string): string {
 	const base = Math.min(...headings.map((heading) => heading.level))
 	return headings.map((heading) => {
 		const indent = '  '.repeat(heading.level - base)
-		return `${indent}- [${heading.title}](#${slug(heading.title)})`
+		return `${indent}- [${heading.title}](#${slugger.slug(heading.title)})`
 	}).join('\n')
 }
