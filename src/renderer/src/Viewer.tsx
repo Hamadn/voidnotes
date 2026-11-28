@@ -72,7 +72,7 @@ export function Viewer({
 	openNote, floating, distractionFree, viewMode, updateSettings, error
 }: ViewerProps): React.JSX.Element {
 	return (
-			<section className="viewer-pane">
+			<section className="viewer-pane" id="viewer">
 				{selectedNote ? (
 					<>
 						<div className="viewer-bar">
@@ -93,7 +93,7 @@ export function Viewer({
 							)}
 							{readOnly && <span className="viewer-tag">In trash / template</span>}
 							{selectedNote.template && <span className="viewer-tag">Template</span>}
-							<span className="save-state">{saving ? 'Saving…' : 'Saved'}</span>
+							<span className="save-state" aria-live="polite">{saving ? 'Saving…' : 'Saved'}</span>
 							<span className="grow" />
 							{!readOnly && (
 								<>
@@ -177,7 +177,7 @@ export function Viewer({
 						<p>Select a note — or create one.</p>
 					</div>
 				)}
-				{error && <p className="error viewer-error">{error}</p>}
+				{error && <p className="error viewer-error" role="alert">{error}</p>}
 			</section>
 	)
 }

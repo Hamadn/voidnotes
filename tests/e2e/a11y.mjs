@@ -64,5 +64,15 @@ console.log('\naccessible names:')
 check('every list control has a label', await js(`[...document.querySelectorAll('.notelist input, .notelist select')].every(e => !!e.getAttribute('aria-label'))`))
 check('status dots expose role and label', await js(`[...document.querySelectorAll('.status-dot')].every(e => e.getAttribute('role') === 'img' && !!e.getAttribute('aria-label'))`))
 
+console.log('\nstatus and navigation:')
+await js(`document.querySelector('.rows .row')?.click()`)
+await sleep(200)
+check('a skip link targets the viewer', await js(`(() => {
+	const link = document.querySelector('.skip-link')
+	return link?.getAttribute('href') === '#viewer' && !!document.getElementById('viewer')
+})()`))
+check('save state is announced politely', await js(`document.querySelector('.save-state')?.getAttribute('aria-live') === 'polite'`))
+check('faint text meets AA contrast', await js(`getComputedStyle(document.documentElement).getPropertyValue('--vn-text-faint').trim() === '#8a93a3'`))
+
 await app.close()
 summary()

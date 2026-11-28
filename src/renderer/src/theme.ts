@@ -91,7 +91,7 @@ export const defaultDark: Palette = {
 	colors: {
 		textPrimary: '#d7dce5',
 		textSecondary: '#8fa1b3',
-		textFaint: '#5c6370',
+		textFaint: '#8a93a3',
 		accent: '#61afef',
 		accentHover: '#8cc7f5',
 		accentSubtle: '#24405c',
@@ -158,7 +158,7 @@ export const defaultLight: Palette = {
 	colors: {
 		textPrimary: '#1f2328',
 		textSecondary: '#57606a',
-		textFaint: '#8c959f',
+		textFaint: '#5e6672',
 		accent: '#0969da',
 		accentHover: '#0757b8',
 		accentSubtle: '#ddf0ff',

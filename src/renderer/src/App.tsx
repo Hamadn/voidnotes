@@ -316,7 +316,7 @@ function App(): React.JSX.Element {
 				<h1>voidnotes</h1>
 				<p>Pick a folder to keep your notes in. Plain markdown files — any editor works.</p>
 				<button type="button" onClick={() => void chooseVault()}>Choose folder</button>
-				{error && <p className="error">{error}</p>}
+				{error && <p className="error" role="alert">{error}</p>}
 			</main>
 		)
 	}
@@ -337,6 +337,7 @@ function App(): React.JSX.Element {
 			onMouseMove={() => setFloating(true)}
 			onMouseLeave={() => setFloating(false)}
 		>
+			<a className="skip-link" href="#viewer">Skip to note</a>
 			<Sidebar
 				vaultPath={vault}
 				tree={tree}

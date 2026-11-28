@@ -207,7 +207,7 @@ export function Preferences({
 							<label>Username <input value={server.username ?? ''} onChange={(event) => setServer({ username: event.target.value })} /></label>
 							<label>Password <input type="password" value={server.password ?? ''} onChange={(event) => setServer({ password: event.target.value })} /></label>
 							<p className="hint">Only loopback addresses can be used. Credentials are stored in the local settings file.</p>
-							{serverError && <p className="error">{serverError}</p>}
+							{serverError && <p className="error" role="alert">{serverError}</p>}
 						</section>
 					)}
 					{tab === 'packages' && (
