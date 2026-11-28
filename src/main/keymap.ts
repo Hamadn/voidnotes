@@ -1,5 +1,6 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { watch, type FSWatcher } from 'chokidar'
+import { atomicWrite } from './fs'
 import { DEFAULT_KEYMAP, parseKeymap, type Keymap } from '../shared/keymap'
 
 const SELF_WRITE_WINDOW_MS = 2000
@@ -101,6 +102,6 @@ export class KeymapStore {
 		const slash = Math.max(this.file.lastIndexOf('/'), 0)
 		await mkdir(this.file.slice(0, slash), { recursive: true })
 		this.selfWriteAt = Date.now()
-		await writeFile(this.file, JSON.stringify(keymap, null, '\t') + '\n', 'utf8')
+		await atomicWrite(this.file, JSON.stringify(keymap, null, '\t') + '\n', 'utf8')
 	}
 }

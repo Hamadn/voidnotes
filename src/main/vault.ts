@@ -1,8 +1,8 @@
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import matter from 'gray-matter'
-import { rejectSymlinks } from './fs'
+import { atomicWrite, rejectSymlinks } from './fs'
 import {
 	applyFrontmatter,
 	buildNoteMeta,
@@ -93,7 +93,7 @@ export class VaultStore {
 	async writeMeta(kind: 'tags' | 'notebooks', values: Record<string, string>): Promise<void> {
 		const dir = join(this.root, '.vault')
 		await mkdir(dir, { recursive: true })
-		await writeFile(join(dir, `${kind}.json`), JSON.stringify(values, null, '\t') + '\n', 'utf8')
+		await atomicWrite(join(dir, `${kind}.json`), JSON.stringify(values, null, '\t') + '\n', 'utf8')
 	}
 
 	/** Full-text search over title + body; every term must be present. */
@@ -135,7 +135,7 @@ export class VaultStore {
 		}
 		frontmatter['updated'] = new Date().toISOString().slice(0, 10)
 		this.markSelfWrite(abs)
-		await writeFile(abs, matter.stringify(body, frontmatter), 'utf8')
+		await atomicWrite(abs, matter.stringify(body, frontmatter), 'utf8')
 		await this.reindexPath(relPath)
 		return this.metaFor(relPath)
 	}
@@ -144,7 +144,7 @@ export class VaultStore {
 	async writeRaw(relPath: string, raw: string): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		this.markSelfWrite(abs)
-		await writeFile(abs, raw, 'utf8')
+		await atomicWrite(abs, raw, 'utf8')
 		await this.reindexPath(relPath)
 		return this.metaFor(relPath)
 	}
@@ -172,7 +172,7 @@ export class VaultStore {
 	async updateFrontmatter(relPath: string, patch: Record<string, unknown>): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		this.markSelfWrite(abs)
-		await writeFile(abs, applyFrontmatter(await readFile(abs, 'utf8'), patch), 'utf8')
+		await atomicWrite(abs, applyFrontmatter(await readFile(abs, 'utf8'), patch), 'utf8')
 		await this.reindexPath(relPath)
 		return this.metaFor(relPath)
 	}
@@ -185,7 +185,7 @@ export class VaultStore {
 		this.markSelfWrite(from)
 		this.markSelfWrite(to)
 		await rename(from, to)
-		await writeFile(to, applyFrontmatter(await readFile(to, 'utf8'), { title }), 'utf8')
+		await atomicWrite(to, applyFrontmatter(await readFile(to, 'utf8'), { title }), 'utf8')
 		this.index.delete(relPath)
 		const next = this.rel(to)
 		await this.reindexPath(next)
@@ -212,7 +212,7 @@ export class VaultStore {
 		const fromNotebook = dirname(relPath) === '.' ? '' : dirname(relPath)
 		const stem = basename(abs).replace(/\.md$/i, '')
 		const dest = await uniquePath(trashDir, stem)
-		await writeFile(abs, applyFrontmatter(await readFile(abs, 'utf8'), {
+		await atomicWrite(abs, applyFrontmatter(await readFile(abs, 'utf8'), {
 			trashed_from: fromNotebook
 		}), 'utf8')
 		await rename(abs, dest)
@@ -236,7 +236,7 @@ export class VaultStore {
 		const dir = originalRel ? this.abs(originalRel) : this.root
 		await mkdir(dir, { recursive: true })
 		const to = await uniquePath(dir, basename(abs).replace(/\.md$/i, ''))
-		await writeFile(abs, applyFrontmatter(await readFile(abs, 'utf8'), {
+		await atomicWrite(abs, applyFrontmatter(await readFile(abs, 'utf8'), {
 			trashed_from: undefined
 		}), 'utf8')
 		await rename(abs, to)
@@ -299,7 +299,7 @@ export class VaultStore {
 		const today = new Date().toISOString().slice(0, 10)
 		const meta = await this.create(notebook, title)
 		const at = this.abs(meta.path)
-		await writeFile(at, matter.stringify(parsed.content, {
+		await atomicWrite(at, matter.stringify(parsed.content, {
 			...parsed.data,
 			title,
 			created: today,
@@ -324,7 +324,7 @@ export class VaultStore {
 		data['template'] = templatePath
 		data['updated'] = new Date().toISOString().slice(0, 10)
 		this.markSelfWrite(target)
-		await writeFile(target, matter.stringify(template.content, data), 'utf8')
+		await atomicWrite(target, matter.stringify(template.content, data), 'utf8')
 		await this.reindexPath(relPath)
 		return this.metaFor(relPath)
 	}
@@ -348,7 +348,7 @@ export class VaultStore {
 			status: 'active',
 			tags: meta.tags
 		}
-		await writeFile(file, matter.stringify(parsed.content, frontmatter), 'utf8')
+		await atomicWrite(file, matter.stringify(parsed.content, frontmatter), 'utf8')
 		return file
 	}
 

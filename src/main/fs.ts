@@ -1,8 +1,34 @@
-import { lstatSync } from 'node:fs'
-import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { lstatSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { rename, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 
 function isMissing(err: unknown): boolean {
 	return err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT'
+}
+
+/** Synchronous counterpart for the settings file, written during startup/quit. */
+export function atomicWriteSync(file: string, data: string): void {
+	const temp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`)
+	try {
+		writeFileSync(temp, data, { mode: 0o600 })
+		renameSync(temp, file)
+	} catch (err) {
+		rmSync(temp, { force: true })
+		throw err
+	}
+}
+
+/** Write a temp file beside the target, then rename it into place. */
+export async function atomicWrite(file: string, data: string, encoding?: BufferEncoding): Promise<void> {
+	const temp = join(dirname(file), `.${basename(file)}.${randomUUID()}.tmp`)
+	try {
+		await writeFile(temp, data, { mode: 0o600, encoding })
+		await rename(temp, file)
+	} catch (err) {
+		await rm(temp, { force: true }).catch(() => {})
+		throw err
+	}
 }
 
 /**
