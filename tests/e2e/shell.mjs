@@ -62,9 +62,12 @@ await sleep(100)
 check('sort menu reorders rows', await js(`JSON.stringify([...document.querySelectorAll('.rows > .row .row-name')].map(e=>e.textContent)) === JSON.stringify(['Alpha note','Search target','Root note','Deep note','Beta note'])`))
 
 // shift-click range -> bulk bar -> pin
-await js(`document.querySelectorAll('.rows > .row')[1].click()`)
-await sleep(100)
-await js(`document.querySelectorAll('.rows > .row')[3].dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}))`)
+// Both events land in one React batch; the anchor must come from the ref.
+await js(`(() => {
+	const rows = [...document.querySelectorAll('.rows > .row')]
+	rows[1].dispatchEvent(new MouseEvent('click', { bubbles: true }))
+	rows[3].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))
+})()`)
 await sleep(100)
 check('shift-click selects a range and opens bulk actions', await js(`!!document.querySelector('.bulk-bar') && document.querySelector('.bulk-bar span').textContent === '3 selected'`))
 await js(`[...document.querySelectorAll('.bulk-bar button')].find(e=>e.textContent === 'Pin').click()`)

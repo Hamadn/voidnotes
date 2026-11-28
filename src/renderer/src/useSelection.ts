@@ -14,7 +14,20 @@ export function useSelection({ setContext, setQuery, displayRef }: SelectionDeps
 	const [selectedPath, setSelectedPath] = useState<string | null>(null)
 	const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set())
 	const [anchorPath, setAnchorPath] = useState<string | null>(null)
+	// State setters batch; keep the values used for range maths in refs too.
+	const anchorRef = useRef<string | null>(null)
+	const selectedRef = useRef<string | null>(null)
 	const noteHistory = useRef<{ entries: string[]; index: number }>({ entries: [], index: -1 })
+
+	function choosePath(path: string | null): void {
+		selectedRef.current = path
+		setSelectedPath(path)
+	}
+
+	function chooseAnchor(path: string | null): void {
+		anchorRef.current = path
+		setAnchorPath(path)
+	}
 
 	function pushHistory(path: string): void {
 		const history = noteHistory.current
@@ -31,63 +44,66 @@ export function useSelection({ setContext, setQuery, displayRef }: SelectionDeps
 		const target = history.index + direction
 		if (target < 0 || target >= history.entries.length) return
 		history.index = target
-		setSelectedPath(history.entries[target] ?? null)
+		choosePath(history.entries[target] ?? null)
 		setSelectedRows(new Set(history.entries[target] ? [history.entries[target]] : []))
 	}
 
 	function chooseContext(next: ListContext): void {
 		setContext(next)
-		setSelectedPath(null)
+		choosePath(null)
 		setSelectedRows(new Set())
 		setQuery('')
 	}
 
 	function closeNote(): void {
-		setSelectedPath(null)
+		choosePath(null)
 		setSelectedRows(new Set())
 	}
 
 	function openNote(path: string): void {
 		chooseContext({ kind: 'all' })
 		pushHistory(path)
-		setSelectedPath(path)
+		choosePath(path)
 		setSelectedRows(new Set([path]))
 	}
 
 	function moveSelection(delta: number): void {
 		const display = displayRef.current
-		if (!selectedPath || display.length === 0) return
-		const index = display.findIndex((note) => note.path === selectedPath)
+		const current = selectedRef.current
+		if (!current || display.length === 0) return
+		const index = display.findIndex((note) => note.path === current)
 		if (index < 0) return
 		const next = display[Math.min(display.length - 1, Math.max(0, index + delta))]
 		if (!next) return
 		pushHistory(next.path)
-		setSelectedPath(next.path)
+		choosePath(next.path)
 		setSelectedRows(new Set([next.path]))
-		setAnchorPath(next.path)
+		chooseAnchor(next.path)
 	}
 
 	function selectRow(path: string, event: React.MouseEvent | React.KeyboardEvent): void {
 		pushHistory(path)
-		setSelectedPath(path)
+		choosePath(path)
 		const display = displayRef.current
 		if (event.shiftKey) {
-			setSelectedRows(new Set(rangeSelection(display, anchorPath, path)))
+			setSelectedRows(new Set(rangeSelection(display, anchorRef.current, path)))
 		} else if (event.metaKey || event.ctrlKey) {
-			const next = new Set(selectedRows)
-			if (next.has(path)) next.delete(path)
-			else next.add(path)
-			setSelectedRows(next)
-			setAnchorPath(path)
+			setSelectedRows((current) => {
+				const next = new Set(current)
+				if (next.has(path)) next.delete(path)
+				else next.add(path)
+				return next
+			})
+			chooseAnchor(path)
 		} else {
 			setSelectedRows(new Set([path]))
-			setAnchorPath(path)
+			chooseAnchor(path)
 		}
 	}
 
 	return {
-		selectedPath, setSelectedPath, selectedRows, setSelectedRows,
-		anchorPath, setAnchorPath, noteHistory,
+		selectedPath, setSelectedPath: choosePath, selectedRows, setSelectedRows,
+		anchorPath, setAnchorPath: chooseAnchor, noteHistory,
 		pushHistory, seedHistory, navigateHistory, chooseContext, closeNote, openNote,
 		moveSelection, selectRow
 	}
