@@ -133,6 +133,14 @@ check('unchanged body does not bump updated', noopMeta.updated === '2000-01-01',
 const realMeta = await store.write(wpath, 'A real edit.')
 check('changed body bumps updated', realMeta.updated === new Date().toISOString().slice(0, 10))
 
+const crlfPath = 'plans/crlf.md'
+await writeFile(`${vault}/${crlfPath}`, '---\ntitle: CRLF\n---\r\n\r\nLine one\r\nLine two\r\n')
+await store.updateFrontmatter(crlfPath, { updated: '2000-01-02' })
+const crlfBody = splitNote(await store.read(crlfPath)).body.replace(/\r\n/g, '\n')
+const crlfMeta = await store.write(crlfPath, crlfBody)
+check('line-ending-only differences count as unchanged', crlfMeta.updated === '2000-01-02', crlfMeta.updated)
+check('an unchanged CRLF note keeps its line endings', (await readFile(`${vault}/${crlfPath}`, 'utf8')).includes('\r\n'))
+
 // diffReplace: minimal ranges, null on identical (never move the caret for no-ops)
 check('diffReplace: identical is null', diffReplace('same', 'same') === null)
 check('diffReplace: pure append touches nothing before it', JSON.stringify(diffReplace('hello', 'hello world')) === JSON.stringify({ from: 5, to: 5, insert: ' world' }))

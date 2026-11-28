@@ -23,6 +23,11 @@ function isNotFound(err: unknown): boolean {
 	return err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT'
 }
 
+/** CodeMirror edits with LF; an untouched CRLF note must still count as unchanged. */
+function sameBody(a: string, b: string): boolean {
+	return a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n')
+}
+
 /** Owns one open vault: scans, note operations, search index and the watcher. */
 export class VaultStore {
 	private root: string
@@ -135,7 +140,7 @@ export class VaultStore {
 			const parsed = matter(raw)
 			frontmatter = parsed.data
 			// A save with an unchanged body must not rewrite the file or bump `updated`.
-			if (parsed.content === body) return this.metaFor(relPath)
+			if (sameBody(parsed.content, body)) return this.metaFor(relPath)
 		} catch (err) {
 			// Only a missing file may be recreated. A parse or permission error
 			// must never turn into an overwrite of the note we failed to read.
