@@ -76,7 +76,12 @@ export class HistoryStore {
 	}
 
 	private parseRevision(record: string): Revision | null {
-		const fields = record.replace(/\0+$/, '').trim().split(SEPARATOR)
+		// git --format appends a newline after each NUL-terminated record; that
+		// newline belongs to the separator, not to the subject. Do not trim the
+		// record itself — author names and subjects may have meaningful spaces.
+		const clean = record.replace(/^\n/, '')
+		if (!clean) return null
+		const fields = clean.split(SEPARATOR)
 		const [hash, author, email, date, ...subject] = fields
 		if (!hash || !date) return null
 		return {
@@ -85,7 +90,7 @@ export class HistoryStore {
 			author: author ?? '',
 			email: email ?? '',
 			date,
-			subject: subject.join(FIELDS)
+			subject: subject.join(SEPARATOR)
 		}
 	}
 
@@ -117,7 +122,7 @@ export class HistoryStore {
 	async head(): Promise<Revision | null> {
 		const result = await this.tryRun(['log', '-1', `--format=${FORMAT}`])
 		if (!result.ok) return null
-		return this.parseRevision(result.stdout.replace(/[\0\n]+$/, ''))
+		return this.parseRevision(result.stdout.split('\0')[0] ?? '')
 	}
 
 	async commits(relPath: string, limit = 30): Promise<Revision[]> {

@@ -78,5 +78,11 @@ await indexed.restore(note, all[1].hash)
 check('restore reindexes through the vault store', (await vaultStore.search('first body')).some((n) => n.path === note))
 vaultStore.close()
 
+section('record parsing')
+const parsed = store.parseRevision('abc1234\x1f  Odd Author  \x1fa@b.c\x1f2026-01-01\x1fSubject  with  spaces  ')
+check('author and subject whitespace is preserved', parsed?.author === '  Odd Author  ' && parsed?.subject === 'Subject  with  spaces  ', JSON.stringify(parsed))
+const withSeparator = store.parseRevision('abc1234\x1fA\x1Fa@b\x1f2026-01-01\x1fone\x1ftwo')
+check('a separator inside the subject survives', withSeparator?.subject === 'one\x1ftwo', JSON.stringify(withSeparator))
+
 await rm(vault, { recursive: true, force: true })
 summary()
