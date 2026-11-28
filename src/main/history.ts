@@ -2,6 +2,7 @@ import { execFile as execFileCallback } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { isAbsolute, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
+import { rejectSymlinks } from './fs'
 import type { HistoryStatus, Revision } from '../shared/types'
 
 const execFile = promisify(execFileCallback)
@@ -37,6 +38,7 @@ export class HistoryStore {
 		if (abs !== this.root && !abs.startsWith(this.root + sep)) {
 			throw new Error(`note path escapes the vault: ${relPath}`)
 		}
+		rejectSymlinks(this.root, relPath)
 		return relPath.replace(/\\/g, '/')
 	}
 

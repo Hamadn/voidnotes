@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/p
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import matter from 'gray-matter'
+import { rejectSymlinks } from './fs'
 import {
 	applyFrontmatter,
 	buildNoteMeta,
@@ -364,6 +365,7 @@ export class VaultStore {
 		if (abs !== this.root && !abs.startsWith(this.root + sep)) {
 			throw new Error(`path escapes the vault: ${relPath}`)
 		}
+		rejectSymlinks(this.root, normalized)
 		return abs
 	}
 

@@ -3,6 +3,7 @@ import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { scanVault, slugifyFilename, splitNote, uniquePath } from './notes'
+import { rejectSymlinks } from './fs'
 import { escapeHtml, renderMarkdown } from '../shared/render'
 import { ImageStore } from './images'
 
@@ -170,6 +171,7 @@ export class ExportStore {
 		if (abs !== this.root && !abs.startsWith(this.root + sep)) {
 			throw new Error(`invalid note path: ${relPath}`)
 		}
+		rejectSymlinks(this.root, relPath)
 		return relPath
 	}
 }

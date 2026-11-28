@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { rejectSymlinks } from './fs'
 
 const EXTENSIONS: Record<string, string> = {
 	'image/png': 'png',
@@ -66,6 +67,7 @@ export class ImageStore {
 		if (abs !== this.root && !abs.startsWith(this.root + sep)) {
 			throw new Error(`note path escapes the vault: ${relPath}`)
 		}
+		rejectSymlinks(this.root, relPath)
 		return relPath.replace(/\\/g, '/')
 	}
 
@@ -85,6 +87,7 @@ export class ImageStore {
 		if (abs !== this.root && !abs.startsWith(this.root + sep)) {
 			throw new Error(`image path escapes the vault: ${src}`)
 		}
+		rejectSymlinks(this.root, relative(this.root, abs))
 		const mime = mimeForExtension(abs)
 		if (!mime) throw new Error(`unsupported image type: ${abs}`)
 		return { mime, base64: (await readFile(abs)).toString('base64') }
