@@ -81,6 +81,30 @@ check('resize keeps the markdown image syntax', resized.includes('![shot]('), re
 check('resize keeps the asset link', resized.includes('../assets/'), resized)
 check('preview applies the stored width', await js(`(document.querySelector('.preview img')?.getBoundingClientRect().width ?? 0) > 10`))
 
+console.log('\ndrag cleanup:')
+await js(`(() => {
+	window.__pointerListeners = 0
+	const add = EventTarget.prototype.addEventListener
+	const remove = EventTarget.prototype.removeEventListener
+	EventTarget.prototype.addEventListener = function (type, ...rest) {
+		if (type === 'pointermove' && this === document) window.__pointerListeners++
+		return add.call(this, type, ...rest)
+	}
+	EventTarget.prototype.removeEventListener = function (type, ...rest) {
+		if (type === 'pointermove' && this === document) window.__pointerListeners--
+		return remove.call(this, type, ...rest)
+	}
+})()`)
+const baseline = Number(await js(`window.__pointerListeners`))
+await js(`document.querySelector('.image-resize-handle')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 }))`)
+const during = Number(await js(`window.__pointerListeners`))
+check('a drag registers document listeners', during > baseline, `${baseline} -> ${during}`)
+await js(`[...document.querySelectorAll('.floating-view button')].find((b) => b.textContent === 'Edit')?.click()`)
+await sleep(400)
+const after = Number(await js(`window.__pointerListeners`))
+check('preview is gone in edit mode', await js(`!document.querySelector('.preview')`))
+check('unmounting the preview removes drag listeners', after === baseline, `${baseline}/${during}/${after}`)
+
 console.log('drop and commands:')
 const beforeDrop = (await widgets()).length
 await dispatchImage('drop', 'dropped.png', second)

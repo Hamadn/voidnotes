@@ -132,6 +132,7 @@ export function Preview({
 	const showTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const suppressScrollUntil = useRef(0)
+	const dragCleanup = useRef<(() => void) | null>(null)
 
 	useEffect(() => {
 		callbacks.current = { onToggleTask, onOpenNote, onResizeImage }
@@ -219,6 +220,7 @@ export function Preview({
 		const timer = setTimeout(() => { void (async () => {
 			const host = hostRef.current
 			if (!host || disposed) return
+			dragCleanup.current?.() // old DOM is about to be replaced
 			const { body: renderedBody, widths } = imageWidths(body)
 			const html = await renderMarkdown(renderedBody, { codeHeader: true })
 			if (disposed || hostRef.current !== host) return
@@ -268,20 +270,27 @@ export function Preview({
 				image.insertAdjacentElement('afterend', handle)
 				let startX = 0
 				let startWidth = 0
+				let stopDrag: () => void = () => {}
 				const move = (event: PointerEvent): void => {
 					image.style.width = `${Math.max(40, startWidth + event.clientX - startX)}px`
 				}
 				const up = (): void => {
-					document.removeEventListener('pointermove', move)
-					document.removeEventListener('pointerup', up)
+					stopDrag()
 					const width = Math.round(image.getBoundingClientRect().width)
 					image.style.width = ''
 					callbacks.current.onResizeImage(image.dataset.vnSrc ?? image.getAttribute('src') ?? '', width)
 				}
+				stopDrag = (): void => {
+					document.removeEventListener('pointermove', move)
+					document.removeEventListener('pointerup', up)
+					if (dragCleanup.current === stopDrag) dragCleanup.current = null
+				}
 				handle.addEventListener('pointerdown', (event) => {
 					event.preventDefault()
+					dragCleanup.current?.()
 					startX = event.clientX
 					startWidth = image.getBoundingClientRect().width
+					dragCleanup.current = stopDrag
 					document.addEventListener('pointermove', move)
 					document.addEventListener('pointerup', up)
 				})
@@ -301,6 +310,8 @@ export function Preview({
 		if (!host) return
 		setHits(highlightFind(host, findQuery))
 	}, [findQuery, renderVersion])
+
+	useEffect(() => () => { dragCleanup.current?.() }, [])
 
 	useEffect(() => {
 		const dismiss = (event?: Event): void => {
