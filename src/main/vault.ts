@@ -328,19 +328,22 @@ export class VaultStore {
 		const parsed = matter(raw)
 		delete parsed.data['_template']
 		const today = new Date().toISOString().slice(0, 10)
-		const meta = await this.create(notebook, title)
-		const at = this.abs(meta.path)
-		this.markSelfWrite(at)
-		await atomicWrite(at, matter.stringify(parsed.content, {
+		const dir = this.abs(notebook)
+		await mkdir(dir, { recursive: true })
+		// Write the final content once — creating a blank note and immediately
+		// overwriting it doubles the disk I/O and leaves a needless watcher event.
+		const content = matter.stringify(parsed.content, {
 			...parsed.data,
 			title,
 			created: today,
 			updated: today,
 			status: parsed.data['status'] ?? 'active',
 			template: templatePath
-		}), 'utf8')
-		await this.reindexPath(meta.path)
-		return this.metaFor(meta.path)
+		})
+		const at = await uniqueWrite(dir, slugifyFilename(title), content, (candidate) => this.markSelfWrite(candidate))
+		const next = this.rel(at)
+		await this.reindexPath(next)
+		return this.metaFor(next)
 	}
 
 	/** Fill an existing note from a template, keeping its path and identity. */

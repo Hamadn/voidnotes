@@ -67,6 +67,7 @@ const fromTemplate = await store.createFromTemplate('.vault/templates/t.md', '',
 const raw = await readFile(`${root}/${fromTemplate.path}`, 'utf8')
 check('template body is preserved', raw.includes('## Requirements') && raw.includes('- One'))
 check('template metadata is replaced', !raw.includes('_template:') && raw.includes('template: .vault/templates/t.md') && raw.includes('title: My plan'))
+check('template tags survive the single write', raw.includes('planning') && raw.includes('created:') && raw.includes('updated:'))
 const plan = await store.createPlan(project, fromTemplate.path)
 check('plan lands in .plans/active', plan.includes('/.plans/active/') && plan.endsWith('-my-plan.md'))
 const planRaw = await readFile(plan, 'utf8')
