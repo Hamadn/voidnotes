@@ -49,11 +49,16 @@ async function setupNodeDom(): Promise<void> {
 
 async function mermaid(): Promise<MermaidApi> {
 	if (!mermaidPromise) {
-		mermaidPromise = (async () => {
+		const pending = (async () => {
 			await setupNodeDom()
 			const module = await import('mermaid')
 			return module.default as MermaidApi
 		})()
+		mermaidPromise = pending
+		// A transient import failure must not poison every later render.
+		void pending.catch(() => {
+			if (mermaidPromise === pending) mermaidPromise = null
+		})
 	}
 	return mermaidPromise
 }
