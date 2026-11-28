@@ -32,6 +32,10 @@ check('paragraph lines get hard breaks', broken.includes('first line  \nsecond l
 check('headings are untouched', broken.startsWith('# Heading\n'))
 check('fenced code is untouched', broken.includes('code line\nanother code line'))
 check('list lines are untouched', broken.includes('- list item\nlist continuation'))
+const otherMark = applyBreaks(['```', 'code one', '~~~', 'code two', '```'].join('\n'))
+check('a different fence character does not close a block', !otherMark.includes('code one  ') && !otherMark.includes('code two  '))
+const shortFence = applyBreaks(['````', 'code one', '```', 'code two', '````'].join('\n'))
+check('a shorter closing fence does not close a block', !shortFence.includes('code one  ') && !shortFence.includes('code two  '))
 
 console.log('\nemoji shortcodes:')
 check('shortcode becomes emoji', expandEmoji('Hello :smile: :tada:') === 'Hello 😄 🎉')
@@ -62,6 +66,8 @@ const toc = tableOfContents([
 ].join('\n'))
 check('headings are listed with nesting', toc.includes('- [One](#one)') && toc.includes('    - [Deep](#deep)') && toc.includes('  - [Two](#two)'))
 check('fenced headings are ignored', !toc.includes('Not a heading'))
+const mixedFenceToc = tableOfContents(['```', '# Hidden', '~~~', '# Still hidden', '```', '# Shown'].join('\n'))
+check('mismatched fence keeps headings hidden', !mixedFenceToc.includes('Hidden') && !mixedFenceToc.includes('Still hidden') && mixedFenceToc.includes('Shown'))
 check('no headings yields empty result', tableOfContents('just text') === '')
 
 console.log('\nyoutube embeds:')

@@ -7,15 +7,28 @@ function structural(line: string): boolean {
 	return /^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\||:::|<)/.test(line)
 }
 
-function inFence(line: string, fence: string | null): string | null {
-	if (fence) return /^\s*(?:`{3,}|~{3,})/.test(line) ? null : fence
-	return /^\s*(`{3,}|~{3,})/.exec(line)?.[0] ?? null
+interface Fence {
+	mark: string
+	length: number
+}
+
+function fenceAt(line: string): Fence | null {
+	const run = /^\s*(`{3,}|~{3,})/.exec(line)?.[1]
+	return run ? { mark: run[0] ?? '', length: run.length } : null
+}
+
+/** A fence closes only with the same character and at least the same length. */
+function inFence(line: string, fence: Fence | null): Fence | null {
+	const found = fenceAt(line)
+	if (!fence) return found
+	if (!found || found.mark !== fence.mark || found.length < fence.length) return fence
+	return null
 }
 
 /** Turn single newlines in ordinary paragraphs into hard breaks. */
 export function applyBreaks(body: string): string {
 	const lines = body.split('\n')
-	let fence: string | null = null
+	let fence: Fence | null = null
 	return lines.map((line, index) => {
 		const next = lines[index + 1]
 		const opening = inFence(line, fence)
@@ -31,7 +44,7 @@ export function applyBreaks(body: string): string {
 /** Replace GitHub shortcodes outside code spans and fenced blocks. */
 export function expandEmoji(body: string): string {
 	const lines = body.split('\n')
-	let fence: string | null = null
+	let fence: Fence | null = null
 	return lines.map((line) => {
 		const opening = inFence(line, fence)
 		const wasFenced = fence !== null
@@ -175,7 +188,7 @@ function slug(text: string): string {
 /** Markdown list of links to the note's headings. */
 export function tableOfContents(doc: string): string {
 	const headings: Array<{ level: number; title: string }> = []
-	let fence: string | null = null
+	let fence: Fence | null = null
 	for (const line of doc.split('\n')) {
 		const opening = inFence(line, fence)
 		const wasFenced = fence !== null
