@@ -51,6 +51,52 @@ interface PreviewProps {
 	apiRef?: RefObject<PreviewApi | null>
 }
 
+/** Undo previous highlights so a new query starts from the original text. */
+function clearFindMarks(host: HTMLElement): void {
+	for (const mark of [...host.querySelectorAll('mark.preview-hit')]) {
+		const parent = mark.parentNode
+		if (!parent) continue
+		while (mark.firstChild) parent.insertBefore(mark.firstChild, mark)
+		parent.removeChild(mark)
+	}
+	host.normalize()
+}
+
+/** Wrap matches with Range.extractContents so matches spanning nodes cannot throw. */
+function highlightFind(host: HTMLElement, query: string): HTMLElement[] {
+	clearFindMarks(host)
+	const needle = query.toLowerCase()
+	if (!needle.trim()) return []
+	const found: HTMLElement[] = []
+	const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
+	const nodes: Text[] = []
+	while (walker.nextNode()) nodes.push(walker.currentNode as Text)
+	for (const node of nodes) {
+		const text = node.textContent ?? ''
+		const lower = text.toLowerCase()
+		const positions: number[] = []
+		let start = 0
+		while (start < text.length) {
+			const at = lower.indexOf(needle, start)
+			if (at < 0) break
+			positions.push(at)
+			start = at + needle.length
+		}
+		// wrap from the end so earlier offsets stay valid
+		for (const at of positions.reverse()) {
+			const range = document.createRange()
+			range.setStart(node, at)
+			range.setEnd(node, at + needle.length)
+			const mark = document.createElement('mark')
+			mark.className = 'preview-hit'
+			mark.appendChild(range.extractContents())
+			range.insertNode(mark)
+			found.push(mark)
+		}
+	}
+	return found
+}
+
 function findLinkNote(notes: NoteMeta[], href: string): NoteMeta | null {
 	try {
 		const raw = decodeURIComponent(href)
@@ -80,6 +126,7 @@ export function Preview({
 	const [findOpen, setFindOpen] = useState(false)
 	const [findQuery, setFindQuery] = useState('')
 	const [findIndex, setFindIndex] = useState(0)
+	const [renderVersion, setRenderVersion] = useState(0)
 	const [hits, setHits] = useState<HTMLElement[]>([])
 	const [hover, setHover] = useState<{ note: NoteMeta; x: number; y: number } | null>(null)
 	const showTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -239,42 +286,21 @@ export function Preview({
 					document.addEventListener('pointerup', up)
 				})
 			})
-			if (findQuery.trim()) {
-	const found: HTMLElement[] = []
-	const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
-	const nodes: Text[] = []
-	while (walker.nextNode()) nodes.push(walker.currentNode as Text)
-	for (const node of nodes) {
-		const text = node.textContent ?? ''
-		const lower = text.toLowerCase()
-		const needle = findQuery.toLowerCase()
-		const positions: number[] = []
-		let start = 0
-		while (start < text.length) {
-			const at = lower.indexOf(needle, start)
-			if (at < 0) break
-			positions.push(at)
-			start = at + needle.length
-		}
-		// wrap from the end so earlier offsets stay valid
-		for (const at of positions.reverse()) {
-			const range = document.createRange()
-			range.setStart(node, at)
-			range.setEnd(node, at + needle.length)
-			const mark = document.createElement('mark')
-			mark.className = 'preview-hit'
-			range.surroundContents(mark)
-			found.push(mark)
-		}
-	}
-				setHits(found)
-			}
+			setHits([])
+			setRenderVersion((version) => version + 1)
 		})() }, RENDER_DEBOUNCE_MS)
 		return () => {
 			disposed = true
 			clearTimeout(timer)
 		}
-	}, [body, notePath, notes, showInstructions, findQuery])
+	}, [body, notePath, notes, showInstructions])
+
+	// Highlighting only touches the existing DOM — typing in find never rebuilds HTML.
+	useEffect(() => {
+		const host = hostRef.current
+		if (!host) return
+		setHits(highlightFind(host, findQuery))
+	}, [findQuery, renderVersion])
 
 	useEffect(() => {
 		const dismiss = (event?: Event): void => {

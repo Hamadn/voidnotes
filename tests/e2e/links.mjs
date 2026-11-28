@@ -7,7 +7,7 @@ import { check, summary } from '../helpers/check.mjs'
 
 const app = await startApp('links')
 const { vault } = app
-const { js, press, send } = app.cdp
+const { js, press, send, type } = app.cdp
 
 const notePath = join(vault, 'work', 'alpha.md')
 const source = await readFile(notePath, 'utf8')
@@ -85,6 +85,19 @@ check('card stays inside the viewport', (() => {
 const overflow = await js(`JSON.stringify(['.preview-wrap','.preview'].flatMap(s=>[...document.querySelectorAll(s)].map(e=>({s,sw:e.scrollWidth,cw:e.clientWidth}))).filter(x=>x.sw>x.cw+1))`)
 check('no horizontal overflow at 700px', overflow === '[]', overflow)
 await send('Emulation.clearDeviceMetricsOverride')
+
+console.log('\nfind in preview:')
+await js(`document.querySelector('.preview-find-toggle')?.click()`)
+await sleep(150)
+check('preview find bar opens', await js(`!!document.querySelector('.preview-find input')`))
+await js(`document.querySelector('.preview')?.firstElementChild?.setAttribute('data-persist', '1')`)
+await type('Beta', '.preview-find input')
+await sleep(250)
+check('find wraps matches in marks', await js(`document.querySelectorAll('mark.preview-hit').length >= 1`))
+check('find keeps the rendered DOM', await js(`document.querySelector('.preview')?.firstElementChild?.getAttribute('data-persist') === '1'`))
+await type('note', '.preview-find input')
+await sleep(250)
+check('changing the query clears old marks', await js(`[...document.querySelectorAll('mark.preview-hit')].length > 0 && [...document.querySelectorAll('mark.preview-hit')].every(m => m.textContent.toLowerCase() === 'note')`))
 
 await app.close()
 summary()
