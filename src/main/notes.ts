@@ -32,10 +32,16 @@ export async function uniquePath(dir: string, nameWithoutExt: string): Promise<s
  * Create a uniquely named file with an exclusive open, so two concurrent
  * creates can never claim the same path.
  */
-export async function uniqueWrite(dir: string, nameWithoutExt: string, content: string): Promise<string> {
+export async function uniqueWrite(
+	dir: string,
+	nameWithoutExt: string,
+	content: string,
+	onClaim?: (candidate: string) => void
+): Promise<string> {
 	for (let n = 1; ; n++) {
 		const candidate = join(dir, nameWithoutExt + (n === 1 ? '' : `-${n}`) + '.md')
 		try {
+			onClaim?.(candidate)
 			await writeFile(candidate, content, { flag: 'wx' })
 			return candidate
 		} catch (err) {

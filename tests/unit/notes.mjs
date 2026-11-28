@@ -8,7 +8,7 @@ import { check, summary } from '../helpers/check.mjs'
 import { tmpDir } from '../helpers/paths.mjs'
 
 const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
-const { scanVault, slugifyFilename, splitNote } = await loadModule('notes', 'src/main/notes.ts')
+const { scanVault, slugifyFilename, splitNote, uniqueWrite } = await loadModule('notes', 'src/main/notes.ts')
 const { parseCodeBlockInfo } = await loadModule('codeblock', 'src/shared/codeblock.ts')
 const { diffReplace, flipTask } = await loadModule('text', 'src/shared/text.ts')
 
@@ -71,6 +71,12 @@ check('created raw body keeps title frontmatter', createdBody.includes('title: S
 await store.create('projects/voidnotes', 'Scan ideas')
 const afterDup = await scanVault(vault)
 check('second create gets unique filename', afterDup.some((n) => n.path === 'projects/voidnotes/Scan ideas-2.md'))
+
+let claimedBeforeWrite = false
+const claimed = await uniqueWrite(`${vault}/projects/voidnotes`, 'Claimed', 'body', (candidate) => {
+	claimedBeforeWrite = !existsSync(candidate)
+})
+check('uniqueWrite claims a path before creating the file', claimedBeforeWrite && existsSync(claimed))
 
 await store.trash('projects/voidnotes/Scan ideas-2.md')
 const afterTrash = await scanVault(vault)

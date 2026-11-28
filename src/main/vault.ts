@@ -162,8 +162,8 @@ export class VaultStore {
 			updated: today
 		})
 		// Exclusive creation avoids two concurrent creates choosing one path.
-		const abs = await uniqueWrite(dir, slugifyFilename(title), body)
-		this.markSelfWrite(abs)
+		// Claim the path before writing so the watcher never reports it as external.
+		const abs = await uniqueWrite(dir, slugifyFilename(title), body, (candidate) => this.markSelfWrite(candidate))
 		await this.reindexPath(this.rel(abs))
 		return this.metaFor(this.rel(abs))
 	}
@@ -197,8 +197,9 @@ export class VaultStore {
 		const abs = this.abs(relPath)
 		const meta = await this.metaFor(relPath)
 		const content = applyFrontmatter(await readFile(abs, 'utf8'), { title: `${meta.title} (copy)` })
-		const to = await uniqueWrite(dirname(abs), `${basename(abs, '.md')}-copy`, content)
-		this.markSelfWrite(to)
+		const to = await uniqueWrite(dirname(abs), `${basename(abs, '.md')}-copy`, content, (candidate) =>
+			this.markSelfWrite(candidate)
+		)
 		const next = this.rel(to)
 		await this.reindexPath(next)
 		return this.metaFor(next)
@@ -212,12 +213,12 @@ export class VaultStore {
 		const fromNotebook = dirname(relPath) === '.' ? '' : dirname(relPath)
 		const stem = basename(abs).replace(/\.md$/i, '')
 		const dest = await uniquePath(trashDir, stem)
+		this.markSelfWrite(abs)
+		this.markSelfWrite(dest)
 		await atomicWrite(abs, applyFrontmatter(await readFile(abs, 'utf8'), {
 			trashed_from: fromNotebook
 		}), 'utf8')
 		await rename(abs, dest)
-		this.markSelfWrite(abs)
-		this.markSelfWrite(dest)
 		this.index.delete(relPath)
 		await this.reindexPath(this.rel(dest))
 	}
@@ -236,12 +237,12 @@ export class VaultStore {
 		const dir = originalRel ? this.abs(originalRel) : this.root
 		await mkdir(dir, { recursive: true })
 		const to = await uniquePath(dir, basename(abs).replace(/\.md$/i, ''))
+		this.markSelfWrite(abs)
+		this.markSelfWrite(to)
 		await atomicWrite(abs, applyFrontmatter(await readFile(abs, 'utf8'), {
 			trashed_from: undefined
 		}), 'utf8')
 		await rename(abs, to)
-		this.markSelfWrite(abs)
-		this.markSelfWrite(to)
 		this.index.delete(relPath)
 		const next = this.rel(to)
 		await this.reindexPath(next)
@@ -277,9 +278,9 @@ export class VaultStore {
 		const from = this.abs(relPath)
 		const to = await uniquePath(dir, basename(from).replace(/\.md$/i, ''))
 		if (from === to) return this.metaFor(relPath)
-		await rename(from, to)
 		this.markSelfWrite(from)
 		this.markSelfWrite(to)
+		await rename(from, to)
 		this.index.delete(relPath)
 		const next = this.rel(to)
 		await this.reindexPath(next)
@@ -299,6 +300,7 @@ export class VaultStore {
 		const today = new Date().toISOString().slice(0, 10)
 		const meta = await this.create(notebook, title)
 		const at = this.abs(meta.path)
+		this.markSelfWrite(at)
 		await atomicWrite(at, matter.stringify(parsed.content, {
 			...parsed.data,
 			title,
@@ -307,7 +309,6 @@ export class VaultStore {
 			status: parsed.data['status'] ?? 'active',
 			template: templatePath
 		}), 'utf8')
-		this.markSelfWrite(at)
 		await this.reindexPath(meta.path)
 		return this.metaFor(meta.path)
 	}
