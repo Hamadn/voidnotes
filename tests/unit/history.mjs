@@ -70,6 +70,15 @@ try {
 check('invalid revision hashes are rejected', rejected)
 check('unknown note has no revisions', (await store.commits('missing.md')).length === 0)
 
+section('restore safety')
+const otherVault = await mkdtemp(join(tmpdir(), 'vn-history-other-'))
+const otherStore = new HistoryStore(otherVault)
+await writeFile(join(otherVault, 'unrelated.md'), '---\ntitle: Other\n---\n\nUnrelated body.\n')
+await otherStore.init('Only unrelated')
+const [onlyCommit] = await otherStore.commits('unrelated.md')
+check('a revision with only an unrelated note cannot be substituted', onlyCommit !== undefined && (await otherStore.show('note.md', onlyCommit.hash)) === null)
+await rm(otherVault, { recursive: true, force: true })
+
 const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
 const vaultStore = new VaultStore(vault, () => {})
 vaultStore.open()

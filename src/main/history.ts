@@ -1,6 +1,6 @@
 import { execFile as execFileCallback } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
-import { isAbsolute, resolve, sep } from 'node:path'
+import { basename, isAbsolute, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { rejectSymlinks } from './fs'
 import type { HistoryStatus, Revision } from '../shared/types'
@@ -51,6 +51,7 @@ export class HistoryStore {
 		try {
 			const { stdout } = await execFile('git', args, {
 				cwd: this.root,
+				timeout: 10_000,
 				maxBuffer: 16 * 1024 * 1024,
 				env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }
 			})
@@ -170,7 +171,9 @@ export class HistoryStore {
 			.split('\n')
 			.map((name) => name.trim())
 			.filter((name) => name.endsWith('.md'))
-		if (names.length === 1) {
+		// The fallback exists for renames. Never substitute an unrelated note
+		// just because it was the only file touched by the commit.
+		if (names.length === 1 && basename(names[0] ?? '') === basename(relPath)) {
 			const fallback = await this.tryRun(['show', `${hash}:${names[0]}`])
 			if (fallback.ok) return fallback.stdout
 		}
