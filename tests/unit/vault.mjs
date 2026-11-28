@@ -142,5 +142,23 @@ check(
 	`size=${store.selfWrites.size}`
 )
 
-store.close()
+await store.close()
+
+console.log('\nclose lifecycle:')
+const closedDir = join(tmpDir, 'unit-vault', 'closing')
+await mkdir(closedDir, { recursive: true })
+let externalChanges = 0
+const closing = new VaultStore(closedDir, () => externalChanges++)
+closing.open()
+await new Promise((r) => setTimeout(r, 200))
+await writeFile(`${closedDir}/outside.md`, 'external edit\n')
+await new Promise((r) => setTimeout(r, 60)) // event delivered, debounce still pending
+const closed = closing.close()
+check('close() is awaitable', closed instanceof Promise)
+await closed
+check('close() drops watcher, debounce, markers and index', closing.watcher === null && closing.debounce === null && closing.selfWrites.size === 0 && closing.index.size === 0)
+await writeFile(`${closedDir}/outside.md`, 'edit after close\n')
+await new Promise((r) => setTimeout(r, 300))
+check('a closed store never fires another change', externalChanges === 0, `got ${externalChanges}`)
+
 summary()

@@ -51,14 +51,22 @@ export class VaultStore {
 			ignored: /(^|[/\\])\./ // dot-dirs: .trash, .git, …
 		})
 		this.watcher.on('all', (_event, absPath) => {
-			if (this.isSelfWrite(absPath)) return
+			if (!this.watcher || this.isSelfWrite(absPath)) return
 			void this.reindexPath(this.rel(absPath))
 			this.scheduleChange()
 		})
 	}
 
-	close(): void {
-		void this.watcher?.close()
+	async close(): Promise<void> {
+		if (this.debounce) {
+			clearTimeout(this.debounce)
+			this.debounce = null
+		}
+		const watcher = this.watcher
+		this.watcher = null
+		this.selfWrites.clear()
+		this.index.clear()
+		await watcher?.close()
 	}
 
 	// ── listing and search ──────────────────────────────────────────────────
@@ -382,6 +390,7 @@ export class VaultStore {
 
 	private async rebuildIndex(): Promise<void> {
 		const entries = await scanFull(this.root)
+		if (!this.watcher) return // closed while the scan was running
 		this.index = new Map(entries.map((entry) => [entry.path, entry.text]))
 	}
 
@@ -415,6 +424,7 @@ export class VaultStore {
 	}
 
 	private scheduleChange(): void {
+		if (!this.watcher) return
 		if (this.debounce) clearTimeout(this.debounce)
 		this.debounce = setTimeout(() => {
 			this.debounce = null

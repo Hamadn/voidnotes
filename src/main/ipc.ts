@@ -77,8 +77,8 @@ export function registerIpc(
 	}
 	keymaps.onChange(sendKeymap)
 
-	function openVault(path: string): void {
-		store?.close()
+	async function openVault(path: string): Promise<void> {
+		await store?.close()
 		store = new VaultStore(path, () => eachWindow((win) => win.webContents.send('vault:changed')))
 		store.open()
 	}
@@ -131,9 +131,9 @@ export function registerIpc(
 	secureHandle('app:choose-directory', (_e, title: string) => chooseDirectory(asString(title)))
 	secureHandle('app:open-config', () => shell.openPath(dirname(settingsFile)))
 
-	secureHandle('vault:get', () => {
+	secureHandle('vault:get', async () => {
 		const path = savedVault()
-		if (path && store?.path !== path) openVault(path)
+		if (path && store?.path !== path) await openVault(path)
 		return store?.path ?? null
 	})
 
@@ -141,7 +141,7 @@ export function registerIpc(
 		const path = await chooseDirectory('Choose your notes folder')
 		if (!path) return null
 		saveSettings(settingsFile, { ...loadSettings(settingsFile), vaultPath: path })
-		openVault(path)
+		await openVault(path)
 		return path
 	})
 
@@ -356,7 +356,7 @@ export function registerIpc(
 	)
 
 	return () => {
-		store?.close()
+		void store?.close()
 		keymaps.close()
 		void localServer.close()
 	}
