@@ -156,35 +156,44 @@ export class PackageStore {
 		const contributions: PackageContributions = { themes: [], css: '', keymap: {}, commands: [] }
 		for (const info of await this.list()) {
 			if (!info.enabled || info.error) continue
-			const dir = this.manifestDir(info.id)
-			const manifest = await this.readManifest(info.id)
-			if (manifest.kind === 'theme') {
-				const palette = JSON.parse(await readFile(join(dir, manifest.palette ?? 'palette.json'), 'utf8')) as PackagePalette
-				contributions.themes.push({
-					id: info.id,
-					name: info.name,
-					appearance: manifest.appearance ?? 'dark',
-					palette
-				})
-				continue
-			}
-			for (const file of manifest.styles ?? []) {
-				contributions.css += `${sanitizeCss(await readFile(join(dir, file), 'utf8'))}\n`
-			}
-			if (manifest.keymap) {
-				const map = parseKeymap(await readFile(join(dir, manifest.keymap), 'utf8'))
-				for (const [selector, bindings] of Object.entries(map)) {
-					contributions.keymap[selector] = { ...contributions.keymap[selector], ...bindings }
-				}
-			}
-			for (const command of manifest.commands ?? []) {
-				contributions.commands.push({
-					...command,
-					category: command.category ?? 'Plugin'
-				})
+			try {
+				await this.contribute(info, contributions)
+			} catch (err) {
+				// A broken palette or keymap must not disable every other package.
+				console.error(`[packages] skipping ${info.id}`, err)
 			}
 		}
 		return contributions
+	}
+
+	private async contribute(info: PackageInfo, contributions: PackageContributions): Promise<void> {
+		const dir = this.manifestDir(info.id)
+		const manifest = await this.readManifest(info.id)
+		if (manifest.kind === 'theme') {
+			const palette = JSON.parse(await readFile(join(dir, manifest.palette ?? 'palette.json'), 'utf8')) as PackagePalette
+			contributions.themes.push({
+				id: info.id,
+				name: info.name,
+				appearance: manifest.appearance ?? 'dark',
+				palette
+			})
+			return
+		}
+		for (const file of manifest.styles ?? []) {
+			contributions.css += `${sanitizeCss(await readFile(join(dir, file), 'utf8'))}\n`
+		}
+		if (manifest.keymap) {
+			const map = parseKeymap(await readFile(join(dir, manifest.keymap), 'utf8'))
+			for (const [selector, bindings] of Object.entries(map)) {
+				contributions.keymap[selector] = { ...contributions.keymap[selector], ...bindings }
+			}
+		}
+		for (const command of manifest.commands ?? []) {
+			contributions.commands.push({
+				...command,
+				category: command.category ?? 'Plugin'
+			})
+		}
 	}
 
 	async install(source: string): Promise<PackageInfo> {

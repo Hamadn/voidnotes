@@ -44,6 +44,9 @@ await writePackage(dir, 'bad', { id: '../bad', name: 'Bad', version: '1.0.0', ki
 await writePackage(dir, 'missing', {
 	id: 'missing', name: 'Missing', version: '1.0.0', kind: 'theme', palette: 'absent.json'
 })
+await writePackage(dir, 'broken', {
+	id: 'broken', name: 'Broken', version: '1.0.0', kind: 'theme', palette: 'palette.json'
+}, { 'palette.json': '{ invalid json' })
 
 const store = new PackageStore(dir, settingsFile)
 
@@ -60,6 +63,7 @@ check('theme palette is loaded', loaded.themes.length === 1 && loaded.themes[0].
 check('plugin css is concatenated', loaded.css.includes('rgb(1, 2, 3)'))
 check('plugin keymap is loaded', loaded.keymap['body']?.['mod-shift-y'] === 'app:cycle-theme')
 check('plugin command is loaded', loaded.commands[0]?.id === 'extra:hello' && loaded.commands[0]?.category === 'Plugin')
+check('a malformed palette does not break other packages', !loaded.themes.some((theme) => theme.id === 'broken') && loaded.css.includes('rgb(1, 2, 3)'))
 
 console.log('\nenable / disable:')
 await writeFile(settingsFile, `${JSON.stringify({ disabledPackages: ['extra'] }, null, 2)}\n`)
