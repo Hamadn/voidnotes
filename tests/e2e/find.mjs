@@ -4,19 +4,14 @@ import { check, summary } from '../helpers/check.mjs'
 
 const app = await startApp('find')
 const { vault, userData } = app
-const { send, js, press, type, setSelect, click, clickText, dialogs } = app.cdp
+const { send, js, press, type, setSelect, click, clickText, dialogs, waitFor } = app.cdp
 const doc = () => js(`document.querySelector('.cm-content')?.textContent ?? ''`)
-for (let i = 0; i < 60; i++) {
-	if (await js('!!document.querySelector(".shell")')) break
-	await sleep(200)
-}
-await sleep(300)
+await waitFor('!!document.querySelector(".shell")')
 await js(`[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('Alpha note'))?.click()`)
-for (let i = 0; i < 40 && !(await js(`!!document.querySelector('.cm-content')`)); i++) await sleep(100)
+await waitFor(`!!document.querySelector('.cm-content')`)
 
 await press('f', { ctrl: true })
-await sleep(150)
-check('Ctrl+F opens the editor find bar', await js(`!!document.querySelector('.editor-chrome .find-bar input[aria-label="Find"]')`))
+check('Ctrl+F opens the editor find bar', await waitFor(`!!document.querySelector('.editor-chrome .find-bar input[aria-label="Find"]')`))
 check('replace field is present', await js(`!!document.querySelector('.find-bar input[aria-label="Replace with"]')`))
 
 await type('Alpha', '.find-bar input[aria-label="Find"]')

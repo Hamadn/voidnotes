@@ -4,12 +4,8 @@ import { check, summary } from '../helpers/check.mjs'
 
 const app = await startApp('flow')
 const { vault, userData } = app
-const { send, js, press, type, setSelect, click, clickText, dialogs } = app.cdp
-for (let i = 0; i < 60; i++) {
-	if (await js('!!document.querySelector(".shell")')) break
-	await sleep(200)
-}
-await sleep(400)
+const { send, js, press, type, setSelect, click, clickText, dialogs, waitFor } = app.cdp
+await waitFor('!!document.querySelector(".shell")')
 
 console.log('editor chrome:')
 await js(`[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('Alpha note'))?.click()`)
@@ -41,31 +37,23 @@ console.log('\nfind, instructions, view modes:')
 await js(`[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('Search target'))?.click()`)
 await sleep(300)
 await press('f', { ctrl: true })
-await sleep(150)
-check('editor find bar opens', await js(`!!document.querySelector('.editor-chrome .find-bar')`))
+check('editor find bar opens', await waitFor(`!!document.querySelector('.editor-chrome .find-bar')`))
 await type('zebra', '.editor-chrome .find-bar input')
-await sleep(250)
-check('find counts matches', await js(`document.querySelector('.editor-chrome .find-count')?.textContent !== '0'`))
+check('find counts matches', await waitFor(`document.querySelector('.editor-chrome .find-count')?.textContent !== '0'`))
 
 await js(`document.querySelector('.shell').dispatchEvent(new MouseEvent('mousemove',{bubbles:true}))`)
-await sleep(100)
-check('floating view toggles appear', await js(`!!document.querySelector('.floating-view')`))
+check('floating view toggles appear', await waitFor(`!!document.querySelector('.floating-view')`))
 await clickText('.floating-view button', 'Preview')
-await sleep(200)
-check('preview-only mode hides the editor', await js(`!document.querySelector('.editor-shell') && !!document.querySelector('.preview')`))
+check('preview-only mode hides the editor', await waitFor(`!document.querySelector('.editor-shell') && !!document.querySelector('.preview')`))
 await js(`[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('Beta note'))?.click()`)
-await sleep(350)
-check('preview follows note selection in preview-only mode', await js(`document.querySelector('.preview')?.textContent.includes('Beta summary for the list.')`))
+check('preview follows note selection in preview-only mode', await waitFor(`document.querySelector('.preview')?.textContent.includes('Beta summary for the list.')`))
 await js(`[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('Alpha renamed'))?.click()`)
-await sleep(350)
-check('preview updates when switching back', await js(`document.querySelector('.preview')?.textContent.includes('Alpha summary for the list.')`))
+check('preview updates when switching back', await waitFor(`document.querySelector('.preview')?.textContent.includes('Alpha summary for the list.')`))
 await clickText('.floating-view button', 'Split')
-await sleep(200)
-check('split mode restores the editor', await js(`!!document.querySelector('.editor-shell') && !!document.querySelector('.preview')`))
+check('split mode restores the editor', await waitFor(`!!document.querySelector('.editor-shell') && !!document.querySelector('.preview')`))
 
 await press('d', { ctrl: true, shift: true })
-await sleep(150)
-check('distraction-free hides the rails', await js(`document.querySelector('.shell').classList.contains('distraction') && getComputedStyle(document.querySelector('.sidebar')).display === 'none'`))
+check('distraction-free hides the rails', await waitFor(`document.querySelector('.shell').classList.contains('distraction') && getComputedStyle(document.querySelector('.sidebar')).display === 'none'`))
 await press('d', { ctrl: true, shift: true })
 await sleep(150)
 

@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises'
+import { poll } from './poll.mjs'
 
 /** Connect to the renderer's DevTools endpoint and expose the small helpers the suites use. */
 export async function connect(port, match = (page) => page.type === 'page' && page.url.includes('index.html')) {
@@ -96,14 +97,8 @@ export async function connect(port, match = (page) => page.type === 'page' && pa
 
 	const clickSel = (selector) => js(`document.querySelector('${selector}')?.click()`)
 
-	async function waitFor(expression, timeout = 5000) {
-		const deadline = Date.now() + timeout
-		while (Date.now() < deadline) {
-			if (await js(expression)) return true
-			await sleep(100)
-		}
-		return false
-	}
+	/** Poll a renderer expression until truthy; returns false on timeout. */
+	const waitFor = (expression, timeout = 5000) => poll(() => js(expression), timeout)
 
 	await send('Page.enable')
 

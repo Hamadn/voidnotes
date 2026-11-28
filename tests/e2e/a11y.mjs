@@ -4,7 +4,7 @@ import { startApp } from '../helpers/app.mjs'
 import { check, summary } from '../helpers/check.mjs'
 
 const app = await startApp('a11y')
-const { js } = app.cdp
+const { js, waitFor } = app.cdp
 
 console.log('sidebar tree:')
 check('sidebar is a tree', await js(`document.querySelector('.sidebar-body')?.getAttribute('role') === 'tree'`))
@@ -25,8 +25,7 @@ check('rows are focusable with a selected state', await js(`(() => {
 	return document.activeElement === row && row.hasAttribute('aria-selected')
 })()`))
 await js(`document.querySelector('.rows .row')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`)
-await sleep(250)
-check('Enter opens the focused note', await js(`!!document.querySelector('.viewer-bar h2')`))
+check('Enter opens the focused note', await waitFor(`!!document.querySelector('.viewer-bar h2')`))
 
 console.log('\ndialog focus:')
 await js(`[...document.querySelectorAll('.sidebar-actions button')].find(b => b.textContent === 'Commands').focus()`)
@@ -54,8 +53,7 @@ await sleep(100)
 console.log('\ndestructive confirmation:')
 const before = await js(`window.voidnotes.notes.list().then(ns => ns.length)`)
 await js(`[...document.querySelectorAll('.viewer-bar button')].find(b => b.textContent === 'Trash')?.click()`)
-await sleep(150)
-check('trash asks for confirmation', await js(`!!document.querySelector('.confirm-dialog') && document.querySelector('.confirm-dialog button.danger')?.textContent === 'Move to trash'`))
+check('trash asks for confirmation', await waitFor(`!!document.querySelector('.confirm-dialog') && document.querySelector('.confirm-dialog button.danger')?.textContent === 'Move to trash'`))
 await js(`document.querySelector('.confirm-dialog button.danger')?.click()`)
 await sleep(350)
 check('trash happens only after confirmation', await js(`window.voidnotes.notes.list().then(ns => ns.length === ${before - 1})`))

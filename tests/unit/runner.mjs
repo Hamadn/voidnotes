@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { check, section, summary } from '../helpers/check.mjs'
 import { fixtureDir, root, tmpDir } from '../helpers/paths.mjs'
+import { poll } from '../helpers/poll.mjs'
 
 section('skip marker')
 const result = spawnSync(process.execPath, ['--input-type=module', '-e',
@@ -14,5 +15,11 @@ check('skip prints a detectable marker', result.stdout.includes('SKIP: probe rea
 section('fixture isolation')
 const fixture = fixtureDir('probe')
 check('fixtures are per process', fixture.includes(String(process.pid)) && fixture.startsWith(tmpDir), fixture)
+
+section('condition waits')
+let attempts = 0
+check('poll stops as soon as the condition holds',
+	await poll(() => ++attempts === 3, 1000, 1) && attempts === 3, `attempts=${attempts}`)
+check('poll reports timeout', await poll(() => false, 10, 1) === false)
 
 summary()
