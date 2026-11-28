@@ -37,6 +37,21 @@ try {
 	rejected = true
 }
 check('malformed keymap is rejected', rejected)
+let polluted = false
+try {
+	parseKeymap('{"__proto__":{"mod-x":"my:command"}}')
+} catch {
+	polluted = true
+}
+check('prototype scope is rejected', polluted)
+let pollutedStroke = false
+try {
+	parseKeymap('{"body":{"__proto__":"my:command"}}')
+} catch {
+	pollutedStroke = true
+}
+check('prototype stroke is rejected', pollutedStroke)
+check('parsed keymap has no inherited scopes', Object.getPrototypeOf(parseKeymap('{"body":{}}')) === null)
 
 section('scope resolution')
 check('body binding resolves', resolveCommand(DEFAULT_KEYMAP, 'mod-p', ['body']) === 'palette:notes')

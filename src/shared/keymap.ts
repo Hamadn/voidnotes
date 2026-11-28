@@ -192,19 +192,23 @@ export function bindingsFor(
 	return out
 }
 
+const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
+
 /** Validate a parsed keymap: every scope maps string keys to string ids. */
 export function parseKeymap(text: string): Keymap {
 	const parsed: unknown = JSON.parse(text)
 	if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
 		throw new Error('keymap must be an object of scopes')
 	}
-	const out: Keymap = {}
+	const out: Keymap = Object.create(null) as Keymap
 	for (const [selector, bindings] of Object.entries(parsed)) {
+		if (UNSAFE_KEYS.has(selector)) throw new Error(`unsafe scope name: ${selector}`)
 		if (typeof bindings !== 'object' || bindings === null || Array.isArray(bindings)) {
 			throw new Error(`scope ${selector} must be an object`)
 		}
-		const scope: Record<string, string> = {}
+		const scope: Record<string, string> = Object.create(null) as Record<string, string>
 		for (const [stroke, command] of Object.entries(bindings)) {
+			if (UNSAFE_KEYS.has(stroke)) throw new Error(`unsafe stroke name: ${stroke}`)
 			if (typeof command !== 'string') throw new Error(`${selector} ${stroke} must map to a command`)
 			scope[stroke] = command
 		}
