@@ -1,6 +1,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
 import { VaultStore } from './vault'
 import { HistoryStore } from './history'
@@ -279,6 +280,11 @@ export function registerIpc(
 				webPreferences: { offscreen: true, nodeIntegration: false, contextIsolation: true }
 			})
 			try {
+				const printUrl = pathToFileURL(source).href
+				document.webContents.on('will-navigate', (event, url) => {
+					if (url !== printUrl) event.preventDefault()
+				})
+				document.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
 				await document.loadFile(source)
 				const pdf = await document.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
 				await mkdir(dirname(result.filePath), { recursive: true })

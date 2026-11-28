@@ -101,6 +101,12 @@ try {
 	check('patch note reports replacements', patched.replacements === 1)
 	const reread = payload(await client.callTool({ name: 'voidnotes_read_note', arguments: { path: created.path } }))
 	check('patched body is readable', reread.body.includes('Patched by MCP.'))
+	await client.callTool({
+		name: 'voidnotes_patch_note',
+		arguments: { path: created.path, edits: [{ old_string: 'Patched by MCP.', new_string: 'Cost is $& dollars' }] }
+	})
+	const dollars = payload(await client.callTool({ name: 'voidnotes_read_note', arguments: { path: created.path } }))
+	check('patch replacements keep $ sequences literal', dollars.body.includes('Cost is $& dollars'))
 	const updated = payload(await client.callTool({
 		name: 'voidnotes_update_note',
 		arguments: { path: created.path, frontmatter: { status: 'completed' } }

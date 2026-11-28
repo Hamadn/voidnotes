@@ -75,7 +75,12 @@ server.registerResource(
 	{ description: 'A note in the open vault', mimeType: 'application/json' },
 	async (uri, vars) => {
 		const raw = Array.isArray(vars.path) ? vars.path[0] : vars.path
-		const path = decodeURIComponent(raw ?? '')
+		let path
+		try {
+			path = decodeURIComponent(raw ?? '')
+		} catch {
+			throw new Error(`invalid note path in resource URI: ${raw ?? ''}`)
+		}
 		const note = await api(noteUrl(path))
 		return {
 			contents: [{ uri: uri.href, text: JSON.stringify(note, null, 2), mimeType: 'application/json' }]
@@ -170,7 +175,8 @@ server.tool(
 		for (const edit of args.edits) {
 			const count = body.split(edit.old_string).length - 1
 			if (count !== 1) throw new Error(`Expected one match, found ${count}: ${edit.old_string}`)
-			body = body.replace(edit.old_string, edit.new_string)
+			// A callback replacer keeps `$&`, `$'` and `$1` literal in MCP input.
+			body = body.replace(edit.old_string, () => edit.new_string)
 		}
 		const saved = await api(noteUrl(args.path), { method: 'PUT', body: { body } })
 		return result({ path: saved.path, replacements: args.edits.length })
