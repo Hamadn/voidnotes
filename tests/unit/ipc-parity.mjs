@@ -35,6 +35,12 @@ check('setup documents install, checks and vault layout',
 check('setup has no machine-local reference paths',
 	!setup.includes('npm run') && !setup.includes('Inkdrop Internals') && !setup.includes('Inkdrop Templates'))
 
+section('CI')
+const workflow = await readFile(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')
+check('CI runs typecheck, lint and the suites',
+	workflow.includes('pnpm typecheck') && workflow.includes('pnpm lint') &&
+	workflow.includes('pnpm test:unit') && workflow.includes('pnpm test'))
+
 section('ipc parity')
 const handled = new Set(channels(ipc, /secureHandle\(\s*'([^']+)'/g))
 const invoked = new Set(channels(preload, /invoke\(\s*'([^']+)'/g))
