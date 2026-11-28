@@ -151,7 +151,7 @@ export function formatKeystroke(stroke: string): string {
 		ctrl: isMac() ? '⌃' : 'Ctrl',
 		alt: isMac() ? '⌥' : 'Alt',
 		shift: isMac() ? '⇧' : 'Shift',
-		meta: '⌘',
+		meta: isMac() ? '⌘' : 'Meta',
 		plus: '+',
 		minus: '-'
 	}

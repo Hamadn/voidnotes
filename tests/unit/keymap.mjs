@@ -66,6 +66,17 @@ check('body binding resolves', resolveCommand(DEFAULT_KEYMAP, 'mod-p', ['body'])
 check('unset! cancels an inherited binding', resolveCommand(DEFAULT_KEYMAP, 'mod-j', ['body', '.cm-editor .cm-scroller']) === null)
 check('command discovery includes scoped bindings', bindingsFor(DEFAULT_KEYMAP, 'note:new').length >= 1 && bindingsFor(DEFAULT_KEYMAP, 'window:new-window').length === 1)
 
+section('platform labels')
+const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform')
+try {
+	Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+	check('meta is not labelled Command on Linux', formatKeystroke('meta-p') === 'Meta+P')
+	Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+	check('meta is labelled Command on macOS', formatKeystroke('meta-p') === '⌘P')
+} finally {
+	if (platformDescriptor) Object.defineProperty(process, 'platform', platformDescriptor)
+}
+
 section('store')
 const dir = await mkdtemp(join(tmpdir(), 'vn-keymap-'))
 const file = join(dir, 'keys.json')
