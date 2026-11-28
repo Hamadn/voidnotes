@@ -17,4 +17,19 @@ let tooLarge = false
 try { sanitizeCss('x'.repeat(100_001)) } catch { tooLarge = true }
 check('oversized stylesheets are rejected', tooLarge)
 
+console.log('\nescape and comment bypasses:')
+for (const [name, css] of [
+	['escaped url', 'a{background:u\\72 l(https://evil.test/x)}'],
+	['escaped position', 'a{p\\6fsition:fixed;inset:0}'],
+	['spaced url', 'a{background:url (https://evil.test/x)}'],
+	['escaped parens', 'a{background:url\\28 https://evil.test/x\\29}'],
+	['comment in property', 'a{back/**/ground:url(https://evil.test/x)}'],
+	['comment in value', 'a{position:/*x*/fixed;inset:0}'],
+	['escaped at-rule', '@\\69mport "https://evil.test/x.css"; a{color:red}']
+]) {
+	const out = sanitizeCss(css)
+	check(`${name} cannot load a remote resource`, !out.includes('evil.test'))
+	check(`${name} cannot create a fixed overlay`, !/position\s*:\s*(?:fixed|sticky)/i.test(out.replace(/\/\*[\s\S]*?\*\//g, '')))
+}
+
 summary()
