@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { rmSync } from 'node:fs'
+import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { scanVault, slugifyFilename, splitNote, uniquePath } from './notes'
@@ -89,9 +90,38 @@ export function applyWidths(html: string, widths: Map<string, number>): string {
  * Large notes with embedded images exceed Chromium's data-URL limit, so the
  * offscreen print window loads a real temp file instead.
  */
+const tempFiles = new Set<string>()
+let exitHookRegistered = false
+
+/** Delete any orphaned print files when the app exits, even after a crash path. */
+function registerTempCleanup(): void {
+	if (exitHookRegistered) return
+	exitHookRegistered = true
+	process.on('exit', () => {
+		for (const file of tempFiles) {
+			try {
+				rmSync(file, { force: true })
+			} catch {
+				// best effort during shutdown
+			}
+		}
+	})
+}
+
+export function pendingTempHtml(): string[] {
+	return [...tempFiles]
+}
+
+export async function releaseTempHtml(file: string): Promise<void> {
+	tempFiles.delete(file)
+	await rm(file, { force: true })
+}
+
 export async function tempHtml(html: string): Promise<string> {
 	const file = join(tmpdir(), `voidnotes-export-${randomUUID()}.html`)
 	await writeFile(file, html, 'utf8')
+	tempFiles.add(file)
+	registerTempCleanup()
 	return file
 }
 

@@ -1,11 +1,11 @@
 import { existsSync, statSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
 import { VaultStore } from './vault'
 import { HistoryStore } from './history'
 import { ImageStore, mimeForExtension } from './images'
-import { ExportStore, tempHtml } from './export'
+import { ExportStore, releaseTempHtml, tempHtml } from './export'
 import { KeymapStore } from './keymap'
 import { splitNote } from './notes'
 import { PackageStore } from './packages'
@@ -285,7 +285,7 @@ export function registerIpc(
 				await writeFile(result.filePath, pdf)
 			} finally {
 				document.destroy()
-				await rm(source, { force: true }).catch(() => {})
+				await releaseTempHtml(source).catch(() => {})
 			}
 		}
 		return result.filePath

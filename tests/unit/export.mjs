@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, section, summary } from '../helpers/check.mjs'
 
-const { applyWidths, ExportStore, listMarkdownFiles, renderHtml, stripWidths, tempHtml } =
+const { applyWidths, ExportStore, listMarkdownFiles, pendingTempHtml, releaseTempHtml, renderHtml, stripWidths, tempHtml } =
 	await loadModule('export-main', 'src/main/export.ts')
 
 section('html')
@@ -61,7 +61,9 @@ const twice = await store.html('work/twice.md')
 check('every duplicate image is inlined', (twice.match(/data:image\/png;base64,/g) ?? []).length === 2 && !twice.includes('src="../assets/img.png"'))
 const temp = await tempHtml('x'.repeat(3 * 1024 * 1024))
 check('large HTML is written to a temp file, not a data URL', (await readFile(temp, 'utf8')).length === 3 * 1024 * 1024)
-await rm(temp, { force: true })
+check('temp HTML is tracked for cleanup', pendingTempHtml().includes(temp))
+await releaseTempHtml(temp)
+check('released temp HTML is removed and untracked', !pendingTempHtml().includes(temp) && !(await import('node:fs')).existsSync(temp))
 check('save name comes from the title', (await store.saveName('work/note.md', 'html')) === 'My Note.html')
 
 const destination = join(base, 'exported')
