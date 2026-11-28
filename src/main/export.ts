@@ -56,9 +56,17 @@ export function stripWidths(body: string): { body: string; widths: Map<string, n
 	return { body: stripped, widths }
 }
 
-function applyWidths(html: string, widths: Map<string, number>): string {
+/** Read an HTML attribute whatever its position or quote style. */
+function readAttr(tag: string, name: string): string | null {
+	const match = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`).exec(tag)
+	return match?.[1] ?? match?.[2] ?? match?.[3] ?? null
+}
+
+export function applyWidths(html: string, widths: Map<string, number>): string {
 	if (widths.size === 0) return html
-	return html.replace(/<img\s+src="([^"]+)"([^>]*)>/g, (tag, src: string, attrs: string) => {
+	return html.replace(/<img\b[^>]*>/g, (tag) => {
+		const src = readAttr(tag, 'src')
+		if (!src) return tag
 		let decoded = src
 		try {
 			decoded = decodeURIComponent(src)
@@ -66,7 +74,14 @@ function applyWidths(html: string, widths: Map<string, number>): string {
 			// keep the raw source
 		}
 		const width = widths.get(src) ?? widths.get(decoded)
-		return width ? `<img src="${src}"${attrs} style="width:${width}px">` : tag
+		if (!width) return tag
+		return readAttr(tag, 'style')
+			? tag.replace(/(\bstyle\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/, (_match, prefix: string, dq?: string, sq?: string, bare?: string) => {
+				const value = dq ?? sq ?? bare ?? ''
+				const quote = dq !== undefined ? '"' : sq !== undefined ? "'" : ''
+				return `${prefix}${quote}${value}; width:${width}px${quote}`
+			})
+			: `${tag.slice(0, -1)} style="width:${width}px">`
 	})
 }
 

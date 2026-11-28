@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, section, summary } from '../helpers/check.mjs'
 
-const { ExportStore, listMarkdownFiles, renderHtml, stripWidths, tempHtml } =
+const { applyWidths, ExportStore, listMarkdownFiles, renderHtml, stripWidths, tempHtml } =
 	await loadModule('export-main', 'src/main/export.ts')
 
 section('html')
@@ -16,6 +16,10 @@ check('exported html has a restrictive CSP', html.includes('Content-Security-Pol
 const stripped = stripWidths('![pic](img.png){width=120}\n\n![plain](other.png)')
 check('width attribute is removed from markdown', stripped.body === '![pic](img.png)\n\n![plain](other.png)')
 check('width map keeps the value', stripped.widths.get('img.png') === 120 && stripped.widths.has('other.png') === false)
+const widths = new Map([['img.png', 120]])
+check('width applies with src after other attributes', applyWidths('<img alt="pic" src="img.png">', widths).includes('style="width:120px"'))
+check('width applies with single-quoted src', applyWidths("<img src='img.png' alt='pic'>", widths).includes('style="width:120px"'))
+check('an existing style is extended', applyWidths('<img src="img.png" style="height:auto">', widths).includes('style="height:auto; width:120px"'))
 
 section('file mapping')
 const base = await mkdtemp(join(tmpdir(), 'vn-export-'))
