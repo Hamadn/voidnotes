@@ -13,7 +13,7 @@ import { ThemeCatalog } from './theme-catalog'
 import { LocalServer } from './server'
 import { isAppUrl } from './app-url'
 import { DirectoryCapabilities } from './capabilities'
-import { loadSettings, saveSettings } from './settings'
+import { loadSettings, mergeSettings, saveSettings } from './settings'
 import { asString, MetaKind, MetaValues, NotePath, parseFrontmatterPatch, SettingsPatch } from '../shared/schemas'
 import type { Settings, WindowOptions } from '../shared/types'
 
@@ -111,7 +111,7 @@ export function registerIpc(
 	secureHandle('settings:path', () => settingsFile)
 	secureHandle('settings:update', (_e, raw: unknown) => {
 		const patch = SettingsPatch.parse(raw)
-		const next = { ...loadSettings(settingsFile), ...patch }
+		const next = mergeSettings(loadSettings(settingsFile), patch)
 		saveSettings(settingsFile, next)
 		applyServer(next)
 		sendPackages()

@@ -40,6 +40,24 @@ export function loadSettings(file: string): Settings {
 	return out as Settings
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** Merge a settings patch recursively so nested prefs keep their siblings. */
+export function mergeSettings(base: Settings, patch: Settings): Settings {
+	function merge(current: unknown, incoming: unknown): unknown {
+		if (!isPlainObject(current) || !isPlainObject(incoming)) return incoming
+		const out: Record<string, unknown> = { ...current }
+		for (const [key, value] of Object.entries(incoming)) {
+			if (UNSAFE_KEYS.has(key)) continue
+			out[key] = Object.hasOwn(out, key) ? merge(out[key], value) : value
+		}
+		return out
+	}
+	return merge(base, patch) as Settings
+}
+
 export function saveSettings(file: string, settings: Settings): void {
 	mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
 	atomicWriteSync(file, JSON.stringify(settings, null, '\t') + '\n')

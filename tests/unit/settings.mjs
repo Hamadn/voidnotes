@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
 
-const { loadSettings, saveSettings } = await loadModule('settings', 'src/main/settings.ts')
+const { loadSettings, mergeSettings, saveSettings } = await loadModule('settings', 'src/main/settings.ts')
 const dir = await mkdtemp(join(tmpdir(), 'vn-settings-'))
 const file = join(dir, 'settings.json')
 
@@ -37,6 +37,23 @@ try {
 }
 await writeFile(file, '[]')
 check('a non-object settings file falls back to defaults', Object.keys(loadSettings(file)).length === 0)
+
+console.log('\nmerging patches:')
+const merged = mergeSettings(
+	{
+		preview: { fontSize: 14, scrollPastEnd: true },
+		windows: { '1': { bounds: { x: 0, y: 0, width: 800, height: 600 }, simple: false } },
+		disabledPackages: ['a', 'b']
+	},
+	{
+		preview: { fontSize: 16 },
+		windows: { '1': { simple: true } },
+		disabledPackages: ['c']
+	}
+)
+check('nested patch keeps sibling preferences', merged.preview.fontSize === 16 && merged.preview.scrollPastEnd === true)
+check('deeply nested records merge too', merged.windows['1'].bounds.width === 800 && merged.windows['1'].simple === true)
+check('arrays are replaced, not merged', JSON.stringify(merged.disabledPackages) === '["c"]')
 
 await rm(dir, { recursive: true, force: true })
 
