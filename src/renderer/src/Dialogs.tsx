@@ -1,8 +1,10 @@
+import { useRef } from 'react'
 import { recentCommands } from './commands'
 import type { ListContext, NoteMeta, PackageInfo, RegistryTheme, Settings } from '../../shared/types'
 import { HistoryPanel } from './HistoryPanel'
 import { Palette, type PaletteItem, type PaletteMode } from './Palette'
 import { Preferences } from './Preferences'
+import { useDialogFocus } from './useDialogFocus'
 
 const PALETTE_TITLES: Record<PaletteMode, string> = {
 	commands: 'Commands',
@@ -60,6 +62,10 @@ export function Dialogs({
 	serverError, packageList, registryThemes, updateSettings, resetSettings,
 	setTagColor, setNotebookIcon, setPreferencesOpen, pendingDelete, setPendingDelete
 }: DialogsProps): React.JSX.Element {
+	const templateRef = useRef<HTMLDivElement | null>(null)
+	const confirmRef = useRef<HTMLDivElement | null>(null)
+	useDialogFocus(templateRef, () => setTemplateTitleFor(null), 'input', !!templateTitleFor)
+	useDialogFocus(confirmRef, () => setPendingDelete(null), undefined, !!pendingDelete)
 	return (
 		<>
 
@@ -80,7 +86,7 @@ export function Dialogs({
 				<div className="palette-backdrop" onMouseDown={(event) => {
 					if (event.target === event.currentTarget) setTemplateTitleFor(null)
 				}}>
-					<div className="template-dialog" role="dialog" aria-label="New note from template">
+					<div ref={templateRef} className="template-dialog" role="dialog" aria-modal="true" aria-label="New note from template">
 						<h2>New note from template</h2>
 						<input
 							autoFocus
@@ -96,7 +102,6 @@ export function Dialogs({
 										})
 										.catch((err) => fail(String(err)))
 								}
-								if (event.key === 'Escape') setTemplateTitleFor(null)
 							}}
 						/>
 						<div className="template-dialog-actions">
@@ -175,11 +180,11 @@ export function Dialogs({
 					if (event.target === event.currentTarget) setPendingDelete(null)
 				}}>
 					<div
+						ref={confirmRef}
 						className="confirm-dialog"
 						role="alertdialog"
 						aria-modal="true"
 						aria-label="Confirm deletion"
-						onKeyDown={(event) => { if (event.key === 'Escape') setPendingDelete(null) }}
 					>
 						<p>{pendingDelete.message}</p>
 						<div className="dialog-actions">

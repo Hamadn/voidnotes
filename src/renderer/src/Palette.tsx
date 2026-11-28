@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { fuzzyMatch } from './fuzzy'
+import { useDialogFocus } from './useDialogFocus'
 
 export type PaletteMode =
 	| 'commands'
@@ -45,12 +46,8 @@ export function Palette({
 	const [query, setQuery] = useState('')
 	const [active, setActive] = useState(0)
 	const listRef = useRef<HTMLUListElement | null>(null)
-	const previousFocus = useRef<HTMLElement | null>(null)
-
-	useEffect(() => {
-		previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-		return () => previousFocus.current?.focus()
-	}, [])
+	const dialogRef = useRef<HTMLDivElement | null>(null)
+	useDialogFocus(dialogRef, onClose, 'input')
 
 	const results = useMemo(
 		() =>
@@ -77,10 +74,7 @@ export function Palette({
 	}
 
 	function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>): void {
-		if (event.key === 'Escape') {
-			event.preventDefault()
-			onClose()
-		} else if (event.key === 'ArrowDown') {
+		if (event.key === 'ArrowDown') {
 			event.preventDefault()
 			setActive(results.length === 0 ? 0 : (current + 1) % results.length)
 		} else if (event.key === 'ArrowUp') {
@@ -89,9 +83,6 @@ export function Palette({
 		} else if (event.key === 'Enter') {
 			event.preventDefault()
 			pick(results[current])
-		} else if (event.key === 'Tab') {
-			// The palette is input-driven; keep focus inside while it is open.
-			event.preventDefault()
 		}
 	}
 
@@ -102,7 +93,7 @@ export function Palette({
 				if (event.target === event.currentTarget) onClose()
 			}}
 		>
-			<div className="palette" role="dialog" aria-label={title}>
+			<div ref={dialogRef} className="palette" role="dialog" aria-modal="true" aria-label={title}>
 				<div className="palette-field">
 					<span className="palette-prefix">{title}</span>
 					<input

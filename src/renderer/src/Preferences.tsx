@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { DEFAULT_EDITOR_PREFERENCES, type EditorPreferences, type LocalServerSettings, type PackageInfo, type RegistryTheme, type Settings } from '../../shared/types'
+import { useDialogFocus } from './useDialogFocus'
 
 const TAG_COLORS = [
 	'default', 'red', 'orange', 'yellow', 'olive', 'green', 'teal',
@@ -56,6 +57,8 @@ export function Preferences({
 	onNotebookIcon,
 	onClose
 }: PreferencesProps): React.JSX.Element {
+	const dialogRef = useRef<HTMLDivElement | null>(null)
+	useDialogFocus(dialogRef, onClose, 'button')
 	const [tab, setTab] = useState<Tab>('appearance')
 	const prefs: EditorPreferences = { ...DEFAULT_EDITOR_PREFERENCES, ...settings.editor }
 	const setPref = <K extends keyof EditorPreferences>(key: K, value: EditorPreferences[K]): void => {
@@ -83,7 +86,7 @@ export function Preferences({
 		<div className="palette-backdrop" onMouseDown={(event) => {
 			if (event.target === event.currentTarget) onClose()
 		}}>
-			<div className="preferences" role="dialog" aria-label="Preferences">
+			<div ref={dialogRef} className="preferences" role="dialog" aria-modal="true" aria-label="Preferences">
 				<nav className="preferences-nav">
 					<strong>Preferences</strong>
 					{([

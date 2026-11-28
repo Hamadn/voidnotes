@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { HistoryStatus, NoteMeta, Revision } from '../../shared/types'
+import { useDialogFocus } from './useDialogFocus'
 
 interface HistoryPanelProps {
 	note: NoteMeta | null
@@ -34,6 +35,8 @@ function Patch({ text }: { text: string }): React.JSX.Element {
 }
 
 export function HistoryPanel({ note, onClose, onRestored, onError }: HistoryPanelProps): React.JSX.Element {
+	const dialogRef = useRef<HTMLDivElement | null>(null)
+	useDialogFocus(dialogRef, onClose, 'button')
 	const path = note?.path ?? null
 	const [status, setStatus] = useState<HistoryStatus | null>(null)
 	const [revisions, setRevisions] = useState<Revision[]>([])
@@ -137,7 +140,7 @@ export function HistoryPanel({ note, onClose, onRestored, onError }: HistoryPane
 		<div className="palette-backdrop" onMouseDown={(event) => {
 			if (event.target === event.currentTarget) onClose()
 		}}>
-			<div className="history" role="dialog" aria-label="Revision history">
+			<div ref={dialogRef} className="history" role="dialog" aria-modal="true" aria-label="Revision history">
 				<div className="history-head">
 					<h2>Revision history{note ? ` — ${note.title}` : ''}</h2>
 					<span className="grow" />
