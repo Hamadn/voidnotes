@@ -114,6 +114,8 @@ export function normalizeKeystroke(stroke: string): string {
 
 const KEY_ALIASES: Record<string, string> = {
 	' ': 'space',
+	'+': 'plus',
+	'-': 'minus',
 	escape: 'esc',
 	arrowup: 'up',
 	arrowdown: 'down',
@@ -149,7 +151,9 @@ export function formatKeystroke(stroke: string): string {
 		ctrl: isMac() ? '⌃' : 'Ctrl',
 		alt: isMac() ? '⌥' : 'Alt',
 		shift: isMac() ? '⇧' : 'Shift',
-		meta: '⌘'
+		meta: '⌘',
+		plus: '+',
+		minus: '-'
 	}
 	return parts
 		.map((part) => labels[part] ?? (part.length === 1 ? part.toUpperCase() : part))

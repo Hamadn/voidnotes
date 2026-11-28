@@ -30,6 +30,13 @@ check('DOM key aliases are normalized',
 	strokeFromEvent({ key: 'Escape', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }) === 'esc' &&
 	strokeFromEvent({ key: 'ArrowUp', ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }) === 'ctrl+up')
 check('formatted keystroke uses the platform modifier', formatKeystroke('mod-p').toLowerCase().includes(isMac() ? 'cmd' : 'ctrl'))
+check('literal plus and minus are representable',
+	normalizeKeystroke('ctrl-plus') === 'ctrl+plus' && normalizeKeystroke('ctrl-minus') === 'ctrl+minus')
+check('DOM plus/minus events keep their key',
+	strokeFromEvent({ key: '+', ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }) === 'ctrl+plus' &&
+	strokeFromEvent({ key: '-', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }) === 'minus')
+check('plus/minus bindings resolve', resolveCommand({ body: { 'ctrl-plus': 'zoom:in' } }, 'ctrl+plus', ['body']) === 'zoom:in')
+check('plus/minus format as the literal symbol', formatKeystroke('ctrl-plus').endsWith('+') && formatKeystroke('minus') === '-')
 check('valid keymap parses', parseKeymap('{"body":{"mod-x":"my:command"}}').body['mod-x'] === 'my:command')
 let rejected = false
 try {
