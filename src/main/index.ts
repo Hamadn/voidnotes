@@ -189,23 +189,40 @@ function useBrowserAgentForYouTube(): void {
 	})
 }
 
-void app.whenReady().then(() => {
-	// Electron otherwise auto-approves permission requests from any frame.
-	session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-		callback(allowsPermission(permission))
-	})
-	useBrowserAgentForYouTube()
-	shutdown = registerIpc(
-		() => BrowserWindow.getFocusedWindow() ?? getMainWindow(),
-		settingsFile,
-		createWindow
-	)
+/** A second launch focuses the existing window instead of racing the vault. */
+function focusOrCreateWindow(): void {
+	const existing = BrowserWindow.getFocusedWindow() ?? getMainWindow() ?? BrowserWindow.getAllWindows()[0]
+	if (existing && !existing.isDestroyed()) {
+		if (existing.isMinimized()) existing.restore()
+		existing.focus()
+		return
+	}
 	createWindow()
-	restoreRememberedWindows()
-	app.on('activate', () => {
-		if (BrowserWindow.getAllWindows().length === 0) createWindow()
-	})
-}).catch((err: unknown) => console.error('[voidnotes] startup failed', err))
+}
+
+if (!app.requestSingleInstanceLock()) {
+	app.quit()
+} else {
+	app.on('second-instance', () => focusOrCreateWindow())
+
+	void app.whenReady().then(() => {
+		// Electron otherwise auto-approves permission requests from any frame.
+		session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+			callback(allowsPermission(permission))
+		})
+		useBrowserAgentForYouTube()
+		shutdown = registerIpc(
+			() => BrowserWindow.getFocusedWindow() ?? getMainWindow(),
+			settingsFile,
+			createWindow
+		)
+		createWindow()
+		restoreRememberedWindows()
+		app.on('activate', () => {
+			if (BrowserWindow.getAllWindows().length === 0) createWindow()
+		})
+	}).catch((err: unknown) => console.error('[voidnotes] startup failed', err))
+}
 
 app.on('window-all-closed', () => {
 	if (process.platform !== 'darwin') app.quit()
