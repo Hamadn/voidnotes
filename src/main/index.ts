@@ -2,6 +2,7 @@ import { app, BrowserWindow, safeStorage, session, shell } from 'electron'
 import { join } from 'path'
 import { registerIpc } from './ipc'
 import { isAppUrl } from './app-url'
+import { allowsPermission } from './permissions'
 import { configureSettingsCodec, loadSettings, saveSettings } from './settings'
 import { setMermaidProvider } from '../shared/mermaid'
 import { nodeMermaid } from './mermaid-node'
@@ -189,6 +190,10 @@ function useBrowserAgentForYouTube(): void {
 }
 
 void app.whenReady().then(() => {
+	// Electron otherwise auto-approves permission requests from any frame.
+	session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+		callback(allowsPermission(permission))
+	})
 	useBrowserAgentForYouTube()
 	shutdown = registerIpc(
 		() => BrowserWindow.getFocusedWindow() ?? getMainWindow(),
