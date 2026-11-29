@@ -7,6 +7,7 @@ export interface NoteActionDeps {
 	setSelectedPath: (path: string | null) => void
 	setSelectedRows: (rows: Set<string>) => void
 	setPendingDelete: (value: { message: string; action: () => void; label?: string } | null) => void
+	setUndo: (value: { message: string; action: () => void } | null) => void
 	setDraft: (draft: string) => void
 	setError: (message: string | null) => void
 	setRenaming: (value: boolean) => void
@@ -24,7 +25,7 @@ export interface NoteActionDeps {
 /** Vault and note mutations shared by the toolbar, palette and viewer. */
 export function useNoteActions(d: NoteActionDeps) {
 	const {
-		setVault, setContext, setSelectedPath, setSelectedRows, setPendingDelete,
+		setVault, setContext, setSelectedPath, setSelectedRows, setPendingDelete, setUndo,
 		setDraft, setError, setRenaming, context, draft, selectedNote, selectedPath,
 		renameDraft, viewMode, refresh, fail
 	} = d
@@ -116,7 +117,32 @@ export function useNoteActions(d: NoteActionDeps) {
 	}
 
 	async function moveNotes(paths: string[], notebook: string): Promise<void> {
-		await runOnPaths((path) => window.voidnotes.notes.move(path, notebook), paths)
+		try {
+			const before = new Map<string, string>()
+			for (const note of await window.voidnotes.notes.list()) before.set(note.path, note.notebook)
+			const moved: NoteMeta[] = []
+			for (const path of paths) moved.push(await window.voidnotes.notes.move(path, notebook))
+			setSelectedRows(new Set())
+			await refresh()
+			setUndo({
+				message: t('undo.move'),
+				action: () => {
+					void (async () => {
+						const restored: NoteMeta[] = []
+						for (let i = 0; i < moved.length; i++) {
+							const note = moved[i]
+							const originalPath = paths[i]
+							if (!note || !originalPath) continue
+							restored.push(await window.voidnotes.notes.move(note.path, before.get(originalPath) ?? ''))
+						}
+						await refresh()
+						setSelectedRows(new Set(restored.map((note) => note.path)))
+					})().catch((err) => fail(String(err)))
+				}
+			})
+		} catch (err) {
+			setError(String(err))
+		}
 	}
 
 	async function trashNotes(paths: string[]): Promise<void> {
@@ -127,7 +153,26 @@ export function useNoteActions(d: NoteActionDeps) {
 			label: t('confirm.moveToTrash'),
 			action: () => {
 				if (paths.includes(selectedPath ?? '')) setSelectedPath(null)
-				void runOnPaths((path) => window.voidnotes.notes.trash(path), paths)
+				void Promise.all(paths.map((path) => window.voidnotes.notes.trash(path))).then(async (trashed) => {
+					setSelectedRows(new Set())
+					await refresh()
+					setUndo({
+						message: count === 1 ? t('undo.trash.one') : t('undo.trash.many', { count }),
+						action: () => {
+							void (async () => {
+								const restored: NoteMeta[] = []
+								for (const path of trashed) restored.push(await window.voidnotes.notes.restore(path))
+								await refresh()
+								const first = restored[0]
+								if (first) {
+									setContext(first.notebook ? { kind: 'notebook', path: first.notebook } : { kind: 'all' })
+									setSelectedPath(first.path)
+									setSelectedRows(new Set(restored.map((note) => note.path)))
+								}
+							})().catch((err) => fail(String(err)))
+						}
+					})
+				}).catch((err) => setError(String(err)))
 			}
 		})
 	}
@@ -170,11 +215,22 @@ export function useNoteActions(d: NoteActionDeps) {
 			setRenaming(false)
 			return
 		}
+		const originalTitle = selectedNote.title
 		try {
 			const renamed = await window.voidnotes.notes.rename(selectedNote.path, renameDraft.trim())
 			await refresh()
 			setSelectedPath(renamed.path)
 			setSelectedRows(new Set([renamed.path]))
+			setUndo({
+				message: t('undo.rename'),
+				action: () => {
+					void window.voidnotes.notes.rename(renamed.path, originalTitle).then(async (restored) => {
+						await refresh()
+						setSelectedPath(restored.path)
+						setSelectedRows(new Set([restored.path]))
+					}).catch((err) => fail(String(err)))
+				}
+			})
 		} catch (err) {
 			fail(String(err))
 		}

@@ -33,6 +33,7 @@ function App(): React.JSX.Element {
 	const [dirty, setDirty] = useState(false)
 	const [saving, setSaving] = useState(false)
 	const [pendingDelete, setPendingDelete] = useState<{ message: string; action: () => void; label?: string } | null>(null)
+	const [undo, setUndo] = useState<{ message: string; action: () => void } | null>(null)
 	const commandsRef = useRef<Command[]>([])
 	const [draft, setDraft] = useState('')
 	const [context, setContext] = useState<ListContext>({ kind: 'all' })
@@ -152,7 +153,7 @@ function App(): React.JSX.Element {
 
 	const { chooseVault, createNote, togglePinned, moveNotes, trashNotes, restoreNotes,
 		confirmEmptyTrash, openInWindow, duplicateSelected, commitRename, convertToPlan } = useNoteActions({
-		setVault, setContext, setSelectedPath, setSelectedRows, setPendingDelete,
+		setVault, setContext, setSelectedPath, setSelectedRows, setPendingDelete, setUndo,
 		setDraft, setError, setRenaming, context, draft, selectedNote, selectedPath,
 		selectedRows, renameDraft, viewMode, refresh, fail
 	})
@@ -474,6 +475,8 @@ function App(): React.JSX.Element {
 				setPreferencesOpen={setPreferencesOpen}
 				pendingDelete={pendingDelete}
 				setPendingDelete={setPendingDelete}
+				undo={undo}
+				setUndo={setUndo}
 			/>
 		</main>
 	)

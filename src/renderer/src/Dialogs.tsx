@@ -53,6 +53,8 @@ export interface DialogsProps {
 	setPreferencesOpen: (value: boolean) => void
 	pendingDelete: { message: string; action: () => void; label?: string } | null
 	setPendingDelete: (value: { message: string; action: () => void; label?: string } | null) => void
+	undo: { message: string; action: () => void } | null
+	setUndo: (value: { message: string; action: () => void } | null) => void
 }
 
 export function Dialogs({
@@ -61,7 +63,8 @@ export function Dialogs({
 	refresh, openNote, fail, historyOpen, setHistoryOpen, selectedNote, setEditorVersion,
 	preferencesOpen, settings, paths, allTags, notebooks, tagColors, notebookIcons,
 	serverError, packageList, registryThemes, updateSettings, resetSettings,
-	setTagColor, setNotebookIcon, setPreferencesOpen, pendingDelete, setPendingDelete
+	setTagColor, setNotebookIcon, setPreferencesOpen, pendingDelete, setPendingDelete,
+	undo, setUndo
 }: DialogsProps): React.JSX.Element {
 	const templateRef = useRef<HTMLDivElement | null>(null)
 	const confirmRef = useRef<HTMLDivElement | null>(null)
@@ -189,6 +192,17 @@ export function Dialogs({
 					onNotebookIcon={setNotebookIcon}
 					onClose={() => setPreferencesOpen(false)}
 				/>
+			)}
+			{undo && (
+				<div className="undo-toast" role="status">
+					<span>{undo.message}</span>
+					<button type="button" onClick={() => {
+						const action = undo.action
+						setUndo(null)
+						action()
+					}}>{t('undo.button')}</button>
+					<button type="button" aria-label={t('undo.dismiss')} onClick={() => setUndo(null)}>×</button>
+				</div>
 			)}
 			{pendingDelete && (
 				<div className="modal-backdrop" onMouseDown={(event) => {

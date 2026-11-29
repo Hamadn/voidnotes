@@ -31,6 +31,7 @@
 }
 
 .surface-elevated,
+.undo-toast,
 .link-preview,
 .palette,
 .confirm-dialog,
@@ -1007,6 +1008,21 @@ button:focus-visible {
 }
 .confirm-dialog p {
 	margin: 0 0 1rem;
+}
+.undo-toast {
+	position: fixed;
+	bottom: 1.5rem;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 90;
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	max-width: min(90vw, 32rem);
+	padding: 0.6rem 0.9rem;
+}
+.undo-toast button {
+	flex: none;
 }
 .dialog-actions {
 	display: flex;

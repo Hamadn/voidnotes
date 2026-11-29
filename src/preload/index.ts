@@ -147,7 +147,7 @@ const api = {
 			invoke('notes:rename', relPath, title),
 		duplicate: (relPath: string): Promise<NoteMeta> =>
 			invoke('notes:duplicate', relPath),
-		trash: (relPath: string): Promise<void> => invoke('notes:trash', relPath),
+		trash: (relPath: string): Promise<string> => invoke('notes:trash', relPath),
 		restore: (relPath: string): Promise<NoteMeta> => invoke('notes:restore', relPath),
 		emptyTrash: (): Promise<number> => invoke('notes:emptyTrash'),
 		setPinned: (relPath: string, pinned: boolean): Promise<NoteMeta> =>

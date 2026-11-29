@@ -324,7 +324,7 @@ export class VaultStore {
 	}
 
 	/** Move a note into the vault's `.trash/`, remembering where it came from. */
-	async trash(relPath: string): Promise<void> {
+	async trash(relPath: string): Promise<string> {
 		const abs = this.abs(relPath)
 		const trashDir = join(this.root, '.trash')
 		await mkdir(trashDir, { recursive: true })
@@ -347,6 +347,7 @@ export class VaultStore {
 		const trashedPath = this.rel(dest)
 		await this.reindexPath(trashedPath)
 		this.recordChange(await this.metaFor(trashedPath), 'trash')
+		return trashedPath
 	}
 
 	/** Restore one trashed note to the notebook it came from. */
