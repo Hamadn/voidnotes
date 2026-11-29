@@ -78,6 +78,14 @@ export const TagName = z.string().min(1).max(64).refine(
 
 export const TagColorSchema = z.enum(TAG_COLORS)
 
+/** Exact-string edits applied atomically to a note body on the server. */
+export const ExactEdits = z.object({
+	edits: z.array(z.object({
+		old_string: z.string().min(1),
+		new_string: z.string()
+	})).min(1)
+}).strict()
+
 export const NOTE_BATCH_ACTIONS = ['trash', 'pin', 'unpin', 'move', 'status', 'tag', 'untag'] as const
 
 /** One batch request applies a single action to every listed note. */

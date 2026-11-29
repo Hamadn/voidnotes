@@ -2,6 +2,7 @@
 // trash/restore/empty, templates/plans and the .vault meta files.
 import { mkdir, rm, readFile, writeFile, readdir, chmod } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
@@ -26,7 +27,8 @@ await writeFile(`${root}/work/deep/other.md`, '---\ntitle: Other\n---\n\nNothing
 await writeFile(`${root}/.trash/old.md`, '---\ntitle: Old\ntrashed_from: work\n---\n\nOld body.\n')
 await writeFile(`${root}/.vault/templates/t.md`, '---\n_template:\n  title: Plan\ntags: [planning]\n---\n\n## Requirements\n\n- One\n')
 
-const store = new VaultStore(root, () => {})
+let changes = 0
+const store = new VaultStore(root, () => changes++)
 store.open()
 await new Promise((r) => setTimeout(r, 200))
 
@@ -168,6 +170,28 @@ const [raceA, raceB] = await Promise.all([
 ])
 check('concurrent creates get distinct paths', raceA.path !== raceB.path, `${raceA.path} / ${raceB.path}`)
 check('both concurrent notes exist', ex(`${root}/${raceA.path}`) && ex(`${root}/${raceB.path}`))
+
+console.log('\nwatch coverage:')
+changes = 0
+await writeFile(`${root}/.trash/external.md`, '---\ntitle: External trash\n---\n\nQuokkaInTrash.\n')
+await sleep(350)
+check('external trash edits fire a change', changes === 1, `got ${changes}`)
+check('external trash notes are indexed', (await store.search('quokkaintrash')).some((n) => n.path === '.trash/external.md'))
+changes = 0
+await writeFile(`${root}/.vault/templates/external-template.md`, '---\n_template:\n  title: T\n---\n\nTemplateOnlyBody.\n')
+await sleep(350)
+check('template changes fire a change', changes === 1, `got ${changes}`)
+check('templates stay out of the search index', (await store.search('templateonlybody')).length === 0)
+changes = 0
+store.selfWrites.clear() // old UI writes must not suppress this external edit
+await writeFile(`${root}/.vault/tags.json`, '{"work":"red"}\n')
+await sleep(350)
+check('tag metadata changes fire a change', changes === 1, `got ${changes}`)
+changes = 0
+await mkdir(`${root}/.git`, { recursive: true })
+await writeFile(`${root}/.git/HEAD`, 'ref: refs/heads/main\n')
+await sleep(350)
+check('.git changes are still ignored', changes === 0, `got ${changes}`)
 
 console.log('\nsearch across a restart:')
 await writeFile(`${root}/.trash/searchable.md`, '---\ntitle: Trashed searchable\n---\n\nQuokkaUnique.\n')

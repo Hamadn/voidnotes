@@ -85,11 +85,22 @@ export class VaultStore {
 		void this.rebuildIndex().catch((err: unknown) => console.error('[vault] index rebuild failed', err))
 		this.watcher = watch(this.root, {
 			ignoreInitial: true,
-			ignored: /(^|[/\\])\./ // dot-dirs: .trash, .git, …
+			// Only .trash and .vault matter to the app. .git and other dot-dirs
+			// are invisible on purpose, including a vault nested in a dot-dir.
+			ignored: (candidate: string) => {
+				const rel = this.rel(candidate)
+				return rel.split('/').some((part) =>
+					part.startsWith('.') && part !== '.trash' && part !== '.vault'
+				)
+			}
 		})
 		this.watcher.on('all', (_event, absPath) => {
 			if (!this.watcher || this.isSelfWrite(absPath)) return
-			void this.reindexPath(this.rel(absPath)).catch((err: unknown) => console.error('[vault] reindex failed', err))
+			const rel = this.rel(absPath)
+			// Templates are listed but deliberately not part of full-text search.
+			if (!rel.startsWith('.vault/templates/')) {
+				void this.reindexPath(rel).catch((err: unknown) => console.error('[vault] reindex failed', err))
+			}
 			this.scheduleChange()
 		})
 	}
@@ -144,7 +155,9 @@ export class VaultStore {
 	async writeMeta(kind: 'tags' | 'notebooks', values: Record<string, string>): Promise<void> {
 		const dir = join(this.root, '.vault')
 		await mkdir(dir, { recursive: true })
-		await atomicWrite(join(dir, `${kind}.json`), JSON.stringify(values, null, '\t') + '\n', 'utf8')
+		const file = join(dir, `${kind}.json`)
+		this.markSelfWrite(file)
+		await atomicWrite(file, JSON.stringify(values, null, '\t') + '\n', 'utf8')
 	}
 
 	/** Full-text search over title + body; every term must be present. */
@@ -616,7 +629,8 @@ export class VaultStore {
 		try {
 			await this.index.update(this.abs(relPath), relPath)
 		} catch (err) {
-			console.error(`[vault] cannot index ${relPath}`, err)
+			// A deleted file is a normal watcher event, not an error.
+			if (!isNotFound(err)) console.error(`[vault] cannot index ${relPath}`, err)
 			this.index.remove(relPath)
 		}
 	}

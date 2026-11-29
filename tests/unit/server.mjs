@@ -306,6 +306,31 @@ check('since skips older changes', later.data.results.every((c) => c.seq > since
 const withDocs = await call('/_changes?include_docs=true&limit=1')
 check('include_docs adds note content', typeof withDocs.data.results[0]?.doc?.body === 'string')
 
+console.log('\nserver-side patch and ranges:')
+const patchNote = await call('/notes', { method: 'POST', body: { title: 'Patch target', body: 'one\n$& dollars\nthree\n' } })
+const patchPath = encodeURIComponent(patchNote.data.path)
+const range = await call(`/notes/${patchPath}?from=2&to=2`)
+check('line range returns only the requested line', range.status === 200 && range.data.body === '$& dollars' && range.data.lines.from === 2)
+check('invalid line ranges are rejected', (await call(`/notes/${patchPath}?from=3&to=2`)).status === 400)
+const patchEtag = (await call(`/notes/${patchPath}`)).etag
+const serverPatched = await call(`/note-actions/${patchPath}`, {
+	method: 'POST',
+	body: { action: 'patch', edits: [{ old_string: '$& dollars', new_string: 'replaced' }] },
+	headers: { 'if-match': patchEtag }
+})
+check('server patch applies an exact edit', serverPatched.status === 200 && serverPatched.data.replacements === 1)
+check('patch output keeps literal $ sequences', (await call(`/notes/${patchPath}`)).data.body.includes('replaced'))
+const ambiguousPatch = await call(`/note-actions/${patchPath}`, {
+	method: 'POST', body: { action: 'patch', edits: [{ old_string: 'not present', new_string: 'x' }] }
+})
+check('a missing edit target is rejected', ambiguousPatch.status === 409)
+const stalePatch = await call(`/note-actions/${patchPath}`, {
+	method: 'POST',
+	body: { action: 'patch', edits: [{ old_string: 'one', new_string: 'uno' }] },
+	headers: { 'if-match': '"stale"' }
+})
+check('a stale patch precondition is rejected', stalePatch.status === 412)
+
 console.log('\nrate limit:')
 let rateLimited = false
 for (let i = 0; i < 150 && !rateLimited; i++) {

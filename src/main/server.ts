@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname } from 'node:path'
 import { etagOf, noteIdForPath, splitNote } from './notes'
-import { NoteBatch, NotePath, TagColorSchema, TagName, parseFrontmatterPatch } from '../shared/schemas'
+import { ExactEdits, NoteBatch, NotePath, TagColorSchema, TagName, parseFrontmatterPatch } from '../shared/schemas'
 import type { VaultStore } from './vault'
 import { NOTE_STATUSES, type LocalServerSettings, type NoteMeta, type NoteQuery, type NoteQueryResult, type Settings } from '../shared/types'
 
@@ -354,11 +354,13 @@ export class LocalServer {
 			return
 		}
 		if (route.startsWith('/note-actions/') && method === 'POST') {
-			await this.noteAction(req, res, store, route.slice('/note-actions/'.length))
+			const actionPath = route.slice('/note-actions/'.length)
+			await this.withNoteLock(notePath(actionPath) ?? actionPath, () =>
+				this.noteAction(req, res, store, actionPath))
 			return
 		}
 		if (route.startsWith('/notes/')) {
-			await this.noteRoute(req, res, store, route.slice('/notes/'.length))
+			await this.noteRoute(req, res, store, route.slice('/notes/'.length), url.searchParams)
 			return
 		}
 
@@ -504,7 +506,13 @@ export class LocalServer {
 		send(res, 200, { results, last_seq: store.lastSeq })
 	}
 
-	private async noteRoute(req: IncomingMessage, res: ServerResponse, store: VaultStore, raw: string): Promise<void> {
+	private async noteRoute(
+		req: IncomingMessage,
+		res: ServerResponse,
+		store: VaultStore,
+		raw: string,
+		params: URLSearchParams
+	): Promise<void> {
 		const path = notePath(raw)
 		if (!path) {
 			send(res, 400, { error: 'invalid note path' })
@@ -516,6 +524,22 @@ export class LocalServer {
 			const etag = etagOf(file)
 			const parsed = splitNote(file)
 			const id = typeof parsed.frontmatter['id'] === 'string' ? parsed.frontmatter['id'] : noteIdForPath(path)
+			const rawFrom = params.get('from')
+			const rawTo = params.get('to')
+			if (rawFrom !== null || rawTo !== null) {
+				const from = rawFrom === null ? 1 : Number(rawFrom)
+				const lines = parsed.body.split('\n')
+				const to = rawTo === null ? lines.length : Number(rawTo)
+				if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from) {
+					send(res, 400, { error: 'invalid line range' })
+					return
+				}
+				send(res, 200, {
+					path, id, etag, frontmatter: parsed.frontmatter,
+					lines: { from, to }, body: lines.slice(from - 1, to).join('\n')
+				}, { etag: etagHeader(etag) })
+				return
+			}
 			send(res, 200, { path, id, etag, ...parsed }, { etag: etagHeader(etag) })
 			return
 		}
@@ -815,6 +839,34 @@ export class LocalServer {
 			}
 			const moved = await store.move(path, notebook)
 			send(res, 200, moved, { etag: etagHeader(moved.etag) })
+			return
+		}
+		if (body['action'] === 'patch') {
+			const edits = ExactEdits.safeParse({ edits: body['edits'] })
+			if (!edits.success) {
+				send(res, 400, { error: 'edits must be a non-empty list of exact replacements' })
+				return
+			}
+			const file = await store.read(path)
+			const current = etagOf(file)
+			if (!matchesEtag(req.headers['if-match'], current)) {
+				send(res, 412, { error: 'precondition failed', etag: current }, { etag: etagHeader(current) })
+				return
+			}
+			let bodyText = splitNote(file).body
+			for (const edit of edits.data.edits) {
+				const count = bodyText.split(edit.old_string).length - 1
+				if (count !== 1) {
+					send(res, 409, { error: `expected one match, found ${count}: ${edit.old_string}` })
+					return
+				}
+				// A callback replacer keeps `$&`, `$1` and `$'` literal.
+				bodyText = bodyText.replace(edit.old_string, () => edit.new_string)
+			}
+			const saved = await store.write(path, bodyText)
+			send(res, 200, {
+				path: saved.path, id: saved.id, etag: saved.etag, replacements: edits.data.edits.length
+			}, { etag: etagHeader(saved.etag) })
 			return
 		}
 		if (body['action'] === 'duplicate') {

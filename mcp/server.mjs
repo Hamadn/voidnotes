@@ -153,21 +153,12 @@ server.tool(
 		from: z.number().int().min(1).optional(),
 		to: z.number().int().min(1).optional()
 	},
-	wrapped(async (args) => {
-		const { data: note, etag } = await api(noteUrl(args.path))
-		if (args.from === undefined && args.to === undefined) return result(note)
-		const lines = String(note.body ?? '').split('\n')
-		const from = args.from ?? 1
-		const to = args.to ?? lines.length
-		return result({
-			path: note.path,
-			id: note.id,
-			etag,
-			frontmatter: note.frontmatter,
-			lines: { from, to },
-			body: lines.slice(from - 1, to).join('\n')
-		})
-	})
+	wrapped(async (args) => result((await api(noteUrl(args.path), {
+		query: {
+			from: args.from,
+			to: args.to
+		}
+	})).data))
 )
 
 server.tool(
@@ -210,22 +201,11 @@ server.tool(
 		})).min(1),
 		etag: z.string().optional()
 	},
-	wrapped(async (args) => {
-		const { data: note, etag } = await api(noteUrl(args.path))
-		let body = String(note.body ?? '')
-		for (const edit of args.edits) {
-			const count = body.split(edit.old_string).length - 1
-			if (count !== 1) throw new Error(`Expected one match, found ${count}: ${edit.old_string}`)
-			// A callback replacer keeps `$&`, `$'` and `$1` literal in MCP input.
-			body = body.replace(edit.old_string, () => edit.new_string)
-		}
-		const saved = await api(noteUrl(args.path), {
-			method: 'PUT',
-			body: { body },
-			etag: args.etag ?? etag ?? undefined
-		})
-		return result({ path: saved.data.path, replacements: args.edits.length, etag: saved.data.etag })
-	})
+	wrapped(async (args) => result((await api(`/note-actions/${encodeURIComponent(args.path)}`, {
+		method: 'POST',
+		body: { action: 'patch', edits: args.edits },
+		etag: args.etag
+	})).data))
 )
 
 server.tool(

@@ -118,6 +118,13 @@ with optional `include_docs` — its checkpoint resets when a vault is reopened.
 The MCP equivalents are `voidnotes_query_notes`, `voidnotes_count_notes` and
 `voidnotes_changes`.
 
+`GET /notes/<path>?from=N&to=M` returns only that line range (the ETag still
+covers the whole file). `POST /note-actions/<path>` with `action: "patch"` and
+an `edits` array applies exact-string replacements on the server in one
+serialized write, with literal `$&`/`$1` handling and optional `If-Match`.
+MCP's `read_note` and `patch_note` now use these endpoints instead of
+downloading a whole note to slice or edit it locally.
+
 The default port is **19841** (19840 is Inkdrop's default). Every route is
 available both unprefixed and under `/v1`, and responses carry
 `X-API-Version: v1`; the MCP server defaults to `http://127.0.0.1:19841/v1`.
