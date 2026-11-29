@@ -12,11 +12,11 @@ import { splitNote } from './notes'
 import { PackageStore } from './packages'
 import { ThemeCatalog } from './theme-catalog'
 import { LocalServer } from './server'
-import { isAppUrl } from './app-url'
+import { isAppSender } from './app-url'
 import { IPC_INVOKE_CHANNELS, isEventChannel } from '../shared/channels'
 import { DirectoryCapabilities } from './capabilities'
 import { loadSettings, mergeSettings, saveSettings } from './settings'
-import { asString, MetaKind, MetaValues, NotePath, NotebookPath, parseFrontmatterPatch, SettingsPatch } from '../shared/schemas'
+import { asString, MetaKind, MetaValues, NotePath, NotebookPath, parseFrontmatterPatch, SettingsPatch, WindowOptionsPatch } from '../shared/schemas'
 import type { Settings, WindowOptions } from '../shared/types'
 
 /**
@@ -32,7 +32,7 @@ function secureHandle<A extends unknown[]>(
 ): void {
 	registeredChannels.add(channel)
 	ipcMain.handle(channel, (event, ...args: unknown[]) => {
-		if (!isAppUrl(event.senderFrame?.url ?? '')) {
+		if (!isAppSender(event.senderFrame)) {
 			throw new Error('unauthorized IPC sender')
 		}
 		const run = listener as (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
@@ -133,8 +133,8 @@ export function registerIpc(
 		sendPackages()
 		return next
 	})
-	secureHandle('windows:open', (_e, options: WindowOptions) => {
-		createWindow(options)
+	secureHandle('windows:open', (_e, raw: unknown) => {
+		createWindow(WindowOptionsPatch.parse(raw))
 		return true
 	})
 	secureHandle('app:choose-directory', (_e, title: string) => chooseDirectory(asString(title)))
