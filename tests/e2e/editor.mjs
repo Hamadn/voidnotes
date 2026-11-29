@@ -29,7 +29,7 @@ check('status picker and status shortcut work', await js(`document.querySelector
 await js(`document.querySelector('.cm-content')?.focus()`)
 await clickText('.editor-toolbar button', 'H2')
 check('save indicator shows unsaved edits', await js(`['Unsaved changes', 'Saving…'].includes(document.querySelector('.save-state')?.textContent)`))
-check('closing with unsaved edits is guarded', await js(`(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented })()`))
+check('closing with unsaved edits is guarded and recloses after the save', await js(`new Promise((resolve) => { const original = window.close; let closed = false; window.close = () => { closed = true }; const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); const prevented = e.defaultPrevented; setTimeout(() => { window.close = original; resolve(prevented && closed) }, 900) })`))
 await sleep(650)
 check('toolbar applies a heading', await js(`document.querySelector('.cm-content')?.textContent.includes('##')`))
 check('save indicator settles after the save', await js(`document.querySelector('.save-state')?.textContent === 'Saved'`))

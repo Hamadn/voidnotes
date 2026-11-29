@@ -58,6 +58,7 @@ function App(): React.JSX.Element {
 	const previewApi = useRef<PreviewApi | null>(null)
 	const searchRef = useRef<HTMLInputElement | null>(null)
 	const syncLock = useRef(false)
+	const closingRef = useRef(false)
 	const displayRef = useRef<NoteMeta[]>([])
 	const startupParams = useRef<ReturnType<typeof window.voidnotes.windows.params> | null>(null)
 	if (startupParams.current === null) startupParams.current = window.voidnotes.windows.params()
@@ -69,6 +70,11 @@ function App(): React.JSX.Element {
 			if (!dirty && !saving && !editorApi.current?.hasPending()) return
 			event.preventDefault()
 			event.returnValue = ''
+			// Cancel the first close, flush the in-flight save, then close for
+			// real so the user does not have to click twice.
+			if (closingRef.current) return
+			closingRef.current = true
+			void (editorApi.current?.flush() ?? Promise.resolve()).then(() => window.close())
 		}
 		window.addEventListener('beforeunload', onBeforeUnload)
 		return () => window.removeEventListener('beforeunload', onBeforeUnload)

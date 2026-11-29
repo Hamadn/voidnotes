@@ -291,6 +291,8 @@ export interface EditorApi {
 	setScrollRatio: (ratio: number) => void
 	/** True while a save is still in flight (including after a note switch). */
 	hasPending: () => boolean
+	/** Flush the pending save; resolves when no write is in flight. */
+	flush: () => Promise<void>
 }
 
 interface EditorProps {
@@ -679,7 +681,8 @@ export function Editor({
 				if (!scroller) return
 				scroller.scrollTop = ratio * (scroller.scrollHeight - scroller.clientHeight)
 			},
-			hasPending: () => pendingSaveRef.current !== null
+			hasPending: () => pendingSaveRef.current !== null,
+			flush: () => flushRef.current()
 		}
 		return () => {
 			apiRef.current = null
