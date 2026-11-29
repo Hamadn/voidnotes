@@ -89,7 +89,7 @@ export function registerIpc(
 	async function openVault(path: string): Promise<void> {
 		await store?.close()
 		store = new VaultStore(path, () => send('vault:changed'))
-		store.open()
+		await store.open()
 	}
 
 	function savedVault(): string | null {

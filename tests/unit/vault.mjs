@@ -29,7 +29,8 @@ await writeFile(`${root}/.vault/templates/t.md`, '---\n_template:\n  title: Plan
 
 let changes = 0
 const store = new VaultStore(root, () => changes++)
-store.open()
+await store.open()
+check('the index is ready when open() resolves', (await store.search('zebra')).length === 1)
 await new Promise((r) => setTimeout(r, 200))
 
 console.log('search index:')

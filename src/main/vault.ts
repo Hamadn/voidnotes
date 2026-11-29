@@ -80,10 +80,11 @@ export class VaultStore {
 		return meta
 	}
 
-	open(): void {
+	/** Starts the watcher immediately and resolves once the index is ready. */
+	open(): Promise<void> {
 		this.sequence = 0
 		this.changeLog = []
-		void this.rebuildIndex().catch((err: unknown) => console.error('[vault] index rebuild failed', err))
+		const ready = this.rebuildIndex().catch((err: unknown) => console.error('[vault] index rebuild failed', err))
 		this.watcher = watch(this.root, {
 			ignoreInitial: true,
 			// Only .trash and .vault matter to the app. .git and other dot-dirs
@@ -104,6 +105,7 @@ export class VaultStore {
 			}
 			this.scheduleChange()
 		})
+		return ready
 	}
 
 	async close(): Promise<void> {

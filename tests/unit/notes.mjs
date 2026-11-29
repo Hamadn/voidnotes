@@ -8,7 +8,7 @@ import { check, summary } from '../helpers/check.mjs'
 import { fixtureDir } from '../helpers/paths.mjs'
 
 const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
-const { etagOf, newNoteId, noteIdForPath, scanVault, slugifyFilename, splitNote, uniqueWrite } = await loadModule('notes', 'src/main/notes.ts')
+const { etagOf, newNoteId, noteIdForPath, scanFull, scanVault, slugifyFilename, splitNote, uniqueWrite } = await loadModule('notes', 'src/main/notes.ts')
 const { parseCodeBlockInfo } = await loadModule('codeblock', 'src/shared/codeblock.ts')
 const { diffReplace, flipTask } = await loadModule('text', 'src/shared/text.ts')
 
@@ -53,6 +53,19 @@ check('tags parse from frontmatter without title', journal?.tags.join(',') === '
 check('title falls back to filename; status none', scratch?.title === 'scratch' && scratch?.status === 'none')
 check('updated falls back to mtime; created to birthtime', scratch?.updated === '2026-11-12' && scratch?.created === new Date().toISOString().slice(0,10), `${scratch?.created} / ${scratch?.updated}`)
 check('sorted by updated desc', notes[0]?.path === 'journals/day-one.md', `first=${notes[0]?.path}`)
+
+const errors = console.error
+console.error = () => {}
+try {
+	await writeFile(`${vault}/broken.md`, '---\ntitle: [unclosed\n---\nbody\n')
+	const indexed = await scanFull(vault)
+	check('a corrupt note does not break the index scan', indexed.some((entry) => entry.path === 'scratch.md'))
+	const listed = await scanVault(vault)
+	check('a corrupt note does not break the note list', listed.some((note) => note.path === 'scratch.md'))
+} finally {
+	console.error = errors
+	await rm(`${vault}/broken.md`)
+}
 check('legacy notes report a path-derived id', scratch?.id === noteIdForPath('scratch.md') && notes.every((n) => typeof n.id === 'string' && n.id.startsWith('path:')))
 check('etag is a sha256 of the raw file', scratch?.etag === etagOf(await readFile(`${vault}/scratch.md`, 'utf8')))
 check('fresh ids are namespaced and unique', newNoteId().startsWith('note:') && newNoteId() !== newNoteId())
