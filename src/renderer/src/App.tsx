@@ -144,7 +144,7 @@ function App(): React.JSX.Element {
 		: false
 	const readOnlyPath = readOnly ? selectedNote?.path ?? null : null
 
-	const { chooseVault, createNote, runOnPaths, togglePinned, moveNotes, trashNotes,
+	const { chooseVault, createNote, togglePinned, moveNotes, trashNotes, restoreNotes,
 		confirmEmptyTrash, openInWindow, duplicateSelected, commitRename, convertToPlan } = useNoteActions({
 		setVault, setContext, setSelectedPath, setSelectedRows, setPendingDelete,
 		setDraft, setError, setRenaming, context, draft, selectedNote, selectedPath,
@@ -232,7 +232,7 @@ function App(): React.JSX.Element {
 		commandsRef.current = buildCommands({
 		setPalette, setTemplateForCurrentNote, createNote, openInWindow, closeNote,
 		navigateHistory, viewMode, fail, selectedNote, readOnly, togglePinned,
-		selectedRows, trashNotes, context, runOnPaths, duplicateSelected,
+		selectedRows, trashNotes, restoreNotes, context, duplicateSelected,
 		setRenameDraft, setRenaming, convertToPlan, refresh, moveSelection,
 		editorApi, updateSettings, setDistractionFree, setShowInstructions,
 		chooseContext, confirmEmptyTrash, chooseVault, cycleAppearance,
@@ -401,7 +401,7 @@ function App(): React.JSX.Element {
 				closeNote={closeNote}
 				trashNotes={trashNotes}
 				context={context}
-				runOnPaths={runOnPaths}
+				restoreNotes={restoreNotes}
 				confirmEmptyTrash={confirmEmptyTrash}
 				showEditor={showEditor}
 				showPreview={showPreview}

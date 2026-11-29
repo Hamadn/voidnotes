@@ -54,8 +54,8 @@ export interface CommandDeps {
 	togglePinned: (paths: string[], pinned: boolean) => Promise<void>
 	selectedRows: Set<string>
 	trashNotes: (paths: string[]) => Promise<void>
+	restoreNotes: (paths: string[]) => Promise<void>
 	context: ListContext
-	runOnPaths: (action: (path: string) => Promise<unknown>, paths: string[]) => Promise<void>
 	duplicateSelected: () => void
 	setRenameDraft: (value: string) => void
 	setRenaming: (value: boolean) => void
@@ -82,7 +82,7 @@ export function buildCommands(d: CommandDeps): Command[] {
 	const {
 		setPalette, setTemplateForCurrentNote, createNote, openInWindow, closeNote,
 		navigateHistory, viewMode, fail, selectedNote, readOnly, togglePinned,
-		selectedRows, trashNotes, context, runOnPaths, duplicateSelected,
+		selectedRows, trashNotes, restoreNotes, context, duplicateSelected,
 		setRenameDraft, setRenaming, convertToPlan, refresh, moveSelection,
 		editorApi, updateSettings, setDistractionFree, setShowInstructions,
 		chooseContext, confirmEmptyTrash, chooseVault, cycleAppearance,
@@ -108,7 +108,7 @@ export function buildCommands(d: CommandDeps): Command[] {
 		} },
 		{ id: 'note:toggle-pin', title: selectedNote?.pinned ? 'Unpin note' : 'Pin note', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { if (selectedNote) void togglePinned([selectedNote.path], !selectedNote.pinned) } },
 		{ id: 'note:trash', title: 'Move note to trash', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { void trashNotes(selectedRows.size > 0 ? [...selectedRows] : [selectedNote?.path ?? '']) } },
-		{ id: 'note:restore', title: 'Restore note from trash', category: 'Note', when: (c) => c.hasNote && readOnly && context.kind === 'trash', run: () => { if (selectedNote) void runOnPaths((path) => window.voidnotes.notes.restore(path), [selectedNote.path]) } },
+		{ id: 'note:restore', title: 'Restore note from trash', category: 'Note', when: (c) => c.hasNote && readOnly && context.kind === 'trash', run: () => { if (selectedNote) void restoreNotes([selectedNote.path]) } },
 		{ id: 'note:duplicate', title: 'Duplicate note', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { void duplicateSelected() } },
 		{ id: 'note:rename', title: 'Rename note', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { setRenameDraft(selectedNote?.title ?? ''); setRenaming(true) } },
 		{ id: 'note:to-plan', title: 'Convert note to plankeeper plan…', category: 'Note', when: (c) => c.hasNote && !readOnly, run: () => { void convertToPlan() } },

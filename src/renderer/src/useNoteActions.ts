@@ -89,6 +89,28 @@ export function useNoteActions(d: NoteActionDeps) {
 		}
 	}
 
+	/**
+	 * Restoring changes the note's path, so the stale `.trash/...` selection
+	 * must move to the restored note — otherwise the viewer keeps trying to
+	 * read a file that no longer exists.
+	 */
+	async function restoreNotes(paths: string[]): Promise<void> {
+		if (paths.length === 0) return
+		try {
+			const restored: NoteMeta[] = []
+			for (const path of paths) restored.push(await window.voidnotes.notes.restore(path))
+			await refresh()
+			if (restored.length === 0) return
+			const first = restored[0]
+			if (!first) return
+			setContext(first.notebook ? { kind: 'notebook', path: first.notebook } : { kind: 'all' })
+			setSelectedPath(first.path)
+			setSelectedRows(new Set(restored.map((note) => note.path)))
+		} catch (err) {
+			setError(String(err))
+		}
+	}
+
 	async function togglePinned(paths: string[], pinned: boolean): Promise<void> {
 		await runOnPaths((path) => window.voidnotes.notes.setPinned(path, pinned), paths)
 	}
@@ -173,6 +195,6 @@ export function useNoteActions(d: NoteActionDeps) {
 
 	return {
 		chooseVault, createNote, runOnPaths, togglePinned, moveNotes, trashNotes,
-		confirmEmptyTrash, openInWindow, duplicateSelected, commitRename, convertToPlan
+		restoreNotes, confirmEmptyTrash, openInWindow, duplicateSelected, commitRename, convertToPlan
 	}
 }

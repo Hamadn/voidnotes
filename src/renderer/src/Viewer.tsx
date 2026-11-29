@@ -29,8 +29,8 @@ export interface ViewerProps {
 	openInWindow: (path?: string) => void
 	closeNote: () => void
 	trashNotes: (paths: string[]) => Promise<void>
+	restoreNotes: (paths: string[]) => Promise<void>
 	context: ListContext
-	runOnPaths: (action: (path: string) => Promise<unknown>, paths: string[]) => Promise<void>
 	confirmEmptyTrash: () => void
 	showEditor: boolean
 	showPreview: boolean
@@ -65,8 +65,8 @@ export interface ViewerProps {
 export function Viewer({
 	selectedNote, readOnly, readOnlyPath, readOnlyBody, liveBody, previewBody,
 	saving, renaming, renameDraft, setRenameDraft, setRenaming, commitRename,
-	duplicateSelected, togglePinned, openInWindow, closeNote, trashNotes, context,
-	runOnPaths, confirmEmptyTrash, showEditor, showPreview, showBlankSlate,
+	duplicateSelected, togglePinned, openInWindow, closeNote, trashNotes, restoreNotes, context,
+	confirmEmptyTrash, showEditor, showPreview, showBlankSlate,
 	setTemplateForCurrentNote, setPalette, setBlankSlateDismissedFor, editorVersion,
 	allTags, notebooks, editorPrefs, settings, showInstructions, refresh, setSaving, dirty, setDirty,
 	moveNotes, fail, setLiveBody, setBodyLoadedFor, editorApi, previewApi, notes,
@@ -108,7 +108,7 @@ export function Viewer({
 							)}
 							{context.kind === 'trash' && (
 								<>
-									<button type="button" onClick={() => void runOnPaths((p) => window.voidnotes.notes.restore(p), [selectedNote.path])}>Restore</button>
+									<button type="button" onClick={() => void restoreNotes([selectedNote.path])}>Restore</button>
 									<button type="button" className="row-trash" onClick={confirmEmptyTrash}>Delete forever</button>
 								</>
 							)}
