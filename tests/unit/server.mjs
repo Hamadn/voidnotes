@@ -63,6 +63,7 @@ async function call(path, options = {}) {
 		status: response.status,
 		data,
 		etag: response.headers.get('etag'),
+		apiVersion: response.headers.get('x-api-version'),
 		totalRows: response.headers.get('x-total-rows'),
 		cursor: response.headers.get('x-cursor')
 	}
@@ -70,7 +71,10 @@ async function call(path, options = {}) {
 
 console.log('server lifecycle and auth:')
 check('listener is running', server.running)
-check('root reports status', (await call('/')).data.ok === true)
+const root = await call('/')
+check('root reports status and API version', root.data.ok === true && root.data.apiVersion === 'v1' && root.apiVersion === 'v1')
+check('versioned root works', (await call('/v1/')).data.ok === true)
+check('versioned note routes work', (await call('/v1/notes?limit=1')).status === 200)
 check('missing credentials are rejected', (await call('/', { auth: false })).status === 401)
 check('wrong password is rejected', (await call('/', { headers: { authorization: `Basic ${Buffer.from('tester:wrong').toString('base64')}` } })).status === 401)
 check('wrong-length password is rejected', (await call('/', { headers: { authorization: `Basic ${Buffer.from('tester:secret-extra').toString('base64')}` } })).status === 401)

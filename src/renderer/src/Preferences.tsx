@@ -197,7 +197,7 @@ export function Preferences({
 								<input type="checkbox" checked={server.enabled ?? false} onChange={(event) => setServer({ enabled: event.target.checked })} />
 								Enable the local HTTP server
 							</label>
-							<label>Port <input type="number" min={1} max={65535} value={server.port ?? 19840} onChange={(event) => setServer({ port: Number(event.target.value) })} /></label>
+							<label>Port <input type="number" min={1} max={65535} value={server.port ?? 19841} onChange={(event) => setServer({ port: Number(event.target.value) })} /></label>
 							<label>Bind address <input value={server.bind ?? '127.0.0.1'} onChange={(event) => setServer({ bind: event.target.value })} /></label>
 							<label>Username <input value={server.username ?? ''} onChange={(event) => setServer({ username: event.target.value })} /></label>
 							<label>Password <input type="password" value={server.password ?? ''} onChange={(event) => setServer({ password: event.target.value })} /></label>

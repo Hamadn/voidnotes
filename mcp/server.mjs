@@ -4,7 +4,7 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 
-const configuredUrl = process.env['VOIDNOTES_SERVER_URL'] ?? 'http://127.0.0.1:19840'
+const configuredUrl = process.env['VOIDNOTES_SERVER_URL'] ?? 'http://127.0.0.1:19841/v1'
 let baseUrl
 try {
 	baseUrl = new URL(configuredUrl)
@@ -28,12 +28,14 @@ if (!config.username || !config.password) {
 	process.exit(1)
 }
 
+const versionPrefix = /^\/v1\/?$/.test(baseUrl.pathname) ? '/v1' : ''
+
 function noteUrl(path) {
 	return `/notes/${encodeURIComponent(path)}`
 }
 
 async function api(path, options = {}) {
-	const url = new URL(path, config.baseUrl)
+	const url = new URL(`${versionPrefix}${path}`, config.baseUrl)
 	for (const [key, value] of Object.entries(options.query ?? {})) {
 		if (value !== undefined && value !== null) url.searchParams.set(key, String(value))
 	}

@@ -6,8 +6,10 @@ import { NoteBatch, NotePath, TagColorSchema, TagName, parseFrontmatterPatch } f
 import type { VaultStore } from './vault'
 import { NOTE_STATUSES, type LocalServerSettings, type NoteMeta, type NoteQuery, type NoteQueryResult, type Settings } from '../shared/types'
 
-const DEFAULT_PORT = 19840
+// Not 19840: that is Inkdrop's default local-server port.
+const DEFAULT_PORT = 19841
 const DEFAULT_BIND = '127.0.0.1'
+const API_VERSION = 'v1'
 const MAX_BODY_BYTES = 1024 * 1024
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 
@@ -110,6 +112,7 @@ function send(res: ServerResponse, status: number, value: unknown, headers: Reco
 	res.writeHead(status, {
 		'content-type': 'application/json; charset=utf-8',
 		'cache-control': 'no-store',
+		'x-api-version': API_VERSION,
 		...headers
 	})
 	res.end(JSON.stringify(value))
@@ -308,10 +311,14 @@ export class LocalServer {
 
 		const method = req.method ?? 'GET'
 		const url = new URL(req.url ?? '/', 'http://localhost')
-		console.log(`[server] ${method} ${url.pathname}`)
+		// /v1/... is the versioned form; unprefixed routes remain as aliases.
+		const rawPath = url.pathname
+		const route = rawPath === `/${API_VERSION}` ? '/'
+			: rawPath.startsWith(`/${API_VERSION}/`) ? rawPath.slice(API_VERSION.length + 1) : rawPath
+		console.log(`[server] ${method} ${rawPath}`)
 
-		if (url.pathname === '/' && method === 'GET') {
-			send(res, 200, { name: 'voidnotes', version: '0.1.0', ok: true })
+		if (route === '/' && method === 'GET') {
+			send(res, 200, { name: 'voidnotes', version: '0.1.0', apiVersion: API_VERSION, ok: true })
 			return
 		}
 
@@ -321,83 +328,83 @@ export class LocalServer {
 			return
 		}
 
-		if (url.pathname === '/notes' && method === 'GET') {
+		if (route === '/notes' && method === 'GET') {
 			await this.listNotes(res, store, url.searchParams)
 			return
 		}
-		if (url.pathname === '/notes' && method === 'POST') {
+		if (route === '/notes' && method === 'POST') {
 			await this.createNote(req, res, store)
 			return
 		}
-		if (url.pathname === '/notes/query' && method === 'GET') {
+		if (route === '/notes/query' && method === 'GET') {
 			send(res, 200, await this.queryNotes(store, url.searchParams))
 			return
 		}
-		if (url.pathname === '/notes/count' && method === 'GET') {
+		if (route === '/notes/count' && method === 'GET') {
 			const result = await this.queryNotes(store, url.searchParams)
 			send(res, 200, { count: result.totalRows })
 			return
 		}
-		if (url.pathname === '/_changes' && method === 'GET') {
+		if (route === '/_changes' && method === 'GET') {
 			await this.changes(res, store, url.searchParams)
 			return
 		}
-		if (url.pathname === '/notes/batch' && method === 'POST') {
+		if (route === '/notes/batch' && method === 'POST') {
 			await this.batchNotes(req, res, store)
 			return
 		}
-		if (url.pathname.startsWith('/note-actions/') && method === 'POST') {
-			await this.noteAction(req, res, store, url.pathname.slice('/note-actions/'.length))
+		if (route.startsWith('/note-actions/') && method === 'POST') {
+			await this.noteAction(req, res, store, route.slice('/note-actions/'.length))
 			return
 		}
-		if (url.pathname.startsWith('/notes/')) {
-			await this.noteRoute(req, res, store, url.pathname.slice('/notes/'.length))
+		if (route.startsWith('/notes/')) {
+			await this.noteRoute(req, res, store, route.slice('/notes/'.length))
 			return
 		}
 
-		if (url.pathname === '/notebooks' && method === 'GET') {
+		if (route === '/notebooks' && method === 'GET') {
 			const fromNotes = (await store.list()).map((note) => note.notebook)
 			const names = [...new Set([...fromNotes, ...(await store.listNotebooks())])].sort()
 			send(res, 200, names)
 			return
 		}
-		if (url.pathname === '/notebooks' && method === 'POST') {
+		if (route === '/notebooks' && method === 'POST') {
 			await this.createNotebook(req, res, store)
 			return
 		}
-		if (url.pathname.startsWith('/notebooks/')) {
-			await this.notebookRoute(req, res, store, url.pathname.slice('/notebooks/'.length), method)
+		if (route.startsWith('/notebooks/')) {
+			await this.notebookRoute(req, res, store, route.slice('/notebooks/'.length), method)
 			return
 		}
 
-		if (url.pathname === '/tags' && method === 'GET') {
+		if (route === '/tags' && method === 'GET') {
 			const used = (await store.list()).flatMap((note) => note.tags)
 			const registered = Object.keys(await store.readMeta('tags'))
 			send(res, 200, [...new Set([...used, ...registered])].sort())
 			return
 		}
-		if (url.pathname === '/tags' && method === 'POST') {
+		if (route === '/tags' && method === 'POST') {
 			await this.createTag(req, res, store)
 			return
 		}
-		if (url.pathname.startsWith('/tags/')) {
-			await this.tagRoute(req, res, store, url.pathname.slice('/tags/'.length), method)
+		if (route.startsWith('/tags/')) {
+			await this.tagRoute(req, res, store, route.slice('/tags/'.length), method)
 			return
 		}
 
-		if (url.pathname === '/trash' && method === 'GET') {
+		if (route === '/trash' && method === 'GET') {
 			send(res, 200, await store.listTrash())
 			return
 		}
-		if (url.pathname === '/trash' && method === 'DELETE') {
+		if (route === '/trash' && method === 'DELETE') {
 			send(res, 200, { ok: true, deleted: await store.emptyTrash() })
 			return
 		}
-		if (url.pathname.startsWith('/trash/')) {
-			await this.trashRoute(res, store, url.pathname.slice('/trash/'.length), method)
+		if (route.startsWith('/trash/')) {
+			await this.trashRoute(res, store, route.slice('/trash/'.length), method)
 			return
 		}
-		if (url.pathname === '/templates' && method === 'GET') {
+		if (route === '/templates' && method === 'GET') {
 			send(res, 200, await store.listTemplates())
 			return
 		}

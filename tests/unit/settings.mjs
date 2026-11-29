@@ -1,11 +1,11 @@
 // Settings file is private: it can hold the local server password.
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
 
-const { loadSettings, mergeSettings, saveSettings } = await loadModule('settings', 'src/main/settings.ts')
+const { configureSettingsCodec, loadSettings, mergeSettings, saveSettings } = await loadModule('settings', 'src/main/settings.ts')
 const dir = await mkdtemp(join(tmpdir(), 'vn-settings-'))
 const file = join(dir, 'settings.json')
 
@@ -15,6 +15,18 @@ check('settings are written 0600', mode === 0o600, mode.toString(8))
 check('settings round-trip', loadSettings(file).viewMode === 'split')
 saveSettings(file, { viewMode: 'edit' })
 check('rewriting keeps 0600', ((await stat(file)).mode & 0o777) === 0o600)
+
+console.log('\ncredential codec:')
+configureSettingsCodec({
+	encrypt: (value) => `enc:${Buffer.from(value).toString('base64')}`,
+	decrypt: (value) => value.startsWith('enc:') ? Buffer.from(value.slice(4), 'base64').toString('utf8') : value
+})
+saveSettings(file, { viewMode: 'split', localServer: { username: 'tester', password: 'secret' } })
+const stored = await readFile(file, 'utf8')
+check('password is encrypted on disk', stored.includes('enc:') && !stored.includes('secret'))
+check('password decrypts on load', loadSettings(file).localServer.password === 'secret')
+configureSettingsCodec({})
+check('plaintext credentials still load without a codec', loadSettings(file).localServer.password.startsWith('enc:'))
 
 console.log('\nvalidation:')
 const logged = []

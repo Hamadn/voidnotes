@@ -205,6 +205,23 @@ try {
 		name: 'voidnotes_delete_notebook', arguments: { path: 'work/mcp-book' }
 	}))
 	check('delete notebook tool works', deletedBook.path === 'work/mcp-book')
+
+	const v1Transport = new StdioClientTransport({
+		command: process.execPath,
+		args: [join(root, 'mcp', 'server.mjs')],
+		cwd: root,
+		env: {
+			...process.env,
+			VOIDNOTES_SERVER_URL: `${base}/v1`,
+			VOIDNOTES_USERNAME: 'mcp',
+			VOIDNOTES_PASSWORD: 'secret'
+		}
+	})
+	const v1Client = new Client({ name: 'voidnotes-v1-tests', version: '1.0.0' })
+	await v1Client.connect(v1Transport)
+	const v1List = payload(await v1Client.callTool({ name: 'voidnotes_list_notes', arguments: { limit: 1 } }))
+	check('MCP works against a /v1 base URL', Array.isArray(v1List) && v1List.length > 0)
+	await v1Client.close()
 } finally {
 	await client?.close().catch(() => {})
 	await app.close()

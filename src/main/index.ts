@@ -1,8 +1,8 @@
-import { app, BrowserWindow, session, shell } from 'electron'
+import { app, BrowserWindow, safeStorage, session, shell } from 'electron'
 import { join } from 'path'
 import { registerIpc } from './ipc'
 import { isAppUrl } from './app-url'
-import { loadSettings, saveSettings } from './settings'
+import { configureSettingsCodec, loadSettings, saveSettings } from './settings'
 import { setMermaidProvider } from '../shared/mermaid'
 import { nodeMermaid } from './mermaid-node'
 import type { Settings, WindowOptions, WindowState } from '../shared/types'
@@ -16,6 +16,19 @@ let nextSlot = 1
 
 // Main-process exports render Mermaid against a restricted, one-off DOM.
 setMermaidProvider(nodeMermaid)
+
+// Keep the local server credential out of the plaintext settings file when
+// the OS can provide an encryption key. Tests inject their own codec instead.
+if (safeStorage.isEncryptionAvailable()) {
+	configureSettingsCodec({
+		encrypt: (value) => `enc:${safeStorage.encryptString(value).toString('base64')}`,
+		decrypt: (value) => value.startsWith('enc:')
+			? safeStorage.decryptString(Buffer.from(value.slice(4), 'base64'))
+			: value
+	})
+} else {
+	console.warn('[settings] OS encryption unavailable; local server password is stored in plaintext')
+}
 
 // A forgotten .catch() in a watcher or IPC callback must not take down the app.
 process.on('unhandledRejection', (reason) => {

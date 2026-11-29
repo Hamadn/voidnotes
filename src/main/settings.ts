@@ -6,6 +6,23 @@ import type { Settings } from '../shared/types'
 
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
 
+/** Injected by the Electron main process so this module stays testable in Node. */
+interface SettingsCodec {
+	encrypt?: (value: string) => string
+	decrypt?: (value: string) => string
+}
+let codec: SettingsCodec = {}
+
+export function configureSettingsCodec(next: SettingsCodec): void {
+	codec = next
+}
+
+function withSecrets(settings: Settings, transform: (value: string) => string): Settings {
+	const server = settings.localServer
+	if (!server?.password) return settings
+	return { ...settings, localServer: { ...server, password: transform(server.password) } }
+}
+
 /**
  * App settings as a plain JSON file under Electron's userData dir.
  * The file path is injected so this module stays free of Electron imports.
@@ -37,7 +54,9 @@ export function loadSettings(file: string): Settings {
 			console.error(`[settings] ignoring invalid ${key} in ${file}`, result.error)
 		}
 	}
-	return out as Settings
+	return codec.decrypt
+		? withSecrets(out as Settings, codec.decrypt)
+		: (out as Settings)
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -60,7 +79,8 @@ export function mergeSettings(base: Settings, patch: Settings): Settings {
 
 export function saveSettings(file: string, settings: Settings): void {
 	mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-	atomicWriteSync(file, JSON.stringify(settings, null, '\t') + '\n')
+	const stored = codec.encrypt ? withSecrets(settings, codec.encrypt) : settings
+	atomicWriteSync(file, JSON.stringify(stored, null, '\t') + '\n')
 	// The mode option only applies when creating the file.
 	chmodSync(file, 0o600)
 }

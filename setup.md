@@ -118,6 +118,13 @@ with optional `include_docs` — its checkpoint resets when a vault is reopened.
 The MCP equivalents are `voidnotes_query_notes`, `voidnotes_count_notes` and
 `voidnotes_changes`.
 
+The default port is **19841** (19840 is Inkdrop's default). Every route is
+available both unprefixed and under `/v1`, and responses carry
+`X-API-Version: v1`; the MCP server defaults to `http://127.0.0.1:19841/v1`.
+The local-server password is encrypted with Electron's OS-backed `safeStorage`
+before being written to `settings.json` — if no OS key is available, the app
+logs a warning and falls back to a plaintext file with `0600` permissions.
+
 ## Project layout
 
 | Path | Contents |
