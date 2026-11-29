@@ -17,7 +17,7 @@ check('first instance has one window', before === 1)
 
 const entry = join(root, 'out', 'main', 'index.js')
 const args = [entry, `--user-data-dir=${app.userData}`, '--no-sandbox', '--disable-gpu']
-const useXvfb = !process.env.DISPLAY
+const useXvfb = process.platform === 'linux' && !process.env.DISPLAY
 const command = useXvfb ? 'xvfb-run' : electron
 const commandArgs = useXvfb
 	? ['-a', '-s', '-screen 0 1280x900x24', electron, ...args, '--ozone-platform=x11']
