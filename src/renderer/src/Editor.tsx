@@ -27,6 +27,7 @@ import { findImages } from './inline-images'
 import { runTableCommand, tableExtensions } from './table'
 
 const SAVE_DEBOUNCE_MS = 400
+const DRAFT_DEBOUNCE_MS = 150
 
 const editorTheme = EditorView.theme({
 	'&': { backgroundColor: 'transparent', color: 'var(--vn-text-primary)', height: '100%' },
@@ -375,6 +376,7 @@ export function Editor({
 	const dirtyRef = useRef(false)
 	const externalRef = useRef(false)
 	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const pathRef = useRef(path)
 	const saveRef = useRef<() => Promise<void>>(async () => {})
 	const flushRef = useRef<() => Promise<void>>(async () => {})
@@ -522,6 +524,16 @@ export function Editor({
 						setDocText(update.state.doc.toString())
 						if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
 						saveTimerRef.current = setTimeout(() => void flushRef.current(), SAVE_DEBOUNCE_MS)
+				// Journal the buffer before the save debounce so a renderer kill
+				// cannot lose the last keystrokes. Capture the path now: switching
+				// notes before the timer fires must not mislabel the draft.
+				const notePath = pathRef.current
+				const draftBody = update.state.doc.toString()
+				if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
+				draftTimerRef.current = setTimeout(() => {
+					void window.voidnotes.drafts.save(notePath, draftBody)
+						.catch((err) => handlersRef.current.onError(String(err)))
+				}, DRAFT_DEBOUNCE_MS)
 					})
 				]
 			})
@@ -531,6 +543,7 @@ export function Editor({
 		return () => {
 			unmountingRef.current = true
 			if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+			if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
 			if (dirtyRef.current) void flushRef.current()
 			view.destroy()
 			viewRef.current = null
@@ -558,6 +571,10 @@ export function Editor({
 					return
 				}
 				await window.voidnotes.notes.write(pathRef.current, current)
+				// The saved body is durable now; any earlier crash draft is stale.
+				await window.voidnotes.drafts.clear(pathRef.current).catch((err: unknown) => {
+					handlersRef.current.onError(String(err))
+				})
 				baseBodyRef.current = current
 				dirtyRef.current = false
 				handlersRef.current.onDirtyChange(false)

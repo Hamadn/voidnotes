@@ -1006,8 +1006,12 @@ button:focus-visible {
 	max-width: 24rem;
 	padding: 1rem 1.2rem;
 }
-.confirm-dialog p {
+.confirm-dialog p,
+.confirm-dialog ul {
 	margin: 0 0 1rem;
+}
+.confirm-dialog ul {
+	padding-left: 1.2rem;
 }
 .undo-toast {
 	position: fixed;

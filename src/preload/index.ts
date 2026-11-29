@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { isInvokeChannel, type EventChannel, type InvokeChannel } from '../shared/channels'
 import type { Keymap } from '../shared/keymap'
-import type { HistoryStatus, NoteContent, NoteMeta, PackageContributions, PackageInfo, RegistryTheme, Revision, SavedImage, Settings, WindowOptions } from '../shared/types'
+import type { DraftInfo, HistoryStatus, NoteContent, NoteMeta, PackageContributions, PackageInfo, RegistryTheme, Revision, SavedImage, Settings, WindowOptions } from '../shared/types'
 
 /** Window slots and the app version are passed as CLI arguments so a second window can open a note. */
 function argumentValue(name: string): string {
@@ -160,6 +160,12 @@ const api = {
 			ipcRenderer.on('vault:changed' satisfies EventChannel, listener)
 			return () => ipcRenderer.removeListener('vault:changed' satisfies EventChannel, listener)
 		}
+	},
+	drafts: {
+		save: (relPath: string, body: string): Promise<void> => invoke('drafts:save', relPath, body),
+		list: (): Promise<DraftInfo[]> => invoke('drafts:list'),
+		read: (relPath: string): Promise<string> => invoke('drafts:read', relPath),
+		clear: (relPath: string): Promise<void> => invoke('drafts:clear', relPath)
 	}
 }
 

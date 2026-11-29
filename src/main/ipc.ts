@@ -12,6 +12,7 @@ import { splitNote } from './notes'
 import { PackageStore } from './packages'
 import { ThemeCatalog } from './theme-catalog'
 import { LocalServer } from './server'
+import { DraftJournal } from './journal'
 import { isAppSender } from './app-url'
 import { IPC_INVOKE_CHANNELS, isEventChannel } from '../shared/channels'
 import { DirectoryCapabilities } from './capabilities'
@@ -57,6 +58,7 @@ export function registerIpc(
 	const themeCatalog = new ThemeCatalog(packages)
 	const localServer = new LocalServer(() => store, app.getVersion())
 	const projectDirs = new DirectoryCapabilities()
+	const drafts = new DraftJournal(join(dirname(settingsFile), 'drafts'))
 	const eachWindow = (action: (win: BrowserWindow) => void): void => {
 		for (const win of BrowserWindow.getAllWindows()) {
 			if (!win.isDestroyed()) action(win)
@@ -349,6 +351,13 @@ export function registerIpc(
 	secureHandle('history:snapshot', (_e, message?: string) =>
 		history().snapshot(message === undefined ? undefined : asString(message))
 	)
+
+	secureHandle('drafts:save', (_e, relPath: unknown, body: unknown) =>
+		drafts.save(NotePath.parse(relPath), asString(body))
+	)
+	secureHandle('drafts:list', () => drafts.list())
+	secureHandle('drafts:read', (_e, relPath: unknown) => drafts.read(NotePath.parse(relPath)))
+	secureHandle('drafts:clear', (_e, relPath: unknown) => drafts.clear(NotePath.parse(relPath)))
 
 	// Fail fast on drift between the shared contract and what main registered.
 	const missing = IPC_INVOKE_CHANNELS.filter((channel) => !registeredChannels.has(channel))

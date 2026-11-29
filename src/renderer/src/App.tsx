@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ListContext, NoteMeta, SortOrder, ViewMode } from '../../shared/types'
+import type { DraftInfo, ListContext, NoteMeta, SortOrder, ViewMode } from '../../shared/types'
 import { DEFAULT_EDITOR_PREFERENCES } from '../../shared/types'
 import { resolveCommand, strokeFromEvent } from '../../shared/keymap'
 import {
@@ -34,6 +34,7 @@ function App(): React.JSX.Element {
 	const [saving, setSaving] = useState(false)
 	const [pendingDelete, setPendingDelete] = useState<{ message: string; action: () => void; label?: string } | null>(null)
 	const [undo, setUndo] = useState<{ message: string; action: () => void } | null>(null)
+	const [drafts, setDrafts] = useState<DraftInfo[]>([])
 	const commandsRef = useRef<Command[]>([])
 	const [draft, setDraft] = useState('')
 	const [context, setContext] = useState<ListContext>({ kind: 'all' })
@@ -86,6 +87,40 @@ function App(): React.JSX.Element {
 	const viewMode: ViewMode = settings.viewMode ?? 'split'
 
 	const { vault, vaultLoading, setVault, notes, trashed, templates, tagColors, notebookIcons, refresh, setTagColor, setNotebookIcon } = useVault(fail)
+
+	// Crash-recovery drafts are written by the editor before its save debounce.
+	// Offer them once at startup, before any editor mounts and can overwrite them.
+	useEffect(() => {
+		void window.voidnotes.drafts.list().then(setDrafts).catch((err) => fail(String(err)))
+	}, [fail])
+
+	async function restoreDrafts(): Promise<void> {
+		try {
+			for (const draft of drafts) {
+				const body = await window.voidnotes.drafts.read(draft.path)
+				await window.voidnotes.notes.write(draft.path, body)
+				await window.voidnotes.drafts.clear(draft.path)
+			}
+			const first = drafts[0]
+			setDrafts([])
+			await refresh()
+			if (first) {
+				setSelectedPath(first.path)
+				setSelectedRows(new Set([first.path]))
+			}
+		} catch (err) {
+			fail(String(err))
+		}
+	}
+
+	async function discardDrafts(): Promise<void> {
+		try {
+			for (const draft of drafts) await window.voidnotes.drafts.clear(draft.path)
+			setDrafts([])
+		} catch (err) {
+			fail(String(err))
+		}
+	}
 	const { selectedPath, setSelectedPath, selectedRows, setSelectedRows, navigateHistory, seedHistory, chooseContext, closeNote, openNote, moveSelection, selectRow } = useSelection({ setContext, setQuery, displayRef })
 	const { packages, packageList, registryThemes, serverError, effectiveKeymap } = useIntegrations(fail)
 
@@ -477,6 +512,9 @@ function App(): React.JSX.Element {
 				setPendingDelete={setPendingDelete}
 				undo={undo}
 				setUndo={setUndo}
+				drafts={drafts}
+				onRestoreDrafts={() => void restoreDrafts()}
+				onDiscardDrafts={() => void discardDrafts()}
 			/>
 		</main>
 	)

@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { t } from '../../shared/i18n'
 import { recentCommands } from './commands'
-import type { ListContext, NoteMeta, PackageInfo, RegistryTheme, Settings } from '../../shared/types'
+import type { DraftInfo, ListContext, NoteMeta, PackageInfo, RegistryTheme, Settings } from '../../shared/types'
 import { HistoryPanel } from './HistoryPanel'
 import { Palette, type PaletteItem, type PaletteMode } from './Palette'
 import { Preferences } from './Preferences'
@@ -55,6 +55,9 @@ export interface DialogsProps {
 	setPendingDelete: (value: { message: string; action: () => void; label?: string } | null) => void
 	undo: { message: string; action: () => void } | null
 	setUndo: (value: { message: string; action: () => void } | null) => void
+	drafts: DraftInfo[]
+	onRestoreDrafts: () => void
+	onDiscardDrafts: () => void
 }
 
 export function Dialogs({
@@ -64,7 +67,7 @@ export function Dialogs({
 	preferencesOpen, settings, paths, allTags, notebooks, tagColors, notebookIcons,
 	serverError, packageList, registryThemes, updateSettings, resetSettings,
 	setTagColor, setNotebookIcon, setPreferencesOpen, pendingDelete, setPendingDelete,
-	undo, setUndo
+	undo, setUndo, drafts, onRestoreDrafts, onDiscardDrafts
 }: DialogsProps): React.JSX.Element {
 	const templateRef = useRef<HTMLDivElement | null>(null)
 	const confirmRef = useRef<HTMLDivElement | null>(null)
@@ -192,6 +195,19 @@ export function Dialogs({
 					onNotebookIcon={setNotebookIcon}
 					onClose={() => setPreferencesOpen(false)}
 				/>
+			)}
+			{drafts.length > 0 && (
+				<div className="modal-backdrop">
+					<div className="confirm-dialog" role="alertdialog" aria-modal="true" aria-label={t('drafts.restore.title')}>
+						<h2>{t('drafts.restore.title')}</h2>
+						<p>{t('drafts.restore.message', { count: drafts.length })}</p>
+						<ul>{drafts.map((draft) => <li key={draft.path}>{draft.path}</li>)}</ul>
+						<div className="dialog-actions">
+							<button type="button" onClick={onDiscardDrafts}>{t('drafts.discard')}</button>
+							<button type="button" autoFocus onClick={onRestoreDrafts}>{t('drafts.restore.button')}</button>
+						</div>
+					</div>
+				</div>
 			)}
 			{undo && (
 				<div className="undo-toast" role="status">
