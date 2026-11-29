@@ -6,6 +6,7 @@ import { atomicWrite, isNotFound, rejectSymlinks } from './fs'
 import { SearchIndex } from './search-index'
 import {
 	applyFrontmatter,
+	byUpdatedDesc,
 	buildNoteMeta,
 	ensureNoteId,
 	newNoteId,
@@ -164,9 +165,18 @@ export class VaultStore {
 	async search(query: string): Promise<NoteMeta[]> {
 		const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
 		if (terms.length === 0) return []
-		const hits = this.index.matching(terms)
-		const notes = [...(await this.list()), ...(await this.listTrash())]
-		return notes.filter((note) => hits.has(note.path))
+		// Build metadata only for matches: a full list() would re-read and parse
+		// every note in the vault on each keystroke of global search.
+		const hits = [...this.index.matching(terms)]
+		const found = await Promise.all(hits.map(async (path) => {
+			try {
+				return await this.metaFor(path)
+			} catch (err) {
+				if (!isNotFound(err)) console.error(`[vault] cannot index search hit ${path}`, err)
+				return null
+			}
+		}))
+		return found.filter((note): note is NoteMeta => note !== null).sort(byUpdatedDesc)
 	}
 
 	async read(relPath: string): Promise<string> {

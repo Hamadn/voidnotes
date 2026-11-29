@@ -246,6 +246,12 @@ check(
 	`size=${store.selfWrites.size}`
 )
 
+console.log('\nsearch isolation:')
+const list = store.list.bind(store)
+store.list = async () => { throw new Error('search must not rescan the vault') }
+check('search builds metadata from hits only', (await store.search('pangolin')).length === 1)
+store.list = list
+
 await store.close()
 
 console.log('\nclose lifecycle:')
