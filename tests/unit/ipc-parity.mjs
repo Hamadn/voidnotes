@@ -66,6 +66,8 @@ check('preload invokes exactly the shared invoke channels', same(invoked, new Se
 check('sent events match the shared event list', same(sent, new Set(IPC_EVENTS)))
 check('renderer listeners match the shared event list', same(listened, new Set(IPC_EVENTS)))
 check('preload validates channels before invoking', preload.includes('isInvokeChannel(channel)'))
+check('preload constrains channels at compile time',
+	/invoke<T>\(\s*channel:\s*InvokeChannel/.test(preload) && preload.includes('satisfies EventChannel'))
 check('main validates events before sending', ipc.includes('isEventChannel(channel)'))
 check('notes:setPinned is wired end to end', handled.has('notes:setPinned') && invoked.has('notes:setPinned'))
 
