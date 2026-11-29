@@ -172,7 +172,10 @@ export class LocalServer {
 	/** Per-note gates: a check-then-write with If-Match must not interleave. */
 	private noteLocks = new Map<string, Promise<void>>()
 
-	constructor(private getStore: () => VaultStore | null) {}
+	constructor(
+		private getStore: () => VaultStore | null,
+		private version = '0.1.0'
+	) {}
 
 	/** True while the listener is active. */
 	get running(): boolean {
@@ -318,7 +321,7 @@ export class LocalServer {
 		console.log(`[server] ${method} ${rawPath}`)
 
 		if (route === '/' && method === 'GET') {
-			send(res, 200, { name: 'voidnotes', version: '0.1.0', apiVersion: API_VERSION, ok: true })
+			send(res, 200, { name: 'voidnotes', version: this.version, apiVersion: API_VERSION, ok: true })
 			return
 		}
 

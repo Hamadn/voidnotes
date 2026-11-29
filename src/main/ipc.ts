@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
 import { VaultStore } from './vault'
 import { HistoryStore } from './history'
 import { ImageStore, mimeForExtension } from './images'
@@ -55,7 +55,7 @@ export function registerIpc(
 	void keymaps.open().catch((err: unknown) => console.error('[keymap] open failed', err))
 	const packages = new PackageStore(join(dirname(settingsFile), 'packages'), settingsFile)
 	const themeCatalog = new ThemeCatalog(packages)
-	const localServer = new LocalServer(() => store)
+	const localServer = new LocalServer(() => store, app.getVersion())
 	const projectDirs = new DirectoryCapabilities()
 	const eachWindow = (action: (win: BrowserWindow) => void): void => {
 		for (const win of BrowserWindow.getAllWindows()) {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, net, protocol, safeStorage, session, shell } from 'electron'
+import { app, BrowserWindow, Menu, net, protocol, safeStorage, session, shell } from 'electron'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { registerIpc } from './ipc'
@@ -15,6 +15,9 @@ const windows = new Map<number, BrowserWindow>()
 const geometryTimers = new Map<number, ReturnType<typeof setTimeout>>()
 let mainWindowId: number | null = null
 let nextSlot = 1
+
+// The app has no native menu; skip building one before ready (startup cost).
+Menu.setApplicationMenu(null)
 
 // Must be declared before app ready so pages get normal URL semantics.
 protocol.registerSchemesAsPrivileged([
