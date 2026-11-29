@@ -70,6 +70,19 @@ function wrapped(handler) {
 	}
 }
 
+const queryArgs = {
+	keyword: z.string().optional(),
+	notebook: z.string().optional(),
+	tag: z.string().optional(),
+	status: z.string().optional(),
+	includeChildren: z.boolean().optional(),
+	pinnedFirst: z.boolean().optional(),
+	sort: z.enum(['updatedAt', 'createdAt', 'title', 'tagCount']).optional(),
+	descending: z.boolean().optional(),
+	limit: z.number().int().min(1).optional(),
+	skip: z.number().int().min(0).optional()
+}
+
 const server = new McpServer({ name: 'voidnotes', version: '0.1.0' })
 
 server.registerResource(
@@ -94,14 +107,33 @@ server.registerResource(
 server.tool(
 	'voidnotes_list_notes',
 	'List notes with optional search and paging; bodies are short excerpts.',
-	{
-		keyword: z.string().optional(),
-		sort: z.enum(['updatedAt', 'createdAt', 'title']).optional(),
-		descending: z.boolean().optional(),
-		limit: z.number().int().min(1).optional(),
-		skip: z.number().int().min(0).optional()
-	},
+	queryArgs,
 	wrapped(async (args) => result((await api('/notes', { query: args })).data))
+)
+
+server.tool(
+	'voidnotes_query_notes',
+	'Query notes with filters and paging; returns rows plus totalRows and a next-page cursor.',
+	queryArgs,
+	wrapped(async (args) => result((await api('/notes/query', { query: args })).data))
+)
+
+server.tool(
+	'voidnotes_count_notes',
+	'Count notes matching the same filters as list_notes.',
+	queryArgs,
+	wrapped(async (args) => result((await api('/notes/count', { query: args })).data))
+)
+
+server.tool(
+	'voidnotes_changes',
+	'Read the session change feed: seq-ordered note and vault changes since a checkpoint.',
+	{
+		since: z.number().int().min(0).optional(),
+		limit: z.number().int().min(1).max(500).optional(),
+		include_docs: z.boolean().optional()
+	},
+	wrapped(async (args) => result((await api('/_changes', { query: args })).data))
 )
 
 server.tool(

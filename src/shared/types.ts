@@ -82,6 +82,35 @@ export interface NoteMeta {
 	updated: string
 }
 
+/** One entry in the vault's session-scoped change feed. */
+export interface ChangeRecord {
+	seq: number
+	id: string
+	path: string
+	kind: 'note' | 'trash' | 'notebook' | 'tags'
+	deleted?: boolean
+}
+
+export interface NoteQuery {
+	keyword: string
+	notebooks: string[]
+	tags: string[]
+	statuses: NoteStatus[]
+	includeChildren: boolean
+	pinnedFirst: boolean
+	sort: 'updatedAt' | 'createdAt' | 'title' | 'tagCount'
+	descending: boolean
+	limit: number | null
+	skip: number
+}
+
+export interface NoteQueryResult {
+	query: NoteQuery
+	totalRows: number
+	cursor: { skip: number; limit: number | null } | null
+	rows: NoteMeta[]
+}
+
 /** Which slice of the vault the note list is showing. */
 export type ListContext =
 	| { kind: 'all' }

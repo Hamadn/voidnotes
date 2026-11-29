@@ -9,6 +9,7 @@ import {
 	buildNoteMeta,
 	ensureNoteId,
 	newNoteId,
+	noteIdForPath,
 	scanDirectory,
 	scanNotebooks,
 	scanVault,
@@ -17,7 +18,7 @@ import {
 	uniqueWrite,
 	withNoteId
 } from './notes'
-import type { NoteMeta } from '../shared/types'
+import type { ChangeRecord, NoteMeta } from '../shared/types'
 
 const SELF_WRITE_WINDOW_MS = 2000
 const CHANGE_DEBOUNCE_MS = 150
@@ -36,6 +37,9 @@ export class VaultStore {
 	private debounce: ReturnType<typeof setTimeout> | null = null
 	/** The only state kept purely in memory, rebuilt from disk on open. */
 	private index = new SearchIndex()
+	/** Session-scoped change feed; `seq` restarts when the app opens a vault. */
+	private sequence = 0
+	private changeLog: ChangeRecord[] = []
 
 	constructor(
 		root: string,
@@ -48,7 +52,36 @@ export class VaultStore {
 		return this.root
 	}
 
+	get lastSeq(): number {
+		return this.sequence
+	}
+
+	/** Changes after `since`, oldest first. The feed is session-scoped. */
+	getChanges(since = 0, limit = 50): ChangeRecord[] {
+		return this.changeLog.filter((change) => change.seq > since).slice(0, limit)
+	}
+
+	private recordChange(
+		note: NoteMeta | string,
+		kind: ChangeRecord['kind'] = 'note',
+		deleted = false
+	): void {
+		const path = typeof note === 'string' ? note : note.path
+		const id = typeof note === 'string' ? noteIdForPath(path) : note.id
+		this.sequence += 1
+		this.changeLog.push({ seq: this.sequence, id, path, kind, ...(deleted ? { deleted: true } : {}) })
+		if (this.changeLog.length > 500) this.changeLog.shift()
+	}
+
+	private async finish(relPath: string): Promise<NoteMeta> {
+		const meta = await this.metaFor(relPath)
+		this.recordChange(meta)
+		return meta
+	}
+
 	open(): void {
+		this.sequence = 0
+		this.changeLog = []
 		void this.rebuildIndex().catch((err: unknown) => console.error('[vault] index rebuild failed', err))
 		this.watcher = watch(this.root, {
 			ignoreInitial: true,
@@ -152,7 +185,9 @@ export class VaultStore {
 		this.markSelfWrite(abs)
 		await atomicWrite(abs, matter.stringify(body, frontmatter), 'utf8')
 		await this.reindexPath(relPath)
-		return this.metaFor(relPath)
+		const saved = await this.metaFor(relPath)
+		this.recordChange(saved)
+		return saved
 	}
 
 	/** Replace a file's raw contents (used by history restore), keeping the index fresh. */
@@ -161,7 +196,9 @@ export class VaultStore {
 		this.markSelfWrite(abs)
 		await atomicWrite(abs, raw, 'utf8')
 		await this.reindexPath(relPath)
-		return this.metaFor(relPath)
+		const saved = await this.metaFor(relPath)
+		this.recordChange(saved)
+		return saved
 	}
 
 	/** Create a note in `notebook` (relative dir, '' = vault root). */
@@ -180,8 +217,11 @@ export class VaultStore {
 		// Exclusive creation avoids two concurrent creates choosing one path.
 		// Claim the path before writing so the watcher never reports it as external.
 		const abs = await uniqueWrite(dir, slugifyFilename(title), body, (candidate) => this.markSelfWrite(candidate))
-		await this.reindexPath(this.rel(abs))
-		return this.metaFor(this.rel(abs))
+		const created = this.rel(abs)
+		await this.reindexPath(created)
+		const meta = await this.metaFor(created)
+		this.recordChange(meta)
+		return meta
 	}
 
 	/** Merge fields into frontmatter; `undefined` removes a field. */
@@ -193,7 +233,7 @@ export class VaultStore {
 		this.markSelfWrite(abs)
 		await atomicWrite(abs, merged, 'utf8')
 		await this.reindexPath(relPath)
-		return this.metaFor(relPath)
+		return this.finish(relPath)
 	}
 
 	/** Change the title field and the file name together. */
@@ -214,7 +254,7 @@ export class VaultStore {
 		await atomicWrite(to, merged, 'utf8')
 		this.index.remove(relPath)
 		await this.reindexPath(next)
-		return this.metaFor(next)
+		return this.finish(next)
 	}
 
 	/** Copy a note beside itself with a distinct title and filename. */
@@ -230,7 +270,7 @@ export class VaultStore {
 		)
 		const next = this.rel(to)
 		await this.reindexPath(next)
-		return this.metaFor(next)
+		return this.finish(next)
 	}
 
 	/** Move a note into the vault's `.trash/`, remembering where it came from. */
@@ -254,7 +294,9 @@ export class VaultStore {
 			throw err
 		}
 		this.index.remove(relPath)
-		await this.reindexPath(this.rel(dest))
+		const trashedPath = this.rel(dest)
+		await this.reindexPath(trashedPath)
+		this.recordChange(await this.metaFor(trashedPath), 'trash')
 	}
 
 	/** Restore one trashed note to the notebook it came from. */
@@ -286,7 +328,7 @@ export class VaultStore {
 		this.index.remove(relPath)
 		const next = this.rel(to)
 		await this.reindexPath(next)
-		return this.metaFor(next)
+		return this.finish(next)
 	}
 
 	/** Permanently delete one note from `.trash/`. */
@@ -296,6 +338,7 @@ export class VaultStore {
 		this.markSelfWrite(abs)
 		await rm(abs)
 		this.index.remove(relPath)
+		this.recordChange(relPath, 'trash', true)
 	}
 
 	/** Delete every note in `.trash/` — not just hide them. */
@@ -310,8 +353,10 @@ export class VaultStore {
 		let count = 0
 		for (const entry of entries) {
 			if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.md')) continue
-			this.index.remove(`.trash/${entry.name}`)
+			const path = `.trash/${entry.name}`
+			this.index.remove(path)
 			await rm(join(this.root, '.trash', entry.name))
+			this.recordChange(path, 'trash', true)
 			count++
 		}
 		return count
@@ -338,7 +383,7 @@ export class VaultStore {
 		this.index.remove(relPath)
 		const next = this.rel(to)
 		await this.reindexPath(next)
-		return this.metaFor(next)
+		return this.finish(next)
 	}
 
 	/** Set or clear `pinned` in frontmatter; the body and `updated` stay put. */
@@ -369,7 +414,7 @@ export class VaultStore {
 		const at = await uniqueWrite(dir, slugifyFilename(title), content, (candidate) => this.markSelfWrite(candidate))
 		const next = this.rel(at)
 		await this.reindexPath(next)
-		return this.metaFor(next)
+		return this.finish(next)
 	}
 
 	/** Fill an existing note from a template, keeping its path and identity. */
@@ -387,7 +432,7 @@ export class VaultStore {
 		this.markSelfWrite(target)
 		await atomicWrite(target, matter.stringify(template.content, data), 'utf8')
 		await this.reindexPath(relPath)
-		return this.metaFor(relPath)
+		return this.finish(relPath)
 	}
 
 	/** Write a plan into another project's `.plans/active/` directory. */
@@ -427,6 +472,7 @@ export class VaultStore {
 	async createNotebook(notebook: string): Promise<string> {
 		const rel = this.notebookRel(notebook)
 		await mkdir(this.abs(rel), { recursive: true })
+		this.recordChange(rel, 'notebook')
 		return rel
 	}
 
@@ -454,6 +500,7 @@ export class VaultStore {
 			icons[toRel] = icon
 			await this.writeMeta('notebooks', icons)
 		}
+		this.recordChange(toRel, 'notebook')
 		return toRel
 	}
 
@@ -470,6 +517,7 @@ export class VaultStore {
 			delete icons[rel]
 			await this.writeMeta('notebooks', icons)
 		}
+		this.recordChange(rel, 'notebook', true)
 		return affected.length
 	}
 
@@ -483,6 +531,7 @@ export class VaultStore {
 		const chosen = colors[name] ?? color
 		colors[name] = chosen
 		await this.writeMeta('tags', colors)
+		this.recordChange('.vault/tags.json', 'tags')
 		return { name, color: chosen }
 	}
 
@@ -490,6 +539,7 @@ export class VaultStore {
 		const colors = await this.readMeta('tags')
 		colors[name] = color
 		await this.writeMeta('tags', colors)
+		this.recordChange('.vault/tags.json', 'tags')
 	}
 
 	/** Rename a tag across notes and its color entry. Returns notes updated. */
@@ -509,6 +559,7 @@ export class VaultStore {
 			colors[to] = color
 			await this.writeMeta('tags', colors)
 		}
+		this.recordChange('.vault/tags.json', 'tags')
 		return updated
 	}
 
@@ -525,6 +576,7 @@ export class VaultStore {
 			delete colors[name]
 			await this.writeMeta('tags', colors)
 		}
+		this.recordChange('.vault/tags.json', 'tags')
 		return updated
 	}
 

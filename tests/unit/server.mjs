@@ -59,7 +59,13 @@ async function call(path, options = {}) {
 	} catch {
 		// plain text response
 	}
-	return { status: response.status, data, etag: response.headers.get('etag') }
+	return {
+		status: response.status,
+		data,
+		etag: response.headers.get('etag'),
+		totalRows: response.headers.get('x-total-rows'),
+		cursor: response.headers.get('x-cursor')
+	}
 }
 
 console.log('server lifecycle and auth:')
@@ -266,6 +272,35 @@ const forged = await call('/notes/work/note.md', {
 	method: 'PUT', body: { frontmatter: { id: 'note:forged' } }
 })
 check('frontmatter patches cannot change the note id', forged.status === 200 && (await call('/notes/work/note.md')).data.frontmatter.id !== 'note:forged')
+
+console.log('\nquery semantics:')
+const byBook = await call('/notes?notebook=work/deep')
+check('notebook filter narrows the list', byBook.status === 200 && byBook.data.length > 0 && byBook.data.every((n) => n.notebook === 'work/deep'))
+check('list exposes totalRows and cursor headers', byBook.totalRows === String(byBook.data.length) && byBook.cursor === 'null')
+const withChildren = await call('/notes?notebook=work&includeChildren=true')
+check('includeChildren adds descendant notebooks', withChildren.data.some((n) => n.notebook.includes('/')) && withChildren.data.length > byBook.data.length)
+const byTag = await call('/notes?tag=work')
+check('tag filter matches frontmatter tags', byTag.status === 200 && byTag.data.length > 0 && byTag.data.every((n) => n.tags.includes('work')))
+const byStatus = await call('/notes?status=completed')
+check('status filter matches frontmatter status', byStatus.status === 200 && byStatus.data.length > 0 && byStatus.data.every((n) => n.status === 'completed'))
+const firstPage = await call('/notes/query?limit=1&sort=updatedAt')
+check('query returns totalRows, cursor and query echo', firstPage.status === 200 && firstPage.data.totalRows > 1 && firstPage.data.cursor !== null && firstPage.data.query.limit === 1)
+const secondPage = await call(`/notes/query?limit=1&skip=${firstPage.data.cursor.skip}`)
+check('the cursor fetches the next row', secondPage.data.rows.length === 1 && secondPage.data.rows[0].path !== firstPage.data.rows[0].path)
+const counted = await call('/notes/count?notebook=work/deep')
+check('count agrees with the filtered list', counted.status === 200 && counted.data.count === byBook.data.length)
+await call('/notes/work/note.md', { method: 'PUT', body: { frontmatter: { pinned: true } } })
+const pinnedFirst = await call('/notes?pinnedFirst=true')
+check('pinnedFirst puts pinned notes first', pinnedFirst.data[0]?.pinned === true)
+
+console.log('\nchanges feed:')
+const changes = await call('/_changes?limit=5')
+check('changes are monotonic', changes.status === 200 && changes.data.results.length > 0 && changes.data.results.every((c, i, all) => i === 0 || c.seq > all[i - 1].seq))
+const since = changes.data.results[0].seq
+const later = await call(`/_changes?since=${since}`)
+check('since skips older changes', later.data.results.every((c) => c.seq > since))
+const withDocs = await call('/_changes?include_docs=true&limit=1')
+check('include_docs adds note content', typeof withDocs.data.results[0]?.doc?.body === 'string')
 
 console.log('\nrate limit:')
 let rateLimited = false

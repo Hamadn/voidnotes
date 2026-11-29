@@ -4,7 +4,7 @@ import { extname } from 'node:path'
 import { etagOf, noteIdForPath, splitNote } from './notes'
 import { NoteBatch, NotePath, TagColorSchema, TagName, parseFrontmatterPatch } from '../shared/schemas'
 import type { VaultStore } from './vault'
-import type { LocalServerSettings, NoteMeta, Settings } from '../shared/types'
+import { NOTE_STATUSES, type LocalServerSettings, type NoteMeta, type NoteQuery, type NoteQueryResult, type Settings } from '../shared/types'
 
 const DEFAULT_PORT = 19840
 const DEFAULT_BIND = '127.0.0.1'
@@ -329,6 +329,19 @@ export class LocalServer {
 			await this.createNote(req, res, store)
 			return
 		}
+		if (url.pathname === '/notes/query' && method === 'GET') {
+			send(res, 200, await this.queryNotes(store, url.searchParams))
+			return
+		}
+		if (url.pathname === '/notes/count' && method === 'GET') {
+			const result = await this.queryNotes(store, url.searchParams)
+			send(res, 200, { count: result.totalRows })
+			return
+		}
+		if (url.pathname === '/_changes' && method === 'GET') {
+			await this.changes(res, store, url.searchParams)
+			return
+		}
 		if (url.pathname === '/notes/batch' && method === 'POST') {
 			await this.batchNotes(req, res, store)
 			return
@@ -391,20 +404,97 @@ export class LocalServer {
 		send(res, 404, { error: 'not found' })
 	}
 
-	private async listNotes(res: ServerResponse, store: VaultStore, params: URLSearchParams): Promise<void> {
+	/** One query engine behind /notes, /notes/query and /notes/count. */
+	private async queryNotes(store: VaultStore, params: URLSearchParams): Promise<NoteQueryResult> {
 		const keyword = params.get('keyword') ?? ''
-		let notes = keyword ? await store.search(keyword) : await store.list()
-		const sort = params.get('sort') ?? 'updatedAt'
-		const field = sort === 'title' ? 'title' : sort === 'createdAt' || sort === 'created' ? 'created' : 'updated'
+		let rows = keyword ? await store.search(keyword) : await store.list()
+		rows = rows.filter((note) => !note.path.startsWith('.trash/'))
+
+		const values = (...names: string[]): string[] =>
+			[...new Set(names.flatMap((name) => params.getAll(name).flatMap((value) => value.split(','))))].filter(Boolean)
+		const notebooks = values('bookId', 'notebook')
+		const tags = values('tagId', 'tag')
+		const statuses = values('status').filter((value): value is NoteQuery['statuses'][number] =>
+			(NOTE_STATUSES as readonly string[]).includes(value)
+		)
+		const includeChildren = params.get('includeChildren') === 'true'
+		const pinnedFirst = params.get('pinnedFirst') === 'true'
+		if (notebooks.length) {
+			rows = rows.filter((note) => notebooks.some((book) =>
+				note.notebook === book || (includeChildren && note.notebook.startsWith(`${book}/`))
+			))
+		}
+		if (tags.length) rows = rows.filter((note) => tags.some((tag) => note.tags.includes(tag)))
+		if (statuses.length) rows = rows.filter((note) => statuses.includes(note.status))
+
+		const requested = params.get('sort') ?? 'updatedAt'
+		const sort: NoteQuery['sort'] = requested === 'title' || requested === 'tagCount' || requested === 'createdAt'
+			? requested
+			: 'updatedAt'
 		const descending = params.get('descending') !== 'false'
-		notes = [...notes].sort((a, b) => {
-			const comparison = a[field].localeCompare(b[field])
-			return descending ? -comparison : comparison
-		})
 		const skip = Math.max(0, Number(params.get('skip') ?? 0) || 0)
 		const rawLimit = params.get('limit')
-		const limit = rawLimit === null ? undefined : Math.max(0, Number(rawLimit) || 0)
-		send(res, 200, notes.slice(skip, limit === undefined ? undefined : skip + limit))
+		const limit = rawLimit === null ? null : Math.max(0, Number(rawLimit) || 0)
+		const tagCounts = new Map<string, number>()
+		if (sort === 'tagCount') {
+			for (const note of rows) for (const tag of note.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1)
+		}
+		const score = (note: NoteMeta): string | number =>
+			sort === 'tagCount'
+				? note.tags.reduce((sum, tag) => sum + (tagCounts.get(tag) ?? 0), 0)
+				: sort === 'title' ? note.title.toLowerCase() : note[sort === 'createdAt' ? 'created' : 'updated']
+		rows = [...rows].sort((a, b) => {
+			if (pinnedFirst && a.pinned !== b.pinned) return a.pinned ? -1 : 1
+			const left = score(a)
+			const right = score(b)
+			const comparison = typeof left === 'number' && typeof right === 'number'
+				? left - right
+				: String(left).localeCompare(String(right))
+			return descending ? -comparison : comparison
+		})
+
+		const totalRows = rows.length
+		const page = limit === null ? rows.slice(skip) : rows.slice(skip, skip + limit)
+		const cursor = limit === null || skip + page.length >= totalRows
+			? null
+			: { skip: skip + page.length, limit }
+		const query: NoteQuery = {
+			keyword, notebooks, tags, statuses, includeChildren, pinnedFirst,
+			sort, descending, limit, skip
+		}
+		return { query, totalRows, cursor, rows: page }
+	}
+
+	private async listNotes(res: ServerResponse, store: VaultStore, params: URLSearchParams): Promise<void> {
+		const result = await this.queryNotes(store, params)
+		send(res, 200, result.rows, {
+			'x-total-rows': String(result.totalRows),
+			'x-cursor': JSON.stringify(result.cursor)
+		})
+	}
+
+	/** Session-scoped PouchDB-style changes feed over the open vault. */
+	private async changes(res: ServerResponse, store: VaultStore, params: URLSearchParams): Promise<void> {
+		const since = Math.max(0, Number(params.get('since') ?? 0) || 0)
+		const limit = Math.min(500, Math.max(1, Number(params.get('limit') ?? 50) || 50))
+		const includeDocs = params.get('include_docs') === 'true'
+		const results: Record<string, unknown>[] = []
+		for (const change of store.getChanges(since, limit)) {
+			const entry: Record<string, unknown> = {
+				seq: change.seq, id: change.id, path: change.path, kind: change.kind,
+				...(change.deleted ? { deleted: true } : {})
+			}
+			if (includeDocs && !change.deleted && change.path.endsWith('.md')) {
+				try {
+					const raw = await store.read(change.path)
+					entry['doc'] = { path: change.path, id: change.id, etag: etagOf(raw), ...splitNote(raw) }
+				} catch {
+					// The note may have moved again since the change was recorded.
+				}
+			}
+			results.push(entry)
+		}
+		send(res, 200, { results, last_seq: store.lastSeq })
 	}
 
 	private async noteRoute(req: IncomingMessage, res: ServerResponse, store: VaultStore, raw: string): Promise<void> {

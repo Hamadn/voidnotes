@@ -141,8 +141,15 @@ try {
 		'voidnotes_create_tag', 'voidnotes_rename_tag', 'voidnotes_delete_tag',
 		'voidnotes_list_trash', 'voidnotes_restore_note', 'voidnotes_delete_trashed_note',
 		'voidnotes_rename_note', 'voidnotes_move_note', 'voidnotes_duplicate_note',
-		'voidnotes_batch_notes'
+		'voidnotes_batch_notes', 'voidnotes_query_notes', 'voidnotes_count_notes', 'voidnotes_changes'
 	].every((name) => namesAfter.includes(name)))
+
+	const queried = payload(await client.callTool({ name: 'voidnotes_query_notes', arguments: { limit: 1 } }))
+	check('query tool returns totalRows and a cursor', typeof queried.totalRows === 'number' && queried.cursor !== null)
+	const counted = payload(await client.callTool({ name: 'voidnotes_count_notes', arguments: {} }))
+	check('count tool returns a number', typeof counted.count === 'number' && counted.count > 0)
+	const changes = payload(await client.callTool({ name: 'voidnotes_changes', arguments: { limit: 3 } }))
+	check('changes tool returns a seq-ordered feed', Array.isArray(changes.results) && changes.results.length > 0 && typeof changes.last_seq === 'number')
 
 	const book = payload(await client.callTool({ name: 'voidnotes_create_notebook', arguments: { path: 'work/mcp-book' } }))
 	check('create notebook tool works', book.path === 'work/mcp-book')

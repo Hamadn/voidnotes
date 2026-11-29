@@ -108,6 +108,16 @@ server wraps these as `voidnotes_create_notebook`, `voidnotes_rename_notebook`,
 `voidnotes_delete_trashed_note`, `voidnotes_rename_note`, `voidnotes_move_note`,
 `voidnotes_duplicate_note` and `voidnotes_batch_notes`.
 
+Queries accept `keyword`, `notebook`, `tag`, `status`, `includeChildren`,
+`pinnedFirst`, `sort` (`updatedAt`, `createdAt`, `title`, `tagCount`),
+`descending`, `skip` and `limit`. `GET /notes` stays a plain array and returns
+`X-Total-Rows` / `X-Cursor` headers; `GET /notes/query` returns
+`{ query, totalRows, cursor, rows }` and `GET /notes/count` returns `{ count }`.
+`GET /_changes?since=<seq>` exposes a session-scoped, seq-ordered change feed
+with optional `include_docs` — its checkpoint resets when a vault is reopened.
+The MCP equivalents are `voidnotes_query_notes`, `voidnotes_count_notes` and
+`voidnotes_changes`.
+
 ## Project layout
 
 | Path | Contents |
