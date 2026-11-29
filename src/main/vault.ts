@@ -41,6 +41,8 @@ export class VaultStore {
 	/** Session-scoped change feed; `seq` restarts when the app opens a vault. */
 	private sequence = 0
 	private changeLog: ChangeRecord[] = []
+	/** Whole-file read-modify-write operations must not interleave. */
+	private writeQueue: Promise<unknown> = Promise.resolve()
 
 	constructor(
 		root: string,
@@ -72,6 +74,17 @@ export class VaultStore {
 		this.sequence += 1
 		this.changeLog.push({ seq: this.sequence, id, path, kind, ...(deleted ? { deleted: true } : {}) })
 		if (this.changeLog.length > 500) this.changeLog.shift()
+	}
+
+	/**
+	 * Serialize whole-file read-modify-write operations. IPC and HTTP can call
+	 * the store concurrently (two windows, or an agent editing an open note);
+	 * without this queue one write can clobber another's frontmatter update.
+	 */
+	private serializeWrite<T>(fn: () => Promise<T>): Promise<T> {
+		const run = this.writeQueue.then(fn, fn)
+		this.writeQueue = run.then(() => undefined, () => undefined)
+		return run
 	}
 
 	private async finish(relPath: string): Promise<NoteMeta> {
@@ -192,6 +205,10 @@ export class VaultStore {
 	 * The editor edits the body only; frontmatter stays canonical here.
 	 */
 	async write(relPath: string, body: string): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.writeUnlocked(relPath, body))
+	}
+
+	private async writeUnlocked(relPath: string, body: string): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		let frontmatter: Record<string, unknown> = {}
 		try {
@@ -217,6 +234,10 @@ export class VaultStore {
 
 	/** Replace a file's raw contents (used by history restore), keeping the index fresh. */
 	async writeRaw(relPath: string, raw: string): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.writeRawUnlocked(relPath, raw))
+	}
+
+	private async writeRawUnlocked(relPath: string, raw: string): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		this.markSelfWrite(abs)
 		await atomicWrite(abs, raw, 'utf8')
@@ -251,6 +272,10 @@ export class VaultStore {
 
 	/** Merge fields into frontmatter; `undefined` removes a field. */
 	async updateFrontmatter(relPath: string, patch: Record<string, unknown>): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.updateFrontmatterUnlocked(relPath, patch))
+	}
+
+	private async updateFrontmatterUnlocked(relPath: string, patch: Record<string, unknown>): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		// `applyFrontmatter` refuses to change `id`; `withNoteId` upgrades older
 		// files that predate persisted identities on their first write.
@@ -444,6 +469,10 @@ export class VaultStore {
 
 	/** Fill an existing note from a template, keeping its path and identity. */
 	async applyTemplate(relPath: string, templatePath: string): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.applyTemplateUnlocked(relPath, templatePath))
+	}
+
+	private async applyTemplateUnlocked(relPath: string, templatePath: string): Promise<NoteMeta> {
 		const target = this.abs(relPath)
 		const template = matter(await readFile(this.abs(templatePath), 'utf8'))
 		const current = matter(await readFile(target, 'utf8'))

@@ -172,6 +172,28 @@ const [raceA, raceB] = await Promise.all([
 check('concurrent creates get distinct paths', raceA.path !== raceB.path, `${raceA.path} / ${raceB.path}`)
 check('both concurrent notes exist', ex(`${root}/${raceA.path}`) && ex(`${root}/${raceB.path}`))
 
+console.log('\nserialized whole-file writes:')
+const patchPath = `${root}/work/patch-race.md`
+await writeFile(patchPath, '---\ntitle: Patch race\nstatus: active\n---\n\nOriginal patch body.\n')
+const [patchA, patchB] = await Promise.all([
+	store.updateFrontmatter('work/patch-race.md', { status: 'on-hold' }),
+	store.updateFrontmatter('work/patch-race.md', { pinned: true })
+])
+const patched = await readFile(patchPath, 'utf8')
+check('two concurrent frontmatter patches both land',
+	patched.includes('status: on-hold') && patched.includes('pinned: true'),
+	patched.split('\n').slice(0, 6).join(' | '))
+check('serialized patches keep the body', patched.includes('Original patch body.') && patchA.path === patchB.path)
+
+await Promise.all([
+	store.write('work/patch-race.md', 'Editor body after race.\n'),
+	store.updateFrontmatter('work/patch-race.md', { status: 'completed' })
+])
+const afterRace = await readFile(patchPath, 'utf8')
+check('a concurrent save and frontmatter patch both land',
+	afterRace.includes('Editor body after race.') && afterRace.includes('status: completed'),
+	afterRace.split('\n').slice(0, 6).join(' | '))
+
 console.log('\nwatch coverage:')
 changes = 0
 await writeFile(`${root}/.trash/external.md`, '---\ntitle: External trash\n---\n\nQuokkaInTrash.\n')
