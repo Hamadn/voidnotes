@@ -119,7 +119,7 @@ export async function releaseTempHtml(file: string): Promise<void> {
 
 export async function tempHtml(html: string): Promise<string> {
 	const file = join(tmpdir(), `voidnotes-export-${randomUUID()}.html`)
-	await writeFile(file, html, 'utf8')
+	await writeFile(file, html, { encoding: 'utf8', mode: 0o600 })
 	tempFiles.add(file)
 	registerTempCleanup()
 	return file

@@ -86,7 +86,7 @@ export async function uniqueWrite(
 		const candidate = join(dir, nameWithoutExt + (n === 1 ? '' : `-${n}`) + '.md')
 		try {
 			onClaim?.(candidate)
-			await writeFile(candidate, content, { flag: 'wx' })
+			await writeFile(candidate, content, { flag: 'wx', mode: 0o600 })
 			return candidate
 		} catch (err) {
 			if (err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'EEXIST') continue

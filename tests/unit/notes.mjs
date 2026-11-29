@@ -1,5 +1,5 @@
 // Scanning, frontmatter parsing, store ops, the watcher and pure text helpers.
-import { mkdir, rm, readFile, writeFile, utimes } from 'node:fs/promises'
+import { mkdir, rm, readFile, writeFile, utimes, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { join } from 'node:path'
@@ -71,6 +71,10 @@ const today = new Date().toISOString().slice(0, 10)
 check('created note parses back with today date + active status', created.created === today && created.status === 'active' && created.notebook === 'projects/voidnotes', JSON.stringify(created))
 check('created raw body keeps title frontmatter', createdBody.includes('title: Scan ideas'))
 check('created note has a persisted note: id', created.id.startsWith('note:') && splitNote(createdBody).frontmatter['id'] === created.id)
+if (process.platform !== 'win32') {
+	const mode = (await stat(`${vault}/projects/voidnotes/Scan ideas.md`)).mode & 0o777
+	check('created notes are owner-only', mode === 0o600, `mode=${mode.toString(8)}`)
+}
 check('created etag matches the raw file', created.etag === etagOf(createdBody))
 
 await store.create('projects/voidnotes', 'Scan ideas')
