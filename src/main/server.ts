@@ -1,8 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname } from 'node:path'
-import { splitNote } from './notes'
-import { parseFrontmatterPatch } from '../shared/schemas'
+import { etagOf, noteIdForPath, splitNote } from './notes'
+import { NoteBatch, NotePath, TagColorSchema, TagName, parseFrontmatterPatch } from '../shared/schemas'
 import type { VaultStore } from './vault'
 import type { LocalServerSettings, NoteMeta, Settings } from '../shared/types'
 
@@ -66,6 +66,37 @@ function notePath(raw: string): string | null {
 	return rel.split('/').some((part) => part.startsWith('.')) ? null : rel
 }
 
+/** Notebook folder from a URL segment: non-empty, no dot-prefixed parts. */
+function notebookDir(raw: string): string | null {
+	const rel = relativePath(raw)
+	if (!rel || rel.split('/').some((part) => part.startsWith('.'))) return null
+	return rel
+}
+
+/** A tag name is a single URL segment validated by the shared schema. */
+function tagFromUrl(raw: string): string | null {
+	let decoded: string
+	try {
+		decoded = decodeURIComponent(raw)
+	} catch {
+		return null
+	}
+	const parsed = TagName.safeParse(decoded)
+	return parsed.success ? parsed.data : null
+}
+
+/** A trashed note's path is `.trash/` plus one validated relative path. */
+function trashPath(raw: string): string | null {
+	let decoded: string
+	try {
+		decoded = decodeURIComponent(raw)
+	} catch {
+		return null
+	}
+	const parsed = NotePath.safeParse(decoded)
+	return parsed.success && extname(decoded).toLowerCase() === '.md' ? `.trash/${parsed.data}` : null
+}
+
 function parseCredentials(header: string): { username: string; password: string } | null {
 	const match = /^Basic\s+(\S+)$/i.exec(header.trim())
 	if (!match) return null
@@ -75,12 +106,28 @@ function parseCredentials(header: string): { username: string; password: string 
 	return { username: decoded.slice(0, colon), password: decoded.slice(colon + 1) }
 }
 
-function send(res: ServerResponse, status: number, value: unknown): void {
+function send(res: ServerResponse, status: number, value: unknown, headers: Record<string, string> = {}): void {
 	res.writeHead(status, {
 		'content-type': 'application/json; charset=utf-8',
-		'cache-control': 'no-store'
+		'cache-control': 'no-store',
+		...headers
 	})
 	res.end(JSON.stringify(value))
+}
+
+/** ETags are sent quoted on the wire; note metadata keeps the bare hash. */
+function etagHeader(etag: string): string {
+	return `"${etag.replace(/^"|"$/g, '')}"`
+}
+
+/** Accept `If-Match: "hash"`, `W/"hash"`, a list, or `*`. */
+function matchesEtag(header: string | string[] | undefined, current: string): boolean {
+	const raw = Array.isArray(header) ? header[0] : header
+	if (!raw) return true // absent precondition keeps older clients working
+	return raw.split(',').some((part) => {
+		const candidate = part.trim().replace(/^W\//, '').replace(/^"|"$/g, '')
+		return candidate === '*' || candidate === current
+	})
 }
 
 function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -119,6 +166,8 @@ export class LocalServer {
 	private server: Server | null = null
 	private signature = ''
 	private queue: Promise<void> = Promise.resolve()
+	/** Per-note gates: a check-then-write with If-Match must not interleave. */
+	private noteLocks = new Map<string, Promise<void>>()
 
 	constructor(private getStore: () => VaultStore | null) {}
 
@@ -195,6 +244,39 @@ export class LocalServer {
 		console.log('[server] stopped')
 	}
 
+	/** Serialize read-check-write for one note without blocking other notes. */
+	private async withNoteLock<T>(path: string, run: () => Promise<T>): Promise<T> {
+		const previous = this.noteLocks.get(path) ?? Promise.resolve()
+		let release = (): void => {}
+		const gate = new Promise<void>((resolve) => {
+			release = resolve
+		})
+		const chain = previous.then(() => gate)
+		this.noteLocks.set(path, chain)
+		await previous
+		try {
+			return await run()
+		} finally {
+			release()
+			void chain.then(() => {
+				if (this.noteLocks.get(path) === chain) this.noteLocks.delete(path)
+			})
+		}
+	}
+
+	/** Return the current hash, or send 412 and null when If-Match is stale. */
+	private async requireEtag(
+		req: IncomingMessage,
+		res: ServerResponse,
+		store: VaultStore,
+		path: string
+	): Promise<string | null> {
+		const current = etagOf(await store.read(path))
+		if (matchesEtag(req.headers['if-match'], current)) return current
+		send(res, 412, { error: 'precondition failed', etag: current }, { etag: etagHeader(current) })
+		return null
+	}
+
 	private async handle(
 		req: IncomingMessage,
 		res: ServerResponse,
@@ -247,18 +329,59 @@ export class LocalServer {
 			await this.createNote(req, res, store)
 			return
 		}
+		if (url.pathname === '/notes/batch' && method === 'POST') {
+			await this.batchNotes(req, res, store)
+			return
+		}
+		if (url.pathname.startsWith('/note-actions/') && method === 'POST') {
+			await this.noteAction(req, res, store, url.pathname.slice('/note-actions/'.length))
+			return
+		}
 		if (url.pathname.startsWith('/notes/')) {
 			await this.noteRoute(req, res, store, url.pathname.slice('/notes/'.length))
 			return
 		}
+
 		if (url.pathname === '/notebooks' && method === 'GET') {
-			const names = [...new Set((await store.list()).map((note) => note.notebook))].sort()
+			const fromNotes = (await store.list()).map((note) => note.notebook)
+			const names = [...new Set([...fromNotes, ...(await store.listNotebooks())])].sort()
 			send(res, 200, names)
 			return
 		}
+		if (url.pathname === '/notebooks' && method === 'POST') {
+			await this.createNotebook(req, res, store)
+			return
+		}
+		if (url.pathname.startsWith('/notebooks/')) {
+			await this.notebookRoute(req, res, store, url.pathname.slice('/notebooks/'.length), method)
+			return
+		}
+
 		if (url.pathname === '/tags' && method === 'GET') {
-			const names = [...new Set((await store.list()).flatMap((note) => note.tags))].sort()
-			send(res, 200, names)
+			const used = (await store.list()).flatMap((note) => note.tags)
+			const registered = Object.keys(await store.readMeta('tags'))
+			send(res, 200, [...new Set([...used, ...registered])].sort())
+			return
+		}
+		if (url.pathname === '/tags' && method === 'POST') {
+			await this.createTag(req, res, store)
+			return
+		}
+		if (url.pathname.startsWith('/tags/')) {
+			await this.tagRoute(req, res, store, url.pathname.slice('/tags/'.length), method)
+			return
+		}
+
+		if (url.pathname === '/trash' && method === 'GET') {
+			send(res, 200, await store.listTrash())
+			return
+		}
+		if (url.pathname === '/trash' && method === 'DELETE') {
+			send(res, 200, { ok: true, deleted: await store.emptyTrash() })
+			return
+		}
+		if (url.pathname.startsWith('/trash/')) {
+			await this.trashRoute(res, store, url.pathname.slice('/trash/'.length), method)
 			return
 		}
 		if (url.pathname === '/templates' && method === 'GET') {
@@ -292,19 +415,34 @@ export class LocalServer {
 		}
 		const method = req.method ?? 'GET'
 		if (method === 'GET') {
-			send(res, 200, { path, ...splitNote(await store.read(path)) })
+			const file = await store.read(path)
+			const etag = etagOf(file)
+			const parsed = splitNote(file)
+			const id = typeof parsed.frontmatter['id'] === 'string' ? parsed.frontmatter['id'] : noteIdForPath(path)
+			send(res, 200, { path, id, etag, ...parsed }, { etag: etagHeader(etag) })
 			return
 		}
 		if (method === 'PUT' || method === 'PATCH') {
-			await this.updateNote(req, res, store, path)
+			const body = await readBody(req)
+			await this.withNoteLock(path, () => this.updateNote(req, res, store, path, body))
 			return
 		}
 		if (method === 'DELETE') {
-			await store.trash(path)
-			send(res, 200, { ok: true, path })
+			await this.withNoteLock(path, () => this.deleteNote(req, res, store, path))
 			return
 		}
 		send(res, 405, { error: 'method not allowed' })
+	}
+
+	private async deleteNote(
+		req: IncomingMessage,
+		res: ServerResponse,
+		store: VaultStore,
+		path: string
+	): Promise<void> {
+		if (!(await this.requireEtag(req, res, store, path))) return
+		await store.trash(path)
+		send(res, 200, { ok: true, path })
 	}
 
 	private async createNote(req: IncomingMessage, res: ServerResponse, store: VaultStore): Promise<void> {
@@ -327,16 +465,19 @@ export class LocalServer {
 			}
 			note = await store.write(note.path, body['body'])
 		}
-		send(res, 201, note)
+		send(res, 201, note, { etag: etagHeader(note.etag) })
 	}
 
 	private async updateNote(
 		req: IncomingMessage,
 		res: ServerResponse,
 		store: VaultStore,
-		path: string
+		path: string,
+		body: Record<string, unknown>
 	): Promise<void> {
-		const body = await readBody(req)
+		// Check the precondition before any validation so a stale writer never
+		// gets a 400 that hides the fact that the note has moved on.
+		if (!(await this.requireEtag(req, res, store, path))) return
 		const hasBody = Object.prototype.hasOwnProperty.call(body, 'body')
 		const hasFrontmatter = Object.prototype.hasOwnProperty.call(body, 'frontmatter')
 		if (!hasBody && !hasFrontmatter) {
@@ -359,6 +500,231 @@ export class LocalServer {
 		let note: NoteMeta | null = null
 		if (hasBody) note = await store.write(path, body['body'] as string)
 		if (patch) note = await store.updateFrontmatter(path, patch)
-		send(res, 200, note)
+		const saved = note as NoteMeta
+		send(res, 200, saved, { etag: etagHeader(saved.etag) })
+	}
+
+	private async createNotebook(req: IncomingMessage, res: ServerResponse, store: VaultStore): Promise<void> {
+		const body = await readBody(req)
+		const path = notebookDir(typeof body['path'] === 'string' ? body['path'] : '')
+		if (!path) {
+			send(res, 400, { error: 'invalid notebook path' })
+			return
+		}
+		try {
+			send(res, 201, { path: await store.createNotebook(path) })
+		} catch (err) {
+			send(res, 400, { error: String(err) })
+		}
+	}
+
+	private async notebookRoute(
+		req: IncomingMessage,
+		res: ServerResponse,
+		store: VaultStore,
+		raw: string,
+		method: string
+	): Promise<void> {
+		const path = notebookDir(raw)
+		if (!path) {
+			send(res, 400, { error: 'invalid notebook path' })
+			return
+		}
+		if (method === 'PATCH') {
+			const body = await readBody(req)
+			const to = notebookDir(typeof body['path'] === 'string' ? body['path'] : '')
+			if (!to) {
+				send(res, 400, { error: 'invalid target notebook' })
+				return
+			}
+			try {
+				send(res, 200, { path: await store.renameNotebook(path, to) })
+			} catch (err) {
+				send(res, 400, { error: String(err) })
+			}
+			return
+		}
+		if (method === 'DELETE') {
+			try {
+				const trashed = await store.deleteNotebook(path)
+				send(res, 200, { ok: true, path, trashed })
+			} catch (err) {
+				send(res, 400, { error: String(err) })
+			}
+			return
+		}
+		send(res, 405, { error: 'method not allowed' })
+	}
+
+	private async createTag(req: IncomingMessage, res: ServerResponse, store: VaultStore): Promise<void> {
+		const body = await readBody(req)
+		const name = TagName.safeParse(body['name'])
+		const color = body['color'] === undefined ? null : TagColorSchema.safeParse(body['color'])
+		if (!name.success || color?.success === false) {
+			send(res, 400, { error: 'invalid tag name or color' })
+			return
+		}
+		const created = await store.createTag(name.data, color?.data)
+		if (color?.success) await store.setTagColor(name.data, color.data)
+		send(res, 201, { ...created, color: color?.data ?? created.color })
+	}
+
+	private async tagRoute(
+		req: IncomingMessage,
+		res: ServerResponse,
+		store: VaultStore,
+		raw: string,
+		method: string
+	): Promise<void> {
+		const name = tagFromUrl(raw)
+		if (!name) {
+			send(res, 400, { error: 'invalid tag name' })
+			return
+		}
+		if (method === 'GET') {
+			const colors = await store.readMeta('tags')
+			send(res, 200, { name, color: colors[name] ?? 'default' })
+			return
+		}
+		if (method === 'PATCH') {
+			const body = await readBody(req)
+			const next = body['name'] === undefined ? name : TagName.safeParse(body['name'])
+			const color = body['color'] === undefined ? null : TagColorSchema.safeParse(body['color'])
+			if (typeof next === 'object' && !next.success) {
+				send(res, 400, { error: 'invalid tag name' })
+				return
+			}
+			if (color?.success === false) {
+				send(res, 400, { error: 'invalid tag color' })
+				return
+			}
+			const renamed = typeof next === 'string' ? next : next.data
+			const updatedNotes = renamed === name ? 0 : await store.renameTag(name, renamed)
+			if (color?.success) await store.setTagColor(renamed, color.data)
+			const colors = await store.readMeta('tags')
+			send(res, 200, { name: renamed, color: colors[renamed] ?? 'default', updatedNotes })
+			return
+		}
+		if (method === 'DELETE') {
+			const updatedNotes = await store.deleteTag(name)
+			send(res, 200, { ok: true, name, updatedNotes })
+			return
+		}
+		send(res, 405, { error: 'method not allowed' })
+	}
+
+	private async trashRoute(
+		res: ServerResponse,
+		store: VaultStore,
+		raw: string,
+		method: string
+	): Promise<void> {
+		const path = trashPath(raw)
+		if (!path) {
+			send(res, 400, { error: 'invalid trash path' })
+			return
+		}
+		if (method === 'POST') {
+			const restored = await store.restore(path)
+			send(res, 200, restored, { etag: etagHeader(restored.etag) })
+			return
+		}
+		if (method === 'DELETE') {
+			await store.deletePermanently(path)
+			send(res, 200, { ok: true, path })
+			return
+		}
+		send(res, 405, { error: 'method not allowed' })
+	}
+
+	private async batchNotes(req: IncomingMessage, res: ServerResponse, store: VaultStore): Promise<void> {
+		const parsed = NoteBatch.safeParse(await readBody(req))
+		if (!parsed.success) {
+			send(res, 400, { error: 'invalid batch request' })
+			return
+		}
+		const { paths, action, value } = parsed.data
+		const notebook = action === 'move' ? notebookPath(value) : ''
+		if (action === 'move' && notebook === null) {
+			send(res, 400, { error: 'invalid notebook' })
+			return
+		}
+		const tag = action === 'tag' || action === 'untag' ? TagName.safeParse(value) : null
+		if (tag && !tag.success) {
+			send(res, 400, { error: 'invalid tag name' })
+			return
+		}
+		const results: unknown[] = []
+		for (const path of paths) {
+			if (action === 'trash') {
+				await store.trash(path)
+				results.push({ path, trashed: true })
+				continue
+			}
+			if (action === 'move') {
+				results.push(await store.move(path, notebook ?? ''))
+				continue
+			}
+			if (action === 'pin' || action === 'unpin') {
+				results.push(await store.updateFrontmatter(path, { pinned: action === 'pin' ? true : undefined }))
+				continue
+			}
+			if (action === 'status') {
+				results.push(await store.updateFrontmatter(path, { status: value }))
+				continue
+			}
+			const parsedNote = splitNote(await store.read(path))
+			const frontmatter = parsedNote.frontmatter['tags']
+			const current = Array.isArray(frontmatter)
+				? frontmatter.filter((tag): tag is string => typeof tag === 'string')
+				: typeof frontmatter === 'string'
+					? frontmatter.split(',').map((tag) => tag.trim()).filter(Boolean)
+					: []
+			const tagValue = tag?.data ?? value ?? ''
+			const tags = action === 'tag'
+				? [...new Set([...current, tagValue])]
+				: current.filter((name) => name !== tagValue)
+			results.push(await store.updateFrontmatter(path, { tags }))
+		}
+		send(res, 200, { ok: true, count: results.length, results })
+	}
+
+	private async noteAction(
+		req: IncomingMessage,
+		res: ServerResponse,
+		store: VaultStore,
+		raw: string
+	): Promise<void> {
+		const path = notePath(raw)
+		if (!path) {
+			send(res, 400, { error: 'invalid note path' })
+			return
+		}
+		const body = await readBody(req)
+		if (body['action'] === 'rename') {
+			if (typeof body['title'] !== 'string' || !body['title'].trim()) {
+				send(res, 400, { error: 'title is required' })
+				return
+			}
+			const renamed = await store.rename(path, body['title'])
+			send(res, 200, renamed, { etag: etagHeader(renamed.etag) })
+			return
+		}
+		if (body['action'] === 'move') {
+			const notebook = notebookPath(body['notebook'])
+			if (notebook === null) {
+				send(res, 400, { error: 'invalid notebook' })
+				return
+			}
+			const moved = await store.move(path, notebook)
+			send(res, 200, moved, { etag: etagHeader(moved.etag) })
+			return
+		}
+		if (body['action'] === 'duplicate') {
+			const copy = await store.duplicate(path)
+			send(res, 201, copy, { etag: etagHeader(copy.etag) })
+			return
+		}
+		send(res, 400, { error: 'unknown note action' })
 	}
 }

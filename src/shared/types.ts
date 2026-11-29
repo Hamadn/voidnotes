@@ -1,5 +1,12 @@
 import type { Keymap } from './keymap'
 
+/** Tag colors shared by the theme engine, preferences and the local API. */
+export const TAG_COLORS = [
+	'default', 'red', 'orange', 'yellow', 'olive', 'green', 'teal',
+	'blue', 'violet', 'purple', 'pink', 'brown', 'grey', 'black'
+] as const
+export type TagColor = (typeof TAG_COLORS)[number]
+
 /** Note status values, as stored in frontmatter. */
 export const NOTE_STATUSES = ['none', 'active', 'on-hold', 'completed', 'dropped'] as const
 
@@ -52,6 +59,10 @@ export const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
 export interface NoteMeta {
 	/** Vault-relative path, e.g. `projects/voidnotes/ideas.md` */
 	path: string
+	/** Stable identity from frontmatter `id`; `path:<hash>` for legacy files that have no id yet. */
+	id: string
+	/** SHA-256 of the raw file. Sent as an HTTP `ETag` and accepted as `If-Match`. */
+	etag: string
 	/** Folder the note lives in, relative to the vault (`''` = root) */
 	notebook: string
 	/** frontmatter title → first `#` heading → file name */

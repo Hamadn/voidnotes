@@ -1,11 +1,6 @@
 import { useRef, useState } from 'react'
-import { DEFAULT_EDITOR_PREFERENCES, type EditorPreferences, type LocalServerSettings, type PackageInfo, type RegistryTheme, type Settings } from '../../shared/types'
+import { DEFAULT_EDITOR_PREFERENCES, TAG_COLORS, type EditorPreferences, type LocalServerSettings, type PackageInfo, type RegistryTheme, type Settings } from '../../shared/types'
 import { useDialogFocus } from './useDialogFocus'
-
-const TAG_COLORS = [
-	'default', 'red', 'orange', 'yellow', 'olive', 'green', 'teal',
-	'blue', 'violet', 'purple', 'pink', 'brown', 'grey', 'black'
-]
 const ICONS = ['folder', 'book', 'star', 'code', 'home', 'briefcase']
 
 type Tab = 'appearance' | 'editing' | 'markdown' | 'preview' | 'server' | 'packages' | 'keybindings' | 'files' | 'advanced'

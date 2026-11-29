@@ -8,7 +8,7 @@ import { check, summary } from '../helpers/check.mjs'
 import { fixtureDir } from '../helpers/paths.mjs'
 
 const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
-const { scanVault, slugifyFilename, splitNote, uniqueWrite } = await loadModule('notes', 'src/main/notes.ts')
+const { etagOf, newNoteId, noteIdForPath, scanVault, slugifyFilename, splitNote, uniqueWrite } = await loadModule('notes', 'src/main/notes.ts')
 const { parseCodeBlockInfo } = await loadModule('codeblock', 'src/shared/codeblock.ts')
 const { diffReplace, flipTask } = await loadModule('text', 'src/shared/text.ts')
 
@@ -53,6 +53,9 @@ check('tags parse from frontmatter without title', journal?.tags.join(',') === '
 check('title falls back to filename; status none', scratch?.title === 'scratch' && scratch?.status === 'none')
 check('updated falls back to mtime; created to birthtime', scratch?.updated === '2026-11-12' && scratch?.created === new Date().toISOString().slice(0,10), `${scratch?.created} / ${scratch?.updated}`)
 check('sorted by updated desc', notes[0]?.path === 'journals/day-one.md', `first=${notes[0]?.path}`)
+check('legacy notes report a path-derived id', scratch?.id === noteIdForPath('scratch.md') && notes.every((n) => typeof n.id === 'string' && n.id.startsWith('path:')))
+check('etag is a sha256 of the raw file', scratch?.etag === etagOf(await readFile(`${vault}/scratch.md`, 'utf8')))
+check('fresh ids are namespaced and unique', newNoteId().startsWith('note:') && newNoteId() !== newNoteId())
 
 // ── store ops ────────────────────────────────────────────────────────────────
 console.log('store:')
@@ -67,6 +70,8 @@ check('create writes frontmatter file at slug path', created.path === 'projects/
 const today = new Date().toISOString().slice(0, 10)
 check('created note parses back with today date + active status', created.created === today && created.status === 'active' && created.notebook === 'projects/voidnotes', JSON.stringify(created))
 check('created raw body keeps title frontmatter', createdBody.includes('title: Scan ideas'))
+check('created note has a persisted note: id', created.id.startsWith('note:') && splitNote(createdBody).frontmatter['id'] === created.id)
+check('created etag matches the raw file', created.etag === etagOf(createdBody))
 
 await store.create('projects/voidnotes', 'Scan ideas')
 const afterDup = await scanVault(vault)
@@ -126,6 +131,10 @@ const savedMeta = await store.write(wpath, 'Edited in voidnotes.')
 const afterWrite = splitNote(await readFile(`${vault}/journals/day-one.md`, 'utf8'))
 check('write replaces body, keeps other frontmatter', afterWrite.body.trim() === 'Edited in voidnotes.' && afterWrite.frontmatter['tags'] !== undefined && afterWrite.frontmatter['tags'].join(',') === 'diary', JSON.stringify(afterWrite.frontmatter))
 check('write bumps updated to today', savedMeta.updated === new Date().toISOString().slice(0, 10) && savedMeta.title === 'day-one')
+check('write persists a legacy id without changing it', savedMeta.id === journal?.id && afterWrite.frontmatter['id'] === journal?.id)
+check('write changes the etag', savedMeta.etag !== journal?.etag)
+await store.updateFrontmatter(wpath, { id: 'note:forged' })
+check('frontmatter patches cannot replace the id', splitNote(await store.read(wpath)).frontmatter['id'] === journal?.id)
 const currentBody = splitNote(await store.read(wpath)).body
 await store.updateFrontmatter(wpath, { updated: '2000-01-01' })
 const noopMeta = await store.write(wpath, currentBody)

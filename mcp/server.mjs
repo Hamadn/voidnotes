@@ -38,19 +38,22 @@ async function api(path, options = {}) {
 		if (value !== undefined && value !== null) url.searchParams.set(key, String(value))
 	}
 	const token = Buffer.from(`${config.username}:${config.password}`).toString('base64')
+	const headers = {
+		authorization: `Basic ${token}`,
+		'content-type': 'application/json'
+	}
+	if (options.etag) headers['if-match'] = `"${String(options.etag).replace(/^"|"$/g, '')}"`
 	const response = await fetch(url, {
 		method: options.method ?? 'GET',
 		// Never forward the Basic credentials to a redirect target.
 		redirect: 'error',
-		headers: {
-			authorization: `Basic ${token}`,
-			'content-type': 'application/json'
-		},
+		headers,
 		body: options.body === undefined ? undefined : JSON.stringify(options.body)
 	})
 	const text = await response.text()
+	const etag = response.headers.get('etag')?.replace(/^"|"$/g, '') ?? null
 	if (!response.ok) throw new Error(`voidnotes API ${response.status}: ${text}`)
-	return text ? JSON.parse(text) : null
+	return { data: text ? JSON.parse(text) : null, etag }
 }
 
 function result(value) {
@@ -81,7 +84,7 @@ server.registerResource(
 		} catch {
 			throw new Error(`invalid note path in resource URI: ${raw ?? ''}`)
 		}
-		const note = await api(noteUrl(path))
+		const { data: note } = await api(noteUrl(path))
 		return {
 			contents: [{ uri: uri.href, text: JSON.stringify(note, null, 2), mimeType: 'application/json' }]
 		}
@@ -98,14 +101,14 @@ server.tool(
 		limit: z.number().int().min(1).optional(),
 		skip: z.number().int().min(0).optional()
 	},
-	wrapped(async (args) => result(await api('/notes', { query: args })))
+	wrapped(async (args) => result((await api('/notes', { query: args })).data))
 )
 
 server.tool(
 	'voidnotes_search_notes',
 	'Find notes whose title or body contains every search term.',
 	{ keyword: z.string().min(1) },
-	wrapped(async (args) => result(await api('/notes', { query: { keyword: args.keyword } })))
+	wrapped(async (args) => result((await api('/notes', { query: { keyword: args.keyword } })).data))
 )
 
 server.tool(
@@ -117,13 +120,15 @@ server.tool(
 		to: z.number().int().min(1).optional()
 	},
 	wrapped(async (args) => {
-		const note = await api(noteUrl(args.path))
+		const { data: note, etag } = await api(noteUrl(args.path))
 		if (args.from === undefined && args.to === undefined) return result(note)
 		const lines = String(note.body ?? '').split('\n')
 		const from = args.from ?? 1
 		const to = args.to ?? lines.length
 		return result({
 			path: note.path,
+			id: note.id,
+			etag,
 			frontmatter: note.frontmatter,
 			lines: { from, to },
 			body: lines.slice(from - 1, to).join('\n')
@@ -139,7 +144,7 @@ server.tool(
 		notebook: z.string().optional(),
 		body: z.string().optional()
 	},
-	wrapped(async (args) => result(await api('/notes', { method: 'POST', body: args })))
+	wrapped(async (args) => result((await api('/notes', { method: 'POST', body: args })).data))
 )
 
 server.tool(
@@ -148,29 +153,31 @@ server.tool(
 	{
 		path: z.string().min(1),
 		body: z.string().optional(),
-		frontmatter: z.record(z.string(), z.unknown()).optional()
+		frontmatter: z.record(z.string(), z.unknown()).optional(),
+		etag: z.string().optional()
 	},
 	wrapped(async (args) => {
-		const { path, ...patch } = args
+		const { path, etag, ...patch } = args
 		if (patch.body === undefined && patch.frontmatter === undefined) {
 			throw new Error('Provide body or frontmatter.')
 		}
-		return result(await api(noteUrl(path), { method: 'PUT', body: patch }))
+		return result((await api(noteUrl(path), { method: 'PUT', body: patch, etag })).data)
 	})
 )
 
 server.tool(
 	'voidnotes_patch_note',
-	'Apply exact string replacements to a note body in one save.',
+	'Apply exact string replacements to a note body in one save. Pass the etag from read_note to fail if the note changed meanwhile.',
 	{
 		path: z.string().min(1),
 		edits: z.array(z.object({
 			old_string: z.string().min(1),
 			new_string: z.string()
-		})).min(1)
+		})).min(1),
+		etag: z.string().optional()
 	},
 	wrapped(async (args) => {
-		const note = await api(noteUrl(args.path))
+		const { data: note, etag } = await api(noteUrl(args.path))
 		let body = String(note.body ?? '')
 		for (const edit of args.edits) {
 			const count = body.split(edit.old_string).length - 1
@@ -178,8 +185,12 @@ server.tool(
 			// A callback replacer keeps `$&`, `$'` and `$1` literal in MCP input.
 			body = body.replace(edit.old_string, () => edit.new_string)
 		}
-		const saved = await api(noteUrl(args.path), { method: 'PUT', body: { body } })
-		return result({ path: saved.path, replacements: args.edits.length })
+		const saved = await api(noteUrl(args.path), {
+			method: 'PUT',
+			body: { body },
+			etag: args.etag ?? etag ?? undefined
+		})
+		return result({ path: saved.data.path, replacements: args.edits.length, etag: saved.data.etag })
 	})
 )
 
@@ -187,14 +198,129 @@ server.tool(
 	'voidnotes_list_notebooks',
 	'List the notebooks used by notes in the open vault.',
 	{},
-	wrapped(async () => result(await api('/notebooks')))
+	wrapped(async () => result((await api('/notebooks')).data))
 )
 
 server.tool(
 	'voidnotes_list_tags',
 	'List the tags used by notes in the open vault.',
 	{},
-	wrapped(async () => result(await api('/tags')))
+	wrapped(async () => result((await api('/tags')).data))
+)
+
+// ── notebooks and tags ────────────────────────────────────────────────────
+
+server.tool(
+	'voidnotes_create_notebook',
+	'Create a notebook (a folder in the vault).',
+	{ path: z.string().min(1) },
+	wrapped(async (args) => result((await api('/notebooks', { method: 'POST', body: args })).data))
+)
+
+server.tool(
+	'voidnotes_rename_notebook',
+	'Rename or re-nest a notebook, keeping its notes and icon.',
+	{ path: z.string().min(1), to: z.string().min(1) },
+	wrapped(async (args) => result((await api(`/notebooks/${encodeURIComponent(args.path)}`, {
+		method: 'PATCH', body: { path: args.to }
+	})).data))
+)
+
+server.tool(
+	'voidnotes_delete_notebook',
+	'Delete a notebook, moving its notes (including sub-notebooks) to trash.',
+	{ path: z.string().min(1) },
+	wrapped(async (args) => result((await api(`/notebooks/${encodeURIComponent(args.path)}`, { method: 'DELETE' })).data))
+)
+
+server.tool(
+	'voidnotes_create_tag',
+	'Register a tag with an optional color from the app palette.',
+	{ name: z.string().min(1), color: z.string().optional() },
+	wrapped(async (args) => result((await api('/tags', { method: 'POST', body: args })).data))
+)
+
+server.tool(
+	'voidnotes_rename_tag',
+	'Rename a tag across every note that carries it, optionally changing its color.',
+	{ name: z.string().min(1), to: z.string().min(1), color: z.string().optional() },
+	wrapped(async (args) => result((await api(`/tags/${encodeURIComponent(args.name)}`, {
+		method: 'PATCH', body: { name: args.to, color: args.color }
+	})).data))
+)
+
+server.tool(
+	'voidnotes_delete_tag',
+	'Delete a tag and remove it from every note that carries it.',
+	{ name: z.string().min(1) },
+	wrapped(async (args) => result((await api(`/tags/${encodeURIComponent(args.name)}`, { method: 'DELETE' })).data))
+)
+
+// ── trash, note actions and batches ───────────────────────────────────────
+
+function trashSegment(path) {
+	const normalized = String(path).replace(/\\/g, '/')
+	if (!normalized.startsWith('.trash/')) throw new Error('path must be a note in trash')
+	return normalized.slice('.trash/'.length)
+}
+
+server.tool(
+	'voidnotes_list_trash',
+	'List notes currently in the vault trash.',
+	{},
+	wrapped(async () => result((await api('/trash')).data))
+)
+
+server.tool(
+	'voidnotes_restore_note',
+	'Restore a trashed note to the notebook it came from.',
+	{ path: z.string().min(1) },
+	wrapped(async (args) => result((await api(`/trash/${encodeURIComponent(trashSegment(args.path))}`, { method: 'POST' })).data))
+)
+
+server.tool(
+	'voidnotes_delete_trashed_note',
+	'Permanently delete one note from the trash.',
+	{ path: z.string().min(1) },
+	wrapped(async (args) => result((await api(`/trash/${encodeURIComponent(trashSegment(args.path))}`, { method: 'DELETE' })).data))
+)
+
+server.tool(
+	'voidnotes_rename_note',
+	'Change a note title and its filename.',
+	{ path: z.string().min(1), title: z.string().min(1) },
+	wrapped(async (args) => result((await api(`/note-actions/${encodeURIComponent(args.path)}`, {
+		method: 'POST', body: { action: 'rename', title: args.title }
+	})).data))
+)
+
+server.tool(
+	'voidnotes_move_note',
+	'Move a note to another notebook (folder), which may be created on demand.',
+	{ path: z.string().min(1), notebook: z.string() },
+	wrapped(async (args) => result((await api(`/note-actions/${encodeURIComponent(args.path)}`, {
+		method: 'POST', body: { action: 'move', notebook: args.notebook }
+	})).data))
+)
+
+server.tool(
+	'voidnotes_duplicate_note',
+	'Duplicate a note with its own stable id.',
+	{ path: z.string().min(1) },
+	wrapped(async (args) => result((await api(`/note-actions/${encodeURIComponent(args.path)}`, {
+		method: 'POST', body: { action: 'duplicate' }
+	})).data))
+)
+
+server.tool(
+	'voidnotes_batch_notes',
+	'Apply one action to several notes at once: trash, pin, unpin, move, status, tag or untag.',
+	{
+		paths: z.array(z.string().min(1)).min(1),
+		action: z.enum(['trash', 'pin', 'unpin', 'move', 'status', 'tag', 'untag']),
+		value: z.string().optional()
+	},
+	wrapped(async (args) => result((await api('/notes/batch', { method: 'POST', body: args })).data))
 )
 
 try {

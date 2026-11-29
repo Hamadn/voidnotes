@@ -7,11 +7,15 @@ import { SearchIndex } from './search-index'
 import {
 	applyFrontmatter,
 	buildNoteMeta,
+	ensureNoteId,
+	newNoteId,
 	scanDirectory,
+	scanNotebooks,
 	scanVault,
 	slugifyFilename,
 	uniquePath,
-	uniqueWrite
+	uniqueWrite,
+	withNoteId
 } from './notes'
 import type { NoteMeta } from '../shared/types'
 
@@ -73,6 +77,11 @@ export class VaultStore {
 
 	async list(): Promise<NoteMeta[]> {
 		return scanVault(this.root)
+	}
+
+	/** Folders that are notebooks, including ones without notes yet. */
+	async listNotebooks(): Promise<string[]> {
+		return scanNotebooks(this.root)
 	}
 
 	/** Notes moved out of the vault into `.trash/`. */
@@ -139,6 +148,7 @@ export class VaultStore {
 			if (!isNotFound(err)) throw err
 		}
 		frontmatter['updated'] = new Date().toISOString().slice(0, 10)
+		ensureNoteId(frontmatter, relPath)
 		this.markSelfWrite(abs)
 		await atomicWrite(abs, matter.stringify(body, frontmatter), 'utf8')
 		await this.reindexPath(relPath)
@@ -160,6 +170,7 @@ export class VaultStore {
 		await mkdir(dir, { recursive: true })
 		const today = new Date().toISOString().slice(0, 10)
 		const body = matter.stringify('', {
+			id: newNoteId(),
 			title,
 			tags: [],
 			status: 'active',
@@ -176,8 +187,11 @@ export class VaultStore {
 	/** Merge fields into frontmatter; `undefined` removes a field. */
 	async updateFrontmatter(relPath: string, patch: Record<string, unknown>): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
+		// `applyFrontmatter` refuses to change `id`; `withNoteId` upgrades older
+		// files that predate persisted identities on their first write.
+		const merged = withNoteId(applyFrontmatter(await readFile(abs, 'utf8'), patch), relPath)
 		this.markSelfWrite(abs)
-		await atomicWrite(abs, applyFrontmatter(await readFile(abs, 'utf8'), patch), 'utf8')
+		await atomicWrite(abs, merged, 'utf8')
 		await this.reindexPath(relPath)
 		return this.metaFor(relPath)
 	}
@@ -192,12 +206,13 @@ export class VaultStore {
 			return this.updateFrontmatter(relPath, { title })
 		}
 		const to = await uniquePath(dir, stem)
+		const next = this.rel(to)
 		this.markSelfWrite(from)
 		this.markSelfWrite(to)
 		await rename(from, to)
-		await atomicWrite(to, applyFrontmatter(await readFile(to, 'utf8'), { title }), 'utf8')
+		const merged = withNoteId(applyFrontmatter(await readFile(to, 'utf8'), { title }), next)
+		await atomicWrite(to, merged, 'utf8')
 		this.index.remove(relPath)
-		const next = this.rel(to)
 		await this.reindexPath(next)
 		return this.metaFor(next)
 	}
@@ -206,7 +221,10 @@ export class VaultStore {
 	async duplicate(relPath: string): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		const meta = await this.metaFor(relPath)
-		const content = applyFrontmatter(await readFile(abs, 'utf8'), { title: `${meta.title} (copy)` })
+		const parsed = matter(await readFile(abs, 'utf8'))
+		// A copy is a new note: it must not share the source's identity.
+		const copy = { ...parsed.data, id: newNoteId(), title: `${meta.title} (copy)` }
+		const content = matter.stringify(parsed.content, copy)
 		const to = await uniqueWrite(dirname(abs), `${basename(abs, '.md')}-copy`, content, (candidate) =>
 			this.markSelfWrite(candidate)
 		)
@@ -224,7 +242,7 @@ export class VaultStore {
 		const stem = basename(abs).replace(/\.md$/i, '')
 		const dest = await uniquePath(trashDir, stem)
 		const raw = await readFile(abs, 'utf8')
-		const marked = applyFrontmatter(raw, { trashed_from: fromNotebook })
+		const marked = withNoteId(applyFrontmatter(raw, { trashed_from: fromNotebook }), relPath)
 		this.markSelfWrite(abs)
 		this.markSelfWrite(dest)
 		await atomicWrite(abs, marked, 'utf8')
@@ -254,7 +272,7 @@ export class VaultStore {
 		const dir = originalRel ? this.abs(originalRel) : this.root
 		await mkdir(dir, { recursive: true })
 		const to = await uniquePath(dir, basename(abs).replace(/\.md$/i, ''))
-		const cleared = applyFrontmatter(raw, { trashed_from: undefined })
+		const cleared = withNoteId(applyFrontmatter(raw, { trashed_from: undefined }), relPath)
 		this.markSelfWrite(abs)
 		this.markSelfWrite(to)
 		await atomicWrite(abs, cleared, 'utf8')
@@ -269,6 +287,15 @@ export class VaultStore {
 		const next = this.rel(to)
 		await this.reindexPath(next)
 		return this.metaFor(next)
+	}
+
+	/** Permanently delete one note from `.trash/`. */
+	async deletePermanently(relPath: string): Promise<void> {
+		if (!relPath.startsWith('.trash/')) throw new Error('only trashed notes can be deleted permanently')
+		const abs = this.abs(relPath)
+		this.markSelfWrite(abs)
+		await rm(abs)
+		this.index.remove(relPath)
 	}
 
 	/** Delete every note in `.trash/` — not just hide them. */
@@ -301,7 +328,11 @@ export class VaultStore {
 		const from = this.abs(relPath)
 		const to = await uniquePath(dir, basename(from).replace(/\.md$/i, ''))
 		if (from === to) return this.metaFor(relPath)
+		// Persist an id before moving so an older note's identity survives the
+		// filename change instead of being re-derived from the new path.
+		const raw = await readFile(from, 'utf8')
 		this.markSelfWrite(from)
+		await atomicWrite(from, withNoteId(raw, relPath), 'utf8')
 		this.markSelfWrite(to)
 		await rename(from, to)
 		this.index.remove(relPath)
@@ -328,6 +359,7 @@ export class VaultStore {
 		// overwriting it doubles the disk I/O and leaves a needless watcher event.
 		const content = matter.stringify(parsed.content, {
 			...data,
+			id: newNoteId(),
 			title,
 			created: today,
 			updated: today,
@@ -347,8 +379,9 @@ export class VaultStore {
 		const current = matter(await readFile(target, 'utf8'))
 		const data: Record<string, unknown> = { ...current.data }
 		for (const [key, value] of Object.entries(template.data)) {
-			if (key !== '_template' && data[key] === undefined) data[key] = value
+			if (key !== '_template' && key !== 'id' && data[key] === undefined) data[key] = value
 		}
+		ensureNoteId(data, relPath)
 		data['template'] = templatePath
 		data['updated'] = new Date().toISOString().slice(0, 10)
 		this.markSelfWrite(target)
@@ -378,6 +411,121 @@ export class VaultStore {
 		}
 		await atomicWrite(file, matter.stringify(parsed.content, frontmatter), 'utf8')
 		return file
+	}
+
+	// ── notebooks and tags ───────────────────────────────────────────────────
+
+	private notebookRel(value: string): string {
+		const rel = value.replace(/\\/g, '/').replace(/\/+$/, '')
+		if (!rel || rel.split('/').some((part) => !part || part === '..' || part.startsWith('.'))) {
+			throw new Error(`invalid notebook: ${value}`)
+		}
+		return rel
+	}
+
+	/** Notebooks are folders: creating one is just making the directory. */
+	async createNotebook(notebook: string): Promise<string> {
+		const rel = this.notebookRel(notebook)
+		await mkdir(this.abs(rel), { recursive: true })
+		return rel
+	}
+
+	/** Rename or nest a notebook, keeping its icon setting and all its notes. */
+	async renameNotebook(notebook: string, to: string): Promise<string> {
+		const fromRel = this.notebookRel(notebook)
+		const toRel = this.notebookRel(to)
+		const from = this.abs(fromRel)
+		const toDir = this.abs(toRel)
+		if (from === toDir) return toRel
+		const st = await stat(from)
+		if (!st.isDirectory()) throw new Error(`not a notebook: ${notebook}`)
+		await mkdir(dirname(toDir), { recursive: true })
+		try {
+			await stat(toDir)
+			throw new Error(`notebook already exists: ${toRel}`)
+		} catch (err) {
+			if (!isNotFound(err)) throw err
+		}
+		await rename(from, toDir)
+		const icons = await this.readMeta('notebooks')
+		const icon = icons[fromRel]
+		if (icon !== undefined) {
+			delete icons[fromRel]
+			icons[toRel] = icon
+			await this.writeMeta('notebooks', icons)
+		}
+		return toRel
+	}
+
+	/** Delete a notebook: its notes (including descendants) go to trash first. */
+	async deleteNotebook(notebook: string): Promise<number> {
+		const rel = this.notebookRel(notebook)
+		const affected = (await this.list()).filter(
+			(note) => note.notebook === rel || note.notebook.startsWith(`${rel}/`)
+		)
+		for (const note of affected) await this.trash(note.path)
+		await rm(this.abs(rel), { recursive: true, force: true })
+		const icons = await this.readMeta('notebooks')
+		if (icons[rel] !== undefined) {
+			delete icons[rel]
+			await this.writeMeta('notebooks', icons)
+		}
+		return affected.length
+	}
+
+	private async allNotes(): Promise<NoteMeta[]> {
+		return [...(await this.list()), ...(await this.listTrash()), ...(await this.listTemplates())]
+	}
+
+	/** Tags have no entity file; a color entry makes one visible to the API. */
+	async createTag(name: string, color = 'default'): Promise<{ name: string; color: string }> {
+		const colors = await this.readMeta('tags')
+		const chosen = colors[name] ?? color
+		colors[name] = chosen
+		await this.writeMeta('tags', colors)
+		return { name, color: chosen }
+	}
+
+	async setTagColor(name: string, color: string): Promise<void> {
+		const colors = await this.readMeta('tags')
+		colors[name] = color
+		await this.writeMeta('tags', colors)
+	}
+
+	/** Rename a tag across notes and its color entry. Returns notes updated. */
+	async renameTag(from: string, to: string): Promise<number> {
+		if (from === to) return 0
+		let updated = 0
+		for (const note of await this.allNotes()) {
+			if (!note.tags.includes(from)) continue
+			const tags = [...new Set(note.tags.map((tag) => (tag === from ? to : tag)))]
+			await this.updateFrontmatter(note.path, { tags })
+			updated++
+		}
+		const colors = await this.readMeta('tags')
+		const color = colors[from]
+		if (color !== undefined) {
+			delete colors[from]
+			colors[to] = color
+			await this.writeMeta('tags', colors)
+		}
+		return updated
+	}
+
+	/** Delete a tag, de-associating it from every note that carries it. */
+	async deleteTag(name: string): Promise<number> {
+		let updated = 0
+		for (const note of await this.allNotes()) {
+			if (!note.tags.includes(name)) continue
+			await this.updateFrontmatter(note.path, { tags: note.tags.filter((tag) => tag !== name) })
+			updated++
+		}
+		const colors = await this.readMeta('tags')
+		if (colors[name] !== undefined) {
+			delete colors[name]
+			await this.writeMeta('tags', colors)
+		}
+		return updated
 	}
 
 	// ── internals ────────────────────────────────────────────────────────────

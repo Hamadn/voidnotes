@@ -1,8 +1,51 @@
+import { createHash, randomUUID } from 'node:crypto'
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join, dirname, extname } from 'node:path'
 import matter from 'gray-matter'
 import { isNotFound } from './fs'
 import { NOTE_STATUSES, type NoteMeta, type NoteStatus } from '../shared/types'
+
+/** Fresh identity for a created note. Copies and template instances get their own. */
+export function newNoteId(): string {
+	return `note:${randomUUID()}`
+}
+
+/**
+ * Identity for files written before `id` frontmatter existed. Derived from the
+ * vault-relative path so the same file always reports the same id until it is
+ * upgraded to a persisted one on its next write.
+ */
+export function noteIdForPath(relPath: string): string {
+	return `path:${createHash('sha256').update(relPath.replace(/\\/g, '/')).digest('hex').slice(0, 16)}`
+}
+
+/** Strong validator for a note's raw bytes; also used as the HTTP `ETag`. */
+export function etagOf(raw: string): string {
+	return createHash('sha256').update(raw).digest('hex')
+}
+
+function noteIdentity(data: Record<string, unknown>, relPath: string): string {
+	const value = data['id']
+	return typeof value === 'string' && value.trim() ? value.trim() : noteIdForPath(relPath)
+}
+
+/** Make sure a note that is about to be written carries a persisted id. */
+export function ensureNoteId(data: Record<string, unknown>, relPath: string): string {
+	const existing = data['id']
+	if (typeof existing === 'string' && existing.trim()) return existing.trim()
+	// A legacy file keeps the deterministic id it already reported to clients.
+	const id = noteIdForPath(relPath)
+	data['id'] = id
+	return id
+}
+
+/** Add `id` frontmatter to a raw note without touching its body. */
+export function withNoteId(raw: string, relPath: string): string {
+	const parsed = matter(raw)
+	const data = parsed.data as Record<string, unknown>
+	ensureNoteId(data, relPath)
+	return matter.stringify(parsed.content, data)
+}
 
 /** Characters Windows (and common sense) forbid in file names. */
 const FORBIDDEN = /[\\/:*?"<>|\x00-\x1f]/g
@@ -118,6 +161,8 @@ export function buildNoteMeta(relPath: string, raw: string, born: Date, modified
 			: undefined
 	return {
 		path: relPath,
+		id: noteIdentity(data, relPath),
+		etag: etagOf(raw),
 		notebook: dirname(relPath) === '.' ? '' : dirname(relPath),
 		title,
 		description,
@@ -141,11 +186,12 @@ export function splitNote(raw: string): { frontmatter: Record<string, unknown>; 
 	return { frontmatter: parsed.data, body: parsed.content }
 }
 
-/** Merge frontmatter fields into a raw file, leaving the body verbatim. */
+/** Merge frontmatter fields into a raw file, leaving the body verbatim. `id` is immutable. */
 export function applyFrontmatter(raw: string, patch: Record<string, unknown>): string {
 	const parsed = matter(raw)
 	const data: Record<string, unknown> = { ...parsed.data }
 	for (const [key, value] of Object.entries(patch)) {
+		if (key === 'id') continue
 		if (value === undefined) delete data[key]
 		else data[key] = value
 	}
@@ -208,6 +254,28 @@ export async function scanDirectory(root: string, relDir: string): Promise<NoteM
 		notes.push(buildNoteMeta(relPath, raw, st.birthtime, st.mtime))
 	}
 	return notes.sort(byUpdatedDesc)
+}
+
+/** Every real folder in the vault, excluding dot-directories. */
+export async function scanNotebooks(root: string): Promise<string[]> {
+	const out: string[] = []
+	async function walk(rel: string): Promise<void> {
+		let entries
+		try {
+			entries = await readdir(join(root, rel), { withFileTypes: true })
+		} catch (err) {
+			if (!isNotFound(err)) console.error(`[notes] cannot scan ${rel || '.'}`, err)
+			return
+		}
+		for (const entry of entries) {
+			if (!entry.isDirectory() || entry.name.startsWith('.')) continue
+			const child = rel ? `${rel}/${entry.name}` : entry.name
+			out.push(child)
+			await walk(child)
+		}
+	}
+	await walk('')
+	return out.sort()
 }
 
 /**

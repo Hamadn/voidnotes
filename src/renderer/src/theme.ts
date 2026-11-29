@@ -3,24 +3,9 @@
  * applied as CSS custom properties on the root element. Every color in the
  * app CSS references a --vn-* token; switching palette is one call.
  */
-import type { PackagePalette } from '../../shared/types'
+import { TAG_COLORS, type PackagePalette } from '../../shared/types'
 
-export const TAG_COLOR_NAMES = [
-	'default',
-	'red',
-	'orange',
-	'yellow',
-	'olive',
-	'green',
-	'teal',
-	'blue',
-	'violet',
-	'purple',
-	'pink',
-	'brown',
-	'grey',
-	'black'
-] as const
+export const TAG_COLOR_NAMES = TAG_COLORS
 
 export interface Palette {
 	name: string

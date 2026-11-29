@@ -59,7 +59,7 @@ async function call(path, options = {}) {
 	} catch {
 		// plain text response
 	}
-	return { status: response.status, data }
+	return { status: response.status, data, etag: response.headers.get('etag') }
 }
 
 console.log('server lifecycle and auth:')
@@ -98,6 +98,9 @@ check('skip and limit are applied', limited.status === 200 && limited.data.lengt
 const note = await call('/notes/work/note.md')
 check('note read returns full body', note.status === 200 && note.data.body.includes('Zebra in the meadow.'))
 check('note read returns frontmatter title', note.data.frontmatter.title === 'Alpha note')
+check('note read exposes ETag and an id', note.etag === `"${note.data.etag}"` && note.data.id.startsWith('path:'))
+check('ETag is stable across reads', (await call('/notes/work/note.md')).etag === note.etag)
+check('list entries carry id and etag', listed.data.every((n) => typeof n.id === 'string' && /^[0-9a-f]{64}$/.test(n.etag)))
 check('traversal is rejected', (await call('/notes/..%2F..%2Fetc%2Fpasswd')).status === 400)
 check('unknown route is 404', (await call('/missing')).status === 404)
 check('notebooks are listed', (await call('/notebooks')).data.includes('work'))
@@ -120,6 +123,23 @@ check('create returns the new note', created.status === 201 && typeof created.da
 const createdPath = created.data.path
 const createdRead = await call(`/notes/${createdPath}`)
 check('created note can be read back', createdRead.data.body.includes('Fresh body.'))
+check('created note carries a note: id and ETag', createdRead.data.id.startsWith('note:') && createdRead.etag === `"${createdRead.data.etag}"`)
+
+console.log('\nconditional writes:')
+const stale = await call(`/notes/${createdPath}`, {
+	method: 'PUT',
+	body: { body: 'Stale.\n' },
+	headers: { 'if-match': '"0000000000000000000000000000000000000000000000000000000000000000"' }
+})
+check('a stale If-Match returns 412 with the current ETag', stale.status === 412 && stale.data.etag === createdRead.data.etag)
+check('a stale write left the note intact', (await call(`/notes/${createdPath}`)).data.body.includes('Fresh body.'))
+const conditional = await call(`/notes/${createdPath}`, {
+	method: 'PUT',
+	body: { body: 'Conditional.\n' },
+	headers: { 'if-match': createdRead.etag }
+})
+check('a current If-Match succeeds and rotates the ETag', conditional.status === 200 && conditional.etag !== createdRead.etag && conditional.data.etag === conditional.etag?.replace(/"/g, ''))
+
 const updated = await call(`/notes/${createdPath}`, { method: 'PUT', body: { body: 'Edited body.\n' } })
 check('body update preserves frontmatter', updated.status === 200 && updated.data.title === 'Made by API')
 const patched = await call(`/notes/${createdPath}`, { method: 'PUT', body: { frontmatter: { status: 'completed' } } })
@@ -128,6 +148,109 @@ check('empty update is rejected', (await call(`/notes/${createdPath}`, { method:
 check('delete moves the note to trash', (await call(`/notes/${createdPath}`, { method: 'DELETE' })).status === 200)
 check('trashed note is gone from the list', !(await call('/notes')).data.some((n) => n.path === createdPath))
 check('trash contains the note', (await store.listTrash()).some((n) => n.path.includes(createdPath.split('/').pop())))
+
+const doomed = await call('/notes', { method: 'POST', body: { title: 'Doomed' } })
+const doomedEtag = (await call(`/notes/${doomed.data.path}`)).etag
+check('delete with a stale If-Match is rejected', (await call(`/notes/${doomed.data.path}`, {
+	method: 'DELETE', headers: { 'if-match': '"nope"' }
+})).status === 412)
+check('a rejected delete leaves the note in place', (await call(`/notes/${doomed.data.path}`)).status === 200)
+check('delete with the current If-Match succeeds', (await call(`/notes/${doomed.data.path}`, {
+	method: 'DELETE', headers: { 'if-match': doomedEtag }
+})).status === 200)
+
+const race = await call('/notes', { method: 'POST', body: { title: 'Race ETag', body: 'start\n' } })
+const raceEtag = (await call(`/notes/${race.data.path}`)).etag
+const [winA, winB] = await Promise.all([
+	call(`/notes/${race.data.path}`, { method: 'PUT', body: { body: 'winner A\n' }, headers: { 'if-match': raceEtag } }),
+	call(`/notes/${race.data.path}`, { method: 'PUT', body: { body: 'winner B\n' }, headers: { 'if-match': raceEtag } })
+])
+check('two writers sharing one ETag: one wins, one gets 412',
+	[winA.status, winB.status].includes(200) && [winA.status, winB.status].includes(412))
+
+console.log('\nnotebooks:')
+const nb = await call('/notebooks', { method: 'POST', body: { path: 'work/projects/api' } })
+check('notebook is created', nb.status === 201 && nb.data.path === 'work/projects/api')
+check('new notebook is listed', (await call('/notebooks')).data.includes('work/projects/api'))
+const nbNote = await call('/notes', { method: 'POST', body: { notebook: 'work/projects/api', title: 'In API book' } })
+check('a note can be created in the new notebook', nbNote.status === 201 && nbNote.data.path.startsWith('work/projects/api/'))
+const nbRenamed = await call(`/notebooks/${encodeURIComponent('work/projects/api')}`, {
+	method: 'PATCH', body: { path: 'work/renamed-api' }
+})
+check('notebook rename succeeds', nbRenamed.status === 200 && nbRenamed.data.path === 'work/renamed-api')
+check('notes follow the renamed notebook', (await call('/notes')).data.some((n) => n.path === 'work/renamed-api/In API book.md'))
+check('dot notebooks are rejected', (await call('/notebooks', { method: 'POST', body: { path: '.vault/nope' } })).status === 400)
+const nbDeleted = await call(`/notebooks/${encodeURIComponent('work/renamed-api')}`, { method: 'DELETE' })
+check('deleting a notebook trashes its notes', nbDeleted.status === 200 && nbDeleted.data.trashed === 1)
+check('the notebook folder is gone', !(await call('/notebooks')).data.includes('work/renamed-api'))
+
+console.log('\ntags:')
+const tagCreated = await call('/tags', { method: 'POST', body: { name: 'api-tag', color: 'teal' } })
+check('tag is registered with a color', tagCreated.status === 201 && tagCreated.data.color === 'teal')
+check('registered tag appears in the list', (await call('/tags')).data.includes('api-tag'))
+await call('/notes/work/note.md', { method: 'PUT', body: { frontmatter: { tags: ['work', 'api-tag'] } } })
+check('tag color round-trips', (await call('/tags/api-tag')).data.color === 'teal')
+const tagRenamed = await call('/tags/api-tag', { method: 'PATCH', body: { name: 'renamed-api-tag', color: 'blue' } })
+check('renaming a tag updates notes', tagRenamed.status === 200 && tagRenamed.data.updatedNotes === 1)
+check('note carries the renamed tag', (await call('/notes/work/note.md')).data.frontmatter.tags.includes('renamed-api-tag'))
+check('old tag is gone from the list', !(await call('/tags')).data.includes('api-tag'))
+const tagDeleted = await call('/tags/renamed-api-tag', { method: 'DELETE' })
+check('deleting a tag de-associates it', tagDeleted.status === 200 && tagDeleted.data.updatedNotes === 1)
+check('note no longer carries the tag', !(await call('/notes/work/note.md')).data.frontmatter.tags.includes('renamed-api-tag'))
+
+console.log('\ntrash lifecycle:')
+const trashMe = await call('/notes', { method: 'POST', body: { title: 'Trash me', notebook: 'work', body: 'bye\n' } })
+await call(`/notes/${encodeURIComponent(trashMe.data.path)}`, { method: 'DELETE' })
+check('trashed note appears in the trash list', (await call('/trash')).data.some((n) => n.path.endsWith('Trash me.md')))
+const restored = await call(`/trash/${encodeURIComponent('Trash me.md')}`, { method: 'POST' })
+check('a trashed note can be restored', restored.status === 200 && restored.data.path === 'work/Trash me.md')
+await call(`/notes/${encodeURIComponent(restored.data.path)}`, { method: 'DELETE' })
+const permanent = await call(`/trash/${encodeURIComponent('Trash me.md')}`, { method: 'DELETE' })
+check('a trashed note can be deleted permanently', permanent.status === 200)
+check('permanently deleted note is gone', !(await call('/trash')).data.some((n) => n.path.endsWith('Trash me.md')))
+
+console.log('\nnote actions and batches:')
+const actionNote = await call('/notes', { method: 'POST', body: { title: 'Action note', notebook: 'work', body: 'body\n' } })
+const renamedNote = await call(`/note-actions/${encodeURIComponent(actionNote.data.path)}`, {
+	method: 'POST', body: { action: 'rename', title: 'Renamed by API' }
+})
+check('rename action updates title and path', renamedNote.status === 200 && renamedNote.data.title === 'Renamed by API')
+const movedNote = await call(`/note-actions/${encodeURIComponent(renamedNote.data.path)}`, {
+	method: 'POST', body: { action: 'move', notebook: 'work/deep' }
+})
+check('move action relocates the note', movedNote.status === 200 && movedNote.data.path.startsWith('work/deep/'))
+const duplicated = await call(`/note-actions/${encodeURIComponent(movedNote.data.path)}`, {
+	method: 'POST', body: { action: 'duplicate' }
+})
+check('duplicate action creates a distinct note', duplicated.status === 201 && duplicated.data.id !== movedNote.data.id)
+
+const batchA = await call('/notes', { method: 'POST', body: { title: 'Batch A', notebook: 'work', body: 'a\n' } })
+const batchB = await call('/notes', { method: 'POST', body: { title: 'Batch B', notebook: 'work', body: 'b\n' } })
+const batch = await call('/notes/batch', {
+	method: 'POST',
+	body: { paths: [batchA.data.path, batchB.data.path], action: 'status', value: 'completed' }
+})
+check('batch status updates every note', batch.status === 200 && batch.data.count === 2)
+check('batch status is persisted', (await call(`/notes/${encodeURIComponent(batchA.data.path)}`)).data.frontmatter.status === 'completed')
+const batchTag = await call('/notes/batch', {
+	method: 'POST', body: { paths: [batchA.data.path], action: 'tag', value: 'bulk' }
+})
+check('batch tag adds the tag', batchTag.status === 200 && (await call(`/notes/${encodeURIComponent(batchA.data.path)}`)).data.frontmatter.tags.includes('bulk'))
+const batchUntag = await call('/notes/batch', {
+	method: 'POST', body: { paths: [batchA.data.path], action: 'untag', value: 'bulk' }
+})
+check('batch untag removes the tag', batchUntag.status === 200 && !(await call(`/notes/${encodeURIComponent(batchA.data.path)}`)).data.frontmatter.tags.includes('bulk'))
+const batchMove = await call('/notes/batch', {
+	method: 'POST', body: { paths: [batchA.data.path], action: 'move', value: 'work/deep' }
+})
+check('batch move relocates the note', batchMove.status === 200 && batchMove.data.results[0].path.startsWith('work/deep/'))
+const batchTrash = await call('/notes/batch', {
+	method: 'POST', body: { paths: [batchB.data.path], action: 'trash' }
+})
+check('batch trash moves the note', batchTrash.status === 200 && batchTrash.data.results[0].trashed === true)
+check('invalid batch actions are rejected', (await call('/notes/batch', {
+	method: 'POST', body: { paths: ['work/note.md'], action: ' fly', value: 'x' }
+})).status === 400)
 
 console.log('\nfrontmatter validation:')
 check('prototype key is rejected over HTTP', (await call('/notes/work/note.md', {
@@ -139,6 +262,10 @@ check('nested value is rejected over HTTP', (await call('/notes/work/note.md', {
 	body: { frontmatter: { title: { nested: true } } }
 })).status === 400)
 check('rejected patch left the note intact', (await call('/notes/work/note.md')).data.frontmatter.title === 'Alpha note')
+const forged = await call('/notes/work/note.md', {
+	method: 'PUT', body: { frontmatter: { id: 'note:forged' } }
+})
+check('frontmatter patches cannot change the note id', forged.status === 200 && (await call('/notes/work/note.md')).data.frontmatter.id !== 'note:forged')
 
 console.log('\nrate limit:')
 let rateLimited = false

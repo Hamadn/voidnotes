@@ -56,12 +56,21 @@ files; the app indexes them and leaves them where they are.
 | --- | --- |
 | Notes | `.md` files anywhere in the vault |
 | Notebook | the containing folder (nested folders allowed) |
-| Frontmatter | `title`, `tags`, `status`, `created`, `updated`, `pinned` |
+| Frontmatter | `id`, `title`, `tags`, `status`, `created`, `updated`, `pinned` |
 | Trash | `.trash/` inside the vault |
 | Templates | `.vault/templates/*.md` |
 | Tag colors / notebook icons | `.vault/tags.json`, `.vault/notebooks.json` |
 | Search index | in memory, rebuilt at startup, kept fresh by the watcher |
 | Revision history | the vault's own git repository |
+
+Every note carries a stable `id` in frontmatter (`note:<uuid>` for new notes).
+Files written before this field existed report a deterministic `path:<hash>`
+id and get it persisted on their next write; copies and template instances get
+their own id. `id` is immutable through the UI, IPC and HTTP APIs. Note
+metadata and single-note reads also expose an `etag` — a SHA-256 of the raw
+file — which the local HTTP API returns as `ETag` and accepts as `If-Match`
+(`412` on a stale write). The MCP `read_note`, `update_note` and `patch_note`
+tools pass it through, so agents get optimistic concurrency without a database.
 
 Application settings (window geometry, appearance, view mode, keymap path and
 optional local-server credentials) live in Electron's `userData` directory:
@@ -85,6 +94,19 @@ pnpm mcp
 The server refuses to leave `127.0.0.1` / `::1`, and credentials are stored
 with `0600` permissions. You do not need it for normal use or for the test
 suite.
+
+Besides notes, the HTTP API exposes notebooks (`GET/POST /notebooks`,
+`PATCH/DELETE /notebooks/<path>`), tags (`GET/POST /tags`,
+`GET/PATCH/DELETE /tags/<name>`), the trash (`GET/DELETE /trash`,
+`POST/DELETE /trash/<path>`), note actions (`POST /note-actions/<path>` with
+`rename`, `move` or `duplicate`), and batches (`POST /notes/batch` with
+`trash`, `pin`, `unpin`, `move`, `status`, `tag` or `untag`). Deleting a
+notebook trashes its notes; deleting a tag removes it from every note. The MCP
+server wraps these as `voidnotes_create_notebook`, `voidnotes_rename_notebook`,
+`voidnotes_delete_notebook`, `voidnotes_create_tag`, `voidnotes_rename_tag`,
+`voidnotes_delete_tag`, `voidnotes_list_trash`, `voidnotes_restore_note`,
+`voidnotes_delete_trashed_note`, `voidnotes_rename_note`, `voidnotes_move_note`,
+`voidnotes_duplicate_note` and `voidnotes_batch_notes`.
 
 ## Project layout
 

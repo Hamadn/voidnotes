@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { SORT_ORDERS, VIEW_MODES } from './types'
+import { NOTE_STATUSES, SORT_ORDERS, TAG_COLORS, VIEW_MODES } from './types'
 
 /** Every field is optional because the renderer sends partial patches. */
 export const SettingsPatch = z.object({
@@ -69,6 +69,34 @@ export function parseFrontmatterPatch(raw: unknown): Record<string, unknown> {
 
 export const MetaKind = z.enum(['tags', 'notebooks'])
 export const MetaValues = z.record(z.string(), z.string())
+
+/** Tag names are single YAML scalars: no separators, no leading dot. */
+export const TagName = z.string().min(1).max(64).refine(
+	(value) => !/[\\/\r\n\t]/.test(value) && !value.startsWith('.') && value.trim() === value,
+	{ message: 'tag name must be a single non-empty word or phrase' }
+)
+
+export const TagColorSchema = z.enum(TAG_COLORS)
+
+export const NOTE_BATCH_ACTIONS = ['trash', 'pin', 'unpin', 'move', 'status', 'tag', 'untag'] as const
+
+/** One batch request applies a single action to every listed note. */
+export const NoteBatch = z.object({
+	paths: z.array(NotePath).min(1),
+	action: z.enum(NOTE_BATCH_ACTIONS),
+	value: z.string().optional()
+}).strict().superRefine((batch, ctx) => {
+	const needsValue = batch.action === 'move' || batch.action === 'status' || batch.action === 'tag' || batch.action === 'untag'
+	if (needsValue && !batch.value) {
+		ctx.addIssue({ code: 'custom', path: ['value'], message: `${batch.action} requires a value` })
+	}
+	if (batch.action === 'move' && batch.value !== undefined && !isSafeRelativePath(batch.value)) {
+		ctx.addIssue({ code: 'custom', path: ['value'], message: 'invalid notebook path' })
+	}
+	if (batch.action === 'status' && batch.value !== undefined && !(NOTE_STATUSES as readonly string[]).includes(batch.value)) {
+		ctx.addIssue({ code: 'custom', path: ['value'], message: 'unknown note status' })
+	}
+})
 
 /** Validate an IPC string argument instead of coercing arbitrary values. */
 export function asString(value: unknown): string {
