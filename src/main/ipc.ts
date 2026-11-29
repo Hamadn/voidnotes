@@ -19,8 +19,6 @@ import { loadSettings, mergeSettings, saveSettings } from './settings'
 import { asString, MetaKind, MetaValues, NotePath, NotebookPath, parseFrontmatterPatch, SettingsPatch } from '../shared/schemas'
 import type { Settings, WindowOptions } from '../shared/types'
 
-const appFile = join(__dirname, '../renderer/index.html')
-
 /**
  * Register a privileged handler only for the app document. A renderer that
  * somehow navigates elsewhere must not be able to call the whole bridge.
@@ -34,7 +32,7 @@ function secureHandle<A extends unknown[]>(
 ): void {
 	registeredChannels.add(channel)
 	ipcMain.handle(channel, (event, ...args: unknown[]) => {
-		if (!isAppUrl(event.senderFrame?.url ?? '', appFile)) {
+		if (!isAppUrl(event.senderFrame?.url ?? '')) {
 			throw new Error('unauthorized IPC sender')
 		}
 		const run = listener as (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown

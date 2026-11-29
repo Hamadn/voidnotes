@@ -1,7 +1,8 @@
-import { app, BrowserWindow, safeStorage, session, shell } from 'electron'
-import { join } from 'path'
+import { app, BrowserWindow, net, protocol, safeStorage, session, shell } from 'electron'
+import { join, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { registerIpc } from './ipc'
-import { isAppUrl } from './app-url'
+import { APP_HOST, APP_PROTOCOL, appUrl, isAppUrl } from './app-url'
 import { allowsPermission } from './permissions'
 import { configureSettingsCodec, loadSettings, saveSettings } from './settings'
 import { setMermaidProvider } from '../shared/mermaid'
@@ -14,6 +15,31 @@ const windows = new Map<number, BrowserWindow>()
 const geometryTimers = new Map<number, ReturnType<typeof setTimeout>>()
 let mainWindowId: number | null = null
 let nextSlot = 1
+
+// Must be declared before app ready so pages get normal URL semantics.
+protocol.registerSchemesAsPrivileged([
+	{ scheme: APP_PROTOCOL, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+])
+const rendererDir = join(__dirname, '../renderer')
+
+/** Serve only files inside the renderer bundle; reject traversal attempts. */
+function registerRendererProtocol(): void {
+	protocol.handle(APP_PROTOCOL, (request) => {
+		const url = new URL(request.url)
+		if (url.host !== APP_HOST) return new Response('Forbidden', { status: 403 })
+		let pathname: string
+		try {
+			pathname = decodeURIComponent(url.pathname)
+		} catch {
+			return new Response('Bad request', { status: 400 })
+		}
+		const file = resolve(join(rendererDir, pathname.replace(/^\/+/, '')))
+		if (file !== rendererDir && !file.startsWith(rendererDir + sep)) {
+			return new Response('Forbidden', { status: 403 })
+		}
+		return net.fetch(pathToFileURL(file).toString())
+	})
+}
 
 // Main-process exports render Mermaid against a restricted, one-off DOM.
 setMermaidProvider(nodeMermaid)
@@ -68,9 +94,6 @@ function openExternal(raw: string): void {
 	if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:') return
 	void shell.openExternal(url.toString()).catch((err: unknown) => console.error('[shell] open failed', err))
 }
-
-const appFile = join(__dirname, '../renderer/index.html')
-const fromApp = (raw: string): boolean => isAppUrl(raw, appFile)
 
 function createWindow(options: WindowOptions = {}): BrowserWindow {
 	const settings = loadSettings(settingsFile)
@@ -148,7 +171,7 @@ function createWindow(options: WindowOptions = {}): BrowserWindow {
 
 	// A note must never be able to navigate the window away from the app.
 	win.webContents.on('will-navigate', (event, url) => {
-		if (fromApp(url)) return
+		if (isAppUrl(url)) return
 		event.preventDefault()
 		openExternal(url)
 	})
@@ -157,7 +180,7 @@ function createWindow(options: WindowOptions = {}): BrowserWindow {
 	if (process.env['ELECTRON_RENDERER_URL']) {
 		void win.loadURL(process.env['ELECTRON_RENDERER_URL']).catch(loadError)
 	} else {
-		void win.loadFile(join(__dirname, '../renderer/index.html')).catch(loadError)
+		void win.loadURL(appUrl()).catch(loadError)
 	}
 	console.log(`[voidnotes] window ready (slot ${slot}${simple ? ', simple' : ''})`)
 	return win
@@ -206,6 +229,7 @@ if (!app.requestSingleInstanceLock()) {
 	app.on('second-instance', () => focusOrCreateWindow())
 
 	void app.whenReady().then(() => {
+		registerRendererProtocol()
 		// Electron otherwise auto-approves permission requests from any frame.
 		session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
 			callback(allowsPermission(permission))

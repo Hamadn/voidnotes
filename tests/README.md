@@ -32,7 +32,7 @@ node tests/e2e/palette.mjs   # one suite, if the app is already built
 
 Preview images are loaded through `images:read` as `data:` URLs rather than
 `file:` URLs, so they work when the renderer is served over `http://` in dev
-mode as well as from `file://` in the built app.
+mode as well as from the packaged app's `voidnotes://` custom protocol.
 
 The history suites need a `git` binary; `unit/history.mjs` skips itself when
 git is missing. The history E2E suite initializes git inside its throwaway
