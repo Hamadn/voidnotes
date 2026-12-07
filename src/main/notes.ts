@@ -42,7 +42,7 @@ export function ensureNoteId(data: Record<string, unknown>, relPath: string): st
 /** Add `id` frontmatter to a raw note without touching its body. */
 export function withNoteId(raw: string, relPath: string): string {
 	const parsed = matter(raw)
-	const data = parsed.data as Record<string, unknown>
+	const data = parsed.data
 	ensureNoteId(data, relPath)
 	return matter.stringify(parsed.content, data)
 }
@@ -89,7 +89,7 @@ export async function uniqueWrite(
 			await writeFile(candidate, content, { flag: 'wx' })
 			return candidate
 		} catch (err) {
-			if (err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'EEXIST') continue
+			if (err instanceof Error && 'code' in err && err.code === 'EEXIST') continue
 			throw err
 		}
 	}
@@ -106,8 +106,8 @@ function normalizeTags(value: unknown): string[] {
 }
 
 function normalizeStatus(value: unknown): NoteStatus {
-	return typeof value === 'string' && (NOTE_STATUSES as readonly string[]).includes(value)
-		? (value as NoteStatus)
+	return typeof value === 'string' && NOTE_STATUSES.includes(value)
+		? value
 		: 'none'
 }
 
@@ -146,7 +146,7 @@ function asDateString(value: unknown): string | undefined {
 /** Build NoteMeta from a note's raw file content plus its stat times. */
 export function buildNoteMeta(relPath: string, raw: string, born: Date, modified: Date): NoteMeta {
 	const parsed = matter(raw)
-	const data = parsed.data as Record<string, unknown>
+	const data = parsed.data
 	const content = parsed.content
 	const fileName = relPath.split('/').pop() ?? relPath
 	const fallbackTitle = fileName.replace(/\.md$/i, '')
@@ -156,8 +156,8 @@ export function buildNoteMeta(relPath: string, raw: string, born: Date, modified
 			: (firstHeading(content) ?? fallbackTitle)
 	const template = data['_template']
 	const description =
-		typeof template === 'object' && template !== null && typeof (template as Record<string, unknown>)['description'] === 'string'
-			? ((template as Record<string, unknown>)['description'] as string)
+		typeof template === 'object' && template !== null && typeof template['description'] === 'string'
+			? template['description']
 			: undefined
 	return {
 		path: relPath,
