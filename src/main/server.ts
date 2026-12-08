@@ -169,8 +169,11 @@ export class LocalServer {
 	private server: Server | null = null
 	private signature = ''
 	private queue: Promise<void> = Promise.resolve()
-	/** Per-note gates: a check-then-write with If-Match must not interleave. */
-	private noteLocks = new Map<string, Promise<void>>()
+	/** Per-note gates live on the store so HTTP and IPC writes share them. */
+	private withNoteLock<T>(path: string, run: () => Promise<T>): Promise<T> {
+		const store = this.getStore()
+		return store ? store.withNoteLock(path, run) : run()
+	}
 
 	constructor(private getStore: () => VaultStore | null) {}
 
@@ -245,26 +248,6 @@ export class LocalServer {
 		if (!server) return
 		await new Promise<void>((resolve) => server.close(() => resolve()))
 		console.log('[server] stopped')
-	}
-
-	/** Serialize read-check-write for one note without blocking other notes. */
-	private async withNoteLock<T>(path: string, run: () => Promise<T>): Promise<T> {
-		const previous = this.noteLocks.get(path) ?? Promise.resolve()
-		let release = (): void => {}
-		const gate = new Promise<void>((resolve) => {
-			release = resolve
-		})
-		const chain = previous.then(() => gate)
-		this.noteLocks.set(path, chain)
-		await previous
-		try {
-			return await run()
-		} finally {
-			release()
-			void chain.then(() => {
-				if (this.noteLocks.get(path) === chain) this.noteLocks.delete(path)
-			})
-		}
 	}
 
 	/** Return the current hash, or send 412 and null when If-Match is stale. */

@@ -24,6 +24,16 @@ export function etagOf(raw: string): string {
 	return createHash('sha256').update(raw).digest('hex')
 }
 
+/**
+ * Version of a body, ignoring line endings and the trailing newline the file
+ * format adds. The editor writes bodies, so this — not the raw file — is what a
+ * guarded save compares: a frontmatter-only edit must not fail the save.
+ */
+export function bodyHashOf(body: string): string {
+	const canonical = body.replace(/\r\n?/g, '\n').replace(/\n$/, '')
+	return createHash('sha256').update(canonical).digest('hex')
+}
+
 function noteIdentity(data: Record<string, unknown>, relPath: string): string {
 	const value = data['id']
 	return typeof value === 'string' && value.trim() ? value.trim() : noteIdForPath(relPath)

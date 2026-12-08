@@ -7,6 +7,7 @@ import { SearchIndex } from './search-index'
 import {
 	applyFrontmatter,
 	buildNoteMeta,
+	bodyHashOf,
 	ensureNoteId,
 	newNoteId,
 	noteIdForPath,
@@ -18,14 +19,15 @@ import {
 	uniqueWrite,
 	withNoteId
 } from './notes'
-import type { ChangeRecord, NoteMeta } from '../shared/types'
+import type { ChangeRecord, NoteMeta, NoteWriteResult } from '../shared/types'
 
 const SELF_WRITE_WINDOW_MS = 2000
 const CHANGE_DEBOUNCE_MS = 150
 
 /** CodeMirror edits with LF; an untouched CRLF note must still count as unchanged. */
 function sameBody(a: string, b: string): boolean {
-	return a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n')
+	const strip = (body: string): string => body.replace(/\r\n?/g, '\n').replace(/\n$/, '')
+	return strip(a) === strip(b)
 }
 
 /** Owns one open vault: scans, note operations, search index and the watcher. */
@@ -40,6 +42,8 @@ export class VaultStore {
 	/** Session-scoped change feed; `seq` restarts when the app opens a vault. */
 	private sequence = 0
 	private changeLog: ChangeRecord[] = []
+	/** Per-note gates: a read-check-write must not interleave with another writer. */
+	private noteLocks = new Map<string, Promise<void>>()
 
 	constructor(
 		root: string,
@@ -173,6 +177,26 @@ export class VaultStore {
 		return readFile(this.abs(relPath), 'utf8')
 	}
 
+	/** Serialize read-check-write for one note without blocking other notes. */
+	async withNoteLock<T>(relPath: string, run: () => Promise<T>): Promise<T> {
+		const previous = this.noteLocks.get(relPath) ?? Promise.resolve()
+		let release = (): void => {}
+		const gate = new Promise<void>((resolve) => {
+			release = resolve
+		})
+		const chain = previous.then(() => gate)
+		this.noteLocks.set(relPath, chain)
+		await previous
+		try {
+			return await run()
+		} finally {
+			release()
+			void chain.then(() => {
+				if (this.noteLocks.get(relPath) === chain) this.noteLocks.delete(relPath)
+			})
+		}
+	}
+
 	// ── note operations ─────────────────────────────────────────────────────
 
 	/**
@@ -201,6 +225,22 @@ export class VaultStore {
 		const saved = await this.metaFor(relPath)
 		this.recordChange(saved)
 		return saved
+	}
+
+	/**
+	 * Guarded body write: when `expectedBodyHash` is given, fail instead of
+	 * writing if the body changed since that version was read. The check and
+	 * write share the note's lock, so no other writer can slip in between.
+	 * Frontmatter-only changes are not a conflict; `write` keeps them.
+	 */
+	async writeIfUnchanged(relPath: string, body: string, expectedBodyHash?: string): Promise<NoteWriteResult> {
+		return this.withNoteLock(relPath, async () => {
+			if (expectedBodyHash !== undefined) {
+				const current = bodyHashOf(matter(await this.read(relPath)).content)
+				if (current !== expectedBodyHash) return { ok: false, conflict: true, bodyHash: current }
+			}
+			return { ok: true, note: await this.write(relPath, body), bodyHash: bodyHashOf(body) }
+		})
 	}
 
 	/** Replace a file's raw contents (used by history restore), keeping the index fresh. */

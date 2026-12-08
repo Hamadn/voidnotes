@@ -240,7 +240,17 @@ export interface Settings {
 export interface NoteContent {
 	frontmatter: Record<string, unknown>
 	body: string
+	/** Hash of the body the editor based this buffer on; the base for a guarded write. */
+	bodyHash: string
 }
+
+/**
+ * Result of a guarded body write. `conflict` means the body changed on disk
+ * since the caller loaded that version; nothing was written.
+ */
+export type NoteWriteResult =
+	| { ok: true; note: NoteMeta; bodyHash: string }
+	| { ok: false; conflict: true; bodyHash: string }
 
 /** One commit touching a note in the vault's own git repository. */
 export interface Revision {

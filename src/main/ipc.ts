@@ -8,7 +8,7 @@ import { ImageStore, mimeForExtension } from './images'
 import { ExportStore } from './export'
 import { printPdf } from './print'
 import { KeymapStore } from './keymap'
-import { splitNote } from './notes'
+import { bodyHashOf, splitNote } from './notes'
 import { PackageStore } from './packages'
 import { ThemeCatalog } from './theme-catalog'
 import { LocalServer } from './server'
@@ -20,6 +20,9 @@ import { asString, MetaKind, MetaValues, NotePath, NotebookPath, parseFrontmatte
 import type { Settings, WindowOptions } from '../shared/types'
 
 const appFile = join(__dirname, '../renderer/index.html')
+
+// e2e hook: widen the mount-time read race deterministically (tests/e2e/newnote.mjs).
+const READ_DELAY_MS = Number(process.env['VOIDNOTES_TEST_READ_DELAY_MS'] ?? 0)
 
 /**
  * Register a privileged handler only for the app document. A renderer that
@@ -193,13 +196,20 @@ export function registerIpc(
 		store?.writeMeta(MetaKind.parse(kind), MetaValues.parse(values))
 	)
 	secureHandle('notes:search', (_e, query: string) => store?.search(asString(query)) ?? [])
-	secureHandle('notes:read', (_e, relPath: string) => {
+	secureHandle('notes:read', async (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
-		return store.read(NotePath.parse(relPath)).then((raw) => splitNote(raw))
+		if (READ_DELAY_MS > 0) await new Promise((resolve) => setTimeout(resolve, READ_DELAY_MS))
+		const raw = await store.read(NotePath.parse(relPath))
+		const content = splitNote(raw)
+		return { ...content, bodyHash: bodyHashOf(content.body) }
 	})
-	secureHandle('notes:write', (_e, relPath: string, body: string) => {
+	secureHandle('notes:write', (_e, relPath: string, body: string, expectedBodyHash?: unknown) => {
 		if (!store) throw new Error('no vault open')
-		return store.write(NotePath.parse(relPath), String(body))
+		return store.writeIfUnchanged(
+			NotePath.parse(relPath),
+			String(body),
+			typeof expectedBodyHash === 'string' ? expectedBodyHash : undefined
+		)
 	})
 	secureHandle('notes:create', (_e, notebook: string, title: string) => {
 		if (!store) throw new Error('no vault open')

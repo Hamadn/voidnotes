@@ -391,7 +391,10 @@ export function Editor({
 	const [matchIndex, setMatchIndex] = useState(0)
 	const [docText, setDocText] = useState('')
 	const [conflict, setConflict] = useState(false)
-	const baseBodyRef = useRef('')
+	/** Body version this buffer is based on; null until the body has loaded. */
+	const bodyHashRef = useRef<string | null>(null)
+	/** "Keep my version" writes without a version check. */
+	const forceRef = useRef(false)
 
 	useEffect(() => {
 		handlersRef.current = { onSaved, onError, onBodyChange, onFrontmatter, onDirtyChange, onSavingChange }
@@ -541,10 +544,33 @@ export function Editor({
 	useEffect(() => {
 		saveRef.current = async () => {
 			if (!dirtyRef.current || !viewRef.current) return
+			// Capture the text now: an unmount destroys the view while a slow
+			// version read is still in flight.
+			const current = viewRef.current.state.doc.toString()
+			const force = forceRef.current
+			let expected = force ? undefined : bodyHashRef.current
 			try {
-				const current = viewRef.current.state.doc.toString()
-				const disk = await window.voidnotes.notes.read(pathRef.current)
-				if (disk.body !== baseBodyRef.current) {
+				if (expected === null) {
+					// Left before the body arrived. Learn the version now, but only
+					// adopt a blank note: writing over content we never showed would
+					// destroy it.
+					const content = await window.voidnotes.notes.read(pathRef.current)
+					if (content.body.trim() !== '') {
+						forceRef.current = false
+						if (unmountingRef.current) {
+							handlersRef.current.onError('This note changed on disk; pending edits were not saved.')
+						} else {
+							setConflict(true)
+							handlersRef.current.onDirtyChange(true)
+						}
+						return
+					}
+					bodyHashRef.current = content.bodyHash
+					expected = content.bodyHash
+				}
+				const result = await window.voidnotes.notes.write(pathRef.current, current, expected)
+				forceRef.current = false
+				if (!result.ok) {
 					if (unmountingRef.current) {
 						// A conflict banner on a dying component is invisible; surface
 						// the loss through the app-level error channel instead.
@@ -555,12 +581,13 @@ export function Editor({
 					}
 					return
 				}
-				await window.voidnotes.notes.write(pathRef.current, current)
-				baseBodyRef.current = current
+				bodyHashRef.current = result.bodyHash
 				dirtyRef.current = false
+				setConflict(false)
 				handlersRef.current.onDirtyChange(false)
 				handlersRef.current.onSaved()
 			} catch (err) {
+				forceRef.current = false
 				handlersRef.current.onError(String(err))
 			}
 		}
@@ -591,7 +618,6 @@ export function Editor({
 
 	const replaceDoc = useCallback((body: string): void => {
 		const view = viewRef.current
-		baseBodyRef.current = body
 		if (!view) return
 		const change = diffReplace(view.state.doc.toString(), body)
 		if (!change) return
@@ -604,13 +630,26 @@ export function Editor({
 
 	useEffect(() => {
 		pathRef.current = path
+		bodyHashRef.current = null
 		dirtyRef.current = false
 		handlersRef.current.onDirtyChange(false)
 		let cancelled = false
 		void window.voidnotes.notes
 			.read(path)
 			.then((content) => {
-				if (!cancelled) replaceDoc(content.body)
+				if (cancelled) return
+				bodyHashRef.current = content.bodyHash
+				// Text typed before the body arrived: a blank note adopts the loaded
+				// version and saves; a note with content is left for the user to
+				// resolve rather than silently overwritten.
+				if (dirtyRef.current) {
+					if (content.body.trim() === '') void flushRef.current()
+					else setConflict(true)
+					return
+				}
+				dirtyRef.current = false
+				handlersRef.current.onDirtyChange(false)
+				replaceDoc(content.body)
 			})
 			.catch((err) => handlersRef.current.onError(String(err)))
 		return () => {
@@ -624,7 +663,9 @@ export function Editor({
 			void window.voidnotes.notes
 				.read(pathRef.current)
 				.then((content) => {
-					if (!dirtyRef.current) replaceDoc(content.body)
+					if (dirtyRef.current) return
+					bodyHashRef.current = content.bodyHash
+					replaceDoc(content.body)
 				})
 				.catch(() => {})
 		})
@@ -730,6 +771,7 @@ export function Editor({
 
 	async function updateFrontmatter(patch: Record<string, unknown>): Promise<void> {
 		try {
+			// Frontmatter-only writes do not change the body, so the save base stands.
 			await window.voidnotes.notes.update(path, patch)
 			handlersRef.current.onFrontmatter()
 		} catch (err) {
@@ -773,6 +815,7 @@ export function Editor({
 
 	const reloadFromDisk = (): void => {
 		void window.voidnotes.notes.read(pathRef.current).then((content) => {
+			bodyHashRef.current = content.bodyHash
 			replaceDoc(content.body)
 			dirtyRef.current = false
 			handlersRef.current.onDirtyChange(false)
@@ -781,8 +824,7 @@ export function Editor({
 	}
 
 	const keepMine = (): void => {
-		const current = viewRef.current?.state.doc.toString() ?? ''
-		baseBodyRef.current = current
+		forceRef.current = true
 		setConflict(false)
 		dirtyRef.current = true
 		void flushRef.current()

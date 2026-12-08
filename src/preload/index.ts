@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { isInvokeChannel } from '../shared/channels'
 import type { Keymap } from '../shared/keymap'
-import type { HistoryStatus, NoteContent, NoteMeta, PackageContributions, PackageInfo, RegistryTheme, Revision, SavedImage, Settings, WindowOptions } from '../shared/types'
+import type { HistoryStatus, NoteContent, NoteMeta, NoteWriteResult, PackageContributions, PackageInfo, RegistryTheme, Revision, SavedImage, Settings, WindowOptions } from '../shared/types'
 
 /** Window slots and the app version are passed as CLI arguments so a second window can open a note. */
 function argumentValue(name: string): string {
@@ -131,8 +131,8 @@ const api = {
 		listTemplates: (): Promise<NoteMeta[]> => invoke('notes:listTemplates'),
 		search: (query: string): Promise<NoteMeta[]> => invoke('notes:search', query),
 		read: (relPath: string): Promise<NoteContent> => invoke('notes:read', relPath),
-		write: (relPath: string, body: string): Promise<NoteMeta> =>
-			invoke('notes:write', relPath, body),
+		write: (relPath: string, body: string, expectedBodyHash?: string): Promise<NoteWriteResult> =>
+			invoke('notes:write', relPath, body, expectedBodyHash),
 		create: (notebook: string, title: string): Promise<NoteMeta> =>
 			invoke('notes:create', notebook, title),
 		createFromTemplate: (templatePath: string, notebook: string, title: string): Promise<NoteMeta> =>
