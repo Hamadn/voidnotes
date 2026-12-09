@@ -130,6 +130,8 @@ const api = {
 		listTrash: (): Promise<NoteMeta[]> => invoke('notes:listTrash'),
 		listTemplates: (): Promise<NoteMeta[]> => invoke('notes:listTemplates'),
 		search: (query: string): Promise<NoteMeta[]> => invoke('notes:search', query),
+		/** Notes skipped by the last scans because they could not be read. */
+		corrupt: (): Promise<string[]> => invoke('notes:corrupt'),
 		read: (relPath: string): Promise<NoteContent> => invoke('notes:read', relPath),
 		write: (relPath: string, body: string, expectedBodyHash?: string): Promise<NoteWriteResult> =>
 			invoke('notes:write', relPath, body, expectedBodyHash),

@@ -11,6 +11,7 @@ export function useVault(onError: (message: string | null) => void) {
 	const [templates, setTemplates] = useState<NoteMeta[]>([])
 	const [tagColors, setTagColors] = useState<Record<string, string>>({})
 	const [notebookIcons, setNotebookIcons] = useState<Record<string, string>>({})
+	const [corruptNotes, setCorruptNotes] = useState<string[]>([])
 	const [refreshQueue] = useState(createSerializer)
 
 	const refresh = useCallback((): Promise<void> => refreshQueue.run(async () => {
@@ -23,6 +24,8 @@ export function useVault(onError: (message: string | null) => void) {
 			setNotes(all)
 			setTrashed(trash)
 			setTemplates(tmpl)
+			// Optional call: a stale preload (renderer hot-reloaded ahead of main) must not break refresh.
+			setCorruptNotes(typeof window.voidnotes.notes.corrupt === 'function' ? await window.voidnotes.notes.corrupt().catch(() => []) : [])
 			onError(null)
 		} catch (err) {
 			onError(String(err))
@@ -69,7 +72,7 @@ export function useVault(onError: (message: string | null) => void) {
 	}
 
 	return {
-		vault, vaultLoading, setVault, notes, trashed, templates, tagColors, notebookIcons,
+		vault, vaultLoading, setVault, notes, trashed, templates, tagColors, notebookIcons, corruptNotes,
 		refresh, setTagColor, setNotebookIcon
 	}
 }

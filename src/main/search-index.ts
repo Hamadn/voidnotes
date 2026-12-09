@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import matter from 'gray-matter'
-import { scanFull, searchableText } from './notes'
+import { parseNote, scanFull, searchableText } from './notes'
 
 /** Lowercased full-text index, rebuilt from disk on open and kept fresh on writes. */
 export class SearchIndex {
@@ -16,7 +15,7 @@ export class SearchIndex {
 	}
 
 	async update(absPath: string, relPath: string): Promise<void> {
-		const parsed = matter(await readFile(absPath, 'utf8'))
+		const parsed = parseNote(await readFile(absPath, 'utf8'))
 		const title = typeof parsed.data['title'] === 'string' ? parsed.data['title'] : relPath
 		// scanFull() lowercases indexed text; in-app edits must do the same.
 		this.entries.set(relPath, `${title} ${searchableText(parsed.content)}`.toLowerCase())

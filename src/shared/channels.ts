@@ -6,7 +6,7 @@ export const IPC_INVOKE_CHANNELS = [
 	'keymap:get', 'keymap:path', 'keymap:reset',
 	'packages:path', 'packages:list', 'packages:load', 'packages:install', 'packages:uninstall',
 	'themes:list', 'themes:import',
-	'notes:list', 'notes:listTrash', 'notes:listTemplates', 'notes:search', 'notes:read',
+	'notes:list', 'notes:listTrash', 'notes:listTemplates', 'notes:search', 'notes:read', 'notes:corrupt',
 	'notes:write', 'notes:create', 'notes:fromTemplate', 'notes:applyTemplate', 'notes:plan',
 	'notes:trash', 'notes:restore', 'notes:emptyTrash', 'notes:update', 'notes:rename',
 	'notes:duplicate', 'notes:move', 'notes:setPinned',

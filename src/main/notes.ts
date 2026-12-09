@@ -5,6 +5,16 @@ import matter from 'gray-matter'
 import { isNotFound } from './fs'
 import { NOTE_STATUSES, type NoteMeta, type NoteStatus } from '../shared/types'
 
+/**
+ * Parse a note bypassing gray-matter's cache. Passing options skips both the
+ * cache read and write — important because gray-matter caches the file object
+ * *before* parsing, so a note whose YAML throws once would otherwise reparse
+ * "successfully" (empty frontmatter) on every later scan in this process.
+ */
+export function parseNote(raw: string): ReturnType<typeof matter> {
+	return matter(raw, {})
+}
+
 /** Fresh identity for a created note. Copies and template instances get their own. */
 export function newNoteId(): string {
 	return `note:${randomUUID()}`
@@ -51,7 +61,7 @@ export function ensureNoteId(data: Record<string, unknown>, relPath: string): st
 
 /** Add `id` frontmatter to a raw note without touching its body. */
 export function withNoteId(raw: string, relPath: string): string {
-	const parsed = matter(raw)
+	const parsed = parseNote(raw)
 	const data = parsed.data
 	ensureNoteId(data, relPath)
 	return matter.stringify(parsed.content, data)
@@ -155,7 +165,7 @@ function asDateString(value: unknown): string | undefined {
 
 /** Build NoteMeta from a note's raw file content plus its stat times. */
 export function buildNoteMeta(relPath: string, raw: string, born: Date, modified: Date): NoteMeta {
-	const parsed = matter(raw)
+	const parsed = parseNote(raw)
 	const data = parsed.data as Record<string, unknown>
 	const content = parsed.content
 	const fileName = relPath.split('/').pop() ?? relPath
@@ -192,13 +202,13 @@ export function byUpdatedDesc(a: NoteMeta, b: NoteMeta): number {
 
 /** Split raw note file into parsed frontmatter and markdown body. */
 export function splitNote(raw: string): { frontmatter: Record<string, unknown>; body: string } {
-	const parsed = matter(raw)
+	const parsed = parseNote(raw)
 	return { frontmatter: parsed.data, body: parsed.content }
 }
 
 /** Merge frontmatter fields into a raw file, leaving the body verbatim. `id` is immutable. */
 export function applyFrontmatter(raw: string, patch: Record<string, unknown>): string {
-	const parsed = matter(raw)
+	const parsed = parseNote(raw)
 	const data: Record<string, unknown> = { ...parsed.data }
 	for (const [key, value] of Object.entries(patch)) {
 		if (key === 'id') continue
@@ -235,7 +245,7 @@ export async function scanFull(root: string): Promise<Array<{ path: string; text
 			else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') {
 				try {
 					const raw = await readFile(join(root, child), 'utf8')
-					const { data, content } = matter(raw)
+					const { data, content } = parseNote(raw)
 					const title = typeof data['title'] === 'string' ? data['title'] : ''
 					out.push({ path: child, text: `${title} ${searchableText(content)}`.toLowerCase() })
 				} catch (err) {
@@ -252,7 +262,7 @@ export async function scanFull(root: string): Promise<Array<{ path: string; text
 }
 
 /** Notes in one directory (used for `.trash/` and `.vault/templates/`). */
-export async function scanDirectory(root: string, relDir: string): Promise<NoteMeta[]> {
+export async function scanDirectory(root: string, relDir: string, onSkip?: (relPath: string) => void): Promise<NoteMeta[]> {
 	const notes: NoteMeta[] = []
 	let entries
 	try {
@@ -270,6 +280,7 @@ export async function scanDirectory(root: string, relDir: string): Promise<NoteM
 			notes.push(buildNoteMeta(relPath, raw, st.birthtime, st.mtime))
 		} catch (err) {
 			console.error(`[notes] cannot read ${relPath}`, err)
+			onSkip?.(relPath)
 		}
 	}
 	return notes.sort(byUpdatedDesc)
@@ -301,7 +312,7 @@ export async function scanNotebooks(root: string): Promise<string[]> {
  * Walk the vault for markdown notes. Dot-directories (.trash, .vault, .git, …)
  * are not notebooks and never scanned here.
  */
-export async function scanVault(root: string): Promise<NoteMeta[]> {
+export async function scanVault(root: string, onSkip?: (relPath: string) => void): Promise<NoteMeta[]> {
 	const notes: NoteMeta[] = []
 
 	async function walk(rel: string): Promise<void> {
@@ -323,6 +334,7 @@ export async function scanVault(root: string): Promise<NoteMeta[]> {
 					notes.push(buildNoteMeta(childRel, raw, st.birthtime, st.mtime))
 				} catch (err) {
 					console.error(`[notes] cannot read ${childRel}`, err)
+					onSkip?.(childRel)
 				}
 			}
 		}

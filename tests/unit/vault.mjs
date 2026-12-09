@@ -354,4 +354,22 @@ await writeFile(`${closedDir}/outside.md`, 'edit after close\n')
 await new Promise((r) => setTimeout(r, 300))
 check('a closed store never fires another change', externalChanges === 0, `got ${externalChanges}`)
 
+console.log('\ncorrupt note reporting:')
+const corruptStore = new VaultStore(root, () => {})
+await corruptStore.open()
+const corruptGuard = console.error
+console.error = () => {}
+try {
+	await writeFile(`${root}/broken-corrupt.md`, '---\ntitle: [unclosed\n---\nbody\n')
+	const listed = await corruptStore.list()
+	check('corrupt note is hidden from the list', !listed.some((n) => n.path === 'broken-corrupt.md'))
+	check('corrupt note is reported to the UI', corruptStore.corruptNotes.includes('broken-corrupt.md'), JSON.stringify(corruptStore.corruptNotes))
+	await writeFile(`${root}/broken-corrupt.md`, '---\ntitle: Fixed\n---\nbody\n')
+	await corruptStore.list()
+	check('fixed note leaves the corrupt list', !corruptStore.corruptNotes.includes('broken-corrupt.md'))
+} finally {
+	console.error = corruptGuard
+}
+await corruptStore.close()
+
 summary()

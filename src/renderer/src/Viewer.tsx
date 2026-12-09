@@ -60,6 +60,8 @@ export interface ViewerProps {
 	viewMode: ViewMode
 	updateSettings: (patch: Partial<Settings>) => void
 	error: string | null
+	/** Notes skipped by vault scans because they could not be read. */
+	corruptNotes: string[]
 }
 
 export function Viewer({
@@ -70,7 +72,7 @@ export function Viewer({
 	setTemplateForCurrentNote, setPalette, setBlankSlateDismissedFor, editorVersion,
 	allTags, notebooks, editorPrefs, settings, showInstructions, refresh, setSaving, dirty, setDirty,
 	moveNotes, fail, setLiveBody, setBodyLoadedFor, editorApi, previewApi, notes,
-	openNote, distractionFree, viewMode, updateSettings, error
+	openNote, distractionFree, viewMode, updateSettings, error, corruptNotes
 }: ViewerProps): React.JSX.Element {
 	return (
 			<section className="viewer-pane" id="viewer">
@@ -179,7 +181,14 @@ export function Viewer({
 						<p>Select a note — or create one.</p>
 					</div>
 				)}
-				{error && <p className="error viewer-error" role="alert">{error}</p>}
+				{corruptNotes.length > 0 && (
+				<p className="error viewer-error corrupt-notes" role="status">
+					{corruptNotes.length === 1 ? '1 note could not be read and is hidden' : `${corruptNotes.length} notes could not be read and are hidden`}:{' '}
+					{corruptNotes.slice(0, 5).join(', ')}{corruptNotes.length > 5 ? `, and ${corruptNotes.length - 5} more` : ''}.
+					Fix the file and it will reappear.
+				</p>
+			)}
+			{error && <p className="error viewer-error" role="alert">{error}</p>}
 			</section>
 	)
 }

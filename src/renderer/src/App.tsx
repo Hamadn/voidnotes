@@ -91,7 +91,7 @@ function App(): React.JSX.Element {
 	const { settings, paths, updateSettings, resetSettings } = usePreferences(fail)
 	const viewMode: ViewMode = settings.viewMode ?? 'split'
 
-	const { vault, vaultLoading, setVault, notes, trashed, templates, tagColors, notebookIcons, refresh, setTagColor, setNotebookIcon } = useVault(fail)
+	const { vault, vaultLoading, setVault, notes, trashed, templates, tagColors, notebookIcons, corruptNotes, refresh, setTagColor, setNotebookIcon } = useVault(fail)
 
 	// Crash-recovery drafts are written by the editor before its save debounce.
 	// Offer them once at startup, before any editor mounts and can overwrite them.
@@ -477,6 +477,7 @@ function App(): React.JSX.Element {
 				viewMode={viewMode}
 				updateSettings={updateSettings}
 				error={error}
+				corruptNotes={corruptNotes}
 			/>
 
 			<Dialogs

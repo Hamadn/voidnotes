@@ -210,6 +210,7 @@ export function registerIpc(
 		store?.writeMeta(MetaKind.parse(kind), MetaValues.parse(values))
 	)
 	secureHandle('notes:search', (_e, query: string) => store?.search(asString(query)) ?? [])
+	secureHandle('notes:corrupt', () => store?.corruptNotes ?? [])
 	secureHandle('notes:read', async (_e, relPath: string) => {
 		if (!store) throw new Error('no vault open')
 		if (READ_DELAY_MS > 0) await new Promise((resolve) => setTimeout(resolve, READ_DELAY_MS))

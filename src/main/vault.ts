@@ -12,6 +12,7 @@ import {
 	ensureNoteId,
 	newNoteId,
 	noteIdForPath,
+	parseNote,
 	scanDirectory,
 	scanNotebooks,
 	scanVault,
@@ -47,6 +48,9 @@ export class VaultStore {
 	private noteLocks = new Map<string, Promise<void>>()
 	/** Whole-file read-modify-write operations must not interleave. */
 	private writeQueue: Promise<unknown> = Promise.resolve()
+	/** Notes the last scans had to skip (unreadable/unparseable), per surface. */
+	private skippedMain: string[] = []
+	private skippedSide: string[] = []
 
 	constructor(
 		root: string,
@@ -61,6 +65,11 @@ export class VaultStore {
 
 	get lastSeq(): number {
 		return this.sequence
+	}
+
+	/** Vault-relative paths skipped by the latest scans because they could not be read. */
+	get corruptNotes(): string[] {
+		return [...new Set([...this.skippedMain, ...this.skippedSide])].sort()
 	}
 
 	/** Changes after `since`, oldest first. The feed is session-scoped. */
@@ -140,7 +149,10 @@ export class VaultStore {
 	// ── listing and search ──────────────────────────────────────────────────
 
 	async list(): Promise<NoteMeta[]> {
-		return scanVault(this.root)
+		const skipped: string[] = []
+		const notes = await scanVault(this.root, (rel) => skipped.push(rel))
+		this.skippedMain = skipped
+		return notes
 	}
 
 	/** Folders that are notebooks, including ones without notes yet. */
@@ -150,12 +162,20 @@ export class VaultStore {
 
 	/** Notes moved out of the vault into `.trash/`. */
 	async listTrash(): Promise<NoteMeta[]> {
-		return scanDirectory(this.root, '.trash')
+		return this.scanSide('.trash')
 	}
 
 	/** Template files kept in `.vault/templates/` (may not exist yet). */
 	async listTemplates(): Promise<NoteMeta[]> {
-		return scanDirectory(this.root, '.vault/templates')
+		return this.scanSide('.vault/templates')
+	}
+
+	private async scanSide(relDir: string): Promise<NoteMeta[]> {
+		const skipped: string[] = []
+		const notes = await scanDirectory(this.root, relDir, (rel) => skipped.push(rel))
+		// Both side surfaces share one slot; the renderer refreshes them together.
+		this.skippedSide = [...this.skippedSide.filter((rel) => !rel.startsWith(`${relDir}/`)), ...skipped]
+		return notes
 	}
 
 	/** Tag colors and notebook icons live in small JSON files under `.vault/`. */
@@ -239,7 +259,7 @@ export class VaultStore {
 		let frontmatter: Record<string, unknown> = {}
 		try {
 			const raw = await readFile(abs, 'utf8')
-			const parsed = matter(raw)
+			const parsed = parseNote(raw)
 			frontmatter = parsed.data
 			// A save with an unchanged body must not rewrite the file or bump `updated`.
 			if (sameBody(parsed.content, body)) return this.metaFor(relPath)
@@ -267,7 +287,7 @@ export class VaultStore {
 	async writeIfUnchanged(relPath: string, body: string, expectedBodyHash?: string): Promise<NoteWriteResult> {
 		return this.withNoteLock(relPath, async () => {
 			if (expectedBodyHash !== undefined) {
-				const current = bodyHashOf(matter(await this.read(relPath)).content)
+				const current = bodyHashOf(parseNote(await this.read(relPath)).content)
 				if (current !== expectedBodyHash) return { ok: false, conflict: true, bodyHash: current }
 			}
 			return { ok: true, note: await this.write(relPath, body), bodyHash: bodyHashOf(body) }
@@ -379,7 +399,7 @@ export class VaultStore {
 	async duplicate(relPath: string): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		const meta = await this.metaFor(relPath)
-		const parsed = matter(await readFile(abs, 'utf8'))
+		const parsed = parseNote(await readFile(abs, 'utf8'))
 		// A copy is a new note: it must not share the source's identity.
 		const copy = { ...parsed.data, id: newNoteId(), title: `${meta.title} (copy)` }
 		const content = matter.stringify(parsed.content, copy)
@@ -431,7 +451,7 @@ export class VaultStore {
 		if (!relPath.startsWith('.trash/')) throw new Error('only trashed notes can be restored')
 		const abs = this.abs(relPath)
 		const raw = await readFile(abs, 'utf8')
-		const parsed = matter(raw)
+		const parsed = parseNote(raw)
 		const original = typeof parsed.data['trashed_from'] === 'string' ? parsed.data['trashed_from'] : ''
 		const originalRel = original.replace(/\\/g, '/')
 		if (originalRel && originalRel.split('/').some((part) => part === '..')) {
@@ -525,7 +545,7 @@ export class VaultStore {
 	/** A note created from a template loses the template-only frontmatter. */
 	async createFromTemplate(templatePath: string, notebook: string, title: string): Promise<NoteMeta> {
 		const raw = await readFile(this.abs(templatePath), 'utf8')
-		const parsed = matter(raw)
+		const parsed = parseNote(raw)
 		const data = parsed.data as Record<string, unknown>
 		delete data['_template']
 		const today = new Date().toISOString().slice(0, 10)
@@ -555,8 +575,8 @@ export class VaultStore {
 
 	private async applyTemplateUnlocked(relPath: string, templatePath: string): Promise<NoteMeta> {
 		const target = this.abs(relPath)
-		const template = matter(await readFile(this.abs(templatePath), 'utf8'))
-		const current = matter(await readFile(target, 'utf8'))
+		const template = parseNote(await readFile(this.abs(templatePath), 'utf8'))
+		const current = parseNote(await readFile(target, 'utf8'))
 		const data: Record<string, unknown> = { ...current.data }
 		for (const [key, value] of Object.entries(template.data)) {
 			if (key !== '_template' && key !== 'id' && data[key] === undefined) data[key] = value
@@ -575,7 +595,7 @@ export class VaultStore {
 		const root = resolve(projectDir)
 		if (!(await stat(root)).isDirectory()) throw new Error(`not a directory: ${projectDir}`)
 		const raw = await readFile(this.abs(notePath), 'utf8')
-		const parsed = matter(raw)
+		const parsed = parseNote(raw)
 		delete parsed.data['_template']
 		const meta = await this.metaFor(notePath)
 		const dir = join(root, '.plans', 'active')
