@@ -57,11 +57,18 @@ export function Preferences({
 	const [tab, setTab] = useState<Tab>('appearance')
 	const [backups, setBackups] = useState<BackupInfo[]>([])
 	const [backupMsg, setBackupMsg] = useState('')
+	const [logFile, setLogFile] = useState('')
 	const refreshBackups = (): void => {
 		if (typeof window.voidnotes.backups?.list !== 'function') return
 		void window.voidnotes.backups.list().then(setBackups).catch((err) => setBackupMsg(String(err)))
 	}
-	useEffect(() => { if (tab === 'advanced') refreshBackups() }, [tab])
+	useEffect(() => {
+		if (tab !== 'advanced') return
+		refreshBackups()
+		if (typeof window.voidnotes.app?.diagnostics === 'function') {
+			void window.voidnotes.app.diagnostics().then((d) => setLogFile(d.logFile)).catch(() => {})
+		}
+	}, [tab])
 	const createBackup = (): void => {
 		setBackupMsg('')
 		void window.voidnotes.backups.create()
@@ -311,6 +318,7 @@ export function Preferences({
 							<p>Settings file: <code>{settingsPath}</code></p>
 							<p><button type="button" onClick={onOpenConfigFolder}>Open config folder</button></p>
 							<p><button type="button" onClick={onResetSettings}>Reset preferences to defaults</button></p>
+							{logFile && <p>Log file: <code>{logFile}</code> (crash reports stay local; nothing is uploaded automatically)</p>}
 							<h3>Vault backups</h3>
 							<p className="hint">Snapshots (notes + vault metadata) are kept privately and rotated to the 10 most recent. Restore overwrites files in the backup; notes not in it are left alone.</p>
 							<p><button type="button" onClick={createBackup}>Create backup now</button> <button type="button" onClick={refreshBackups}>Refresh list</button></p>

@@ -1,16 +1,23 @@
-import { app, BrowserWindow, Menu, net, protocol, safeStorage, session, shell } from 'electron'
+import { app, BrowserWindow, Menu, crashReporter, net, protocol, safeStorage, session, shell } from 'electron'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { registerIpc } from './ipc'
 import { APP_HOST, APP_PROTOCOL, appUrl, isAppUrl } from './app-url'
 import { allowsPermission } from './permissions'
 import { configureSettingsCodec, loadSettings, saveSettings } from './settings'
+import { createLogger } from './logger'
 import { setMermaidProvider } from '../shared/mermaid'
 import { nodeMermaid } from './mermaid-node'
 import type { Settings, WindowOptions, WindowState } from '../shared/types'
 
 let shutdown: (() => void) | null = null
 const settingsFile = join(app.getPath('userData'), 'settings.json')
+const logFile = join(app.getPath('userData'), 'logs', 'voidnotes.log')
+const logger = createLogger(logFile)
+
+// Keep minidumps local: crashes are diagnosable from the log file the user
+// can choose to share, never uploaded automatically.
+crashReporter.start({ uploadToServer: false })
 const windows = new Map<number, BrowserWindow>()
 const geometryTimers = new Map<number, ReturnType<typeof setTimeout>>()
 let mainWindowId: number | null = null
@@ -57,12 +64,15 @@ if (safeStorage.isEncryptionAvailable()) {
 			: value
 	})
 } else {
-	console.warn('[settings] OS encryption unavailable; local server password is stored in plaintext')
+	logger.warn('[settings] OS encryption unavailable; local server password is stored in plaintext')
 }
 
 // A forgotten .catch() in a watcher or IPC callback must not take down the app.
 process.on('unhandledRejection', (reason) => {
-	console.error('[voidnotes] unhandled rejection', reason)
+	logger.error('[voidnotes] unhandled rejection', reason)
+})
+process.on('uncaughtException', (err) => {
+	logger.error('[voidnotes] uncaught exception', err)
 })
 
 function getMainWindow(): BrowserWindow | null {
@@ -95,7 +105,7 @@ function openExternal(raw: string): void {
 		return
 	}
 	if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:') return
-	void shell.openExternal(url.toString()).catch((err: unknown) => console.error('[shell] open failed', err))
+	void shell.openExternal(url.toString()).catch((err: unknown) => logger.error('[shell] open failed', err))
 }
 
 function createWindow(options: WindowOptions = {}): BrowserWindow {
@@ -179,13 +189,13 @@ function createWindow(options: WindowOptions = {}): BrowserWindow {
 		openExternal(url)
 	})
 
-	const loadError = (err: unknown): void => console.error(`[window ${slot}] load failed`, err)
+	const loadError = (err: unknown): void => logger.error(`[window ${slot}] load failed`, err)
 	if (process.env['ELECTRON_RENDERER_URL']) {
 		void win.loadURL(process.env['ELECTRON_RENDERER_URL']).catch(loadError)
 	} else {
 		void win.loadURL(appUrl()).catch(loadError)
 	}
-	console.log(`[voidnotes] window ready (slot ${slot}${simple ? ', simple' : ''})`)
+	logger.info(`[voidnotes] window ready (slot ${slot}${simple ? ', simple' : ''})`)
 	return win
 }
 
@@ -248,7 +258,7 @@ if (!app.requestSingleInstanceLock()) {
 		app.on('activate', () => {
 			if (BrowserWindow.getAllWindows().length === 0) createWindow()
 		})
-	}).catch((err: unknown) => console.error('[voidnotes] startup failed', err))
+	}).catch((err: unknown) => logger.error('[voidnotes] startup failed', err))
 }
 
 app.on('window-all-closed', () => {
