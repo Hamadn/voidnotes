@@ -7,7 +7,8 @@ import { fixtureDir } from '../helpers/paths.mjs'
 
 const { DraftJournal } = await loadModule('journal', 'src/main/journal.ts')
 const dir = join(fixtureDir('unit-journal'), 'drafts')
-const journal = new DraftJournal(dir)
+let vault = '/vaults/a'
+const journal = new DraftJournal(dir, () => vault)
 
 section('draft journal')
 check('a fresh journal lists nothing', (await journal.list()).length === 0)
@@ -35,5 +36,19 @@ await journal.clear('work/note.md')
 check('a cleared draft is gone', (await journal.list()).length === 0)
 await journal.clear('work/note.md')
 check('clearing an absent draft is safe', true)
+
+section('vault scoping')
+await journal.save('work/note.md', 'Vault A body.\n')
+vault = '/vaults/b'
+check('a draft is not listed under another vault', (await journal.list()).length === 0)
+await journal.save('work/note.md', 'Vault B body.\n')
+check('each vault drafts the same path independently', (await journal.read('work/note.md')) === 'Vault B body.\n')
+vault = '/vaults/a'
+check('switching back finds the original vault draft', (await journal.read('work/note.md')) === 'Vault A body.\n')
+check('each vault lists only its own draft', (await journal.list()).length === 1)
+
+// Records from before scoping have no vault field and must never surface.
+await writeFile(join(dir, 'legacy.json'), JSON.stringify({ path: 'legacy.md', body: 'old', updated: '2026-01-01T00:00:00.000Z' }))
+check('an unscoped legacy draft is not listed', (await journal.list()).length === 1)
 
 summary()

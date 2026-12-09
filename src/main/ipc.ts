@@ -60,7 +60,11 @@ export function registerIpc(
 	const themeCatalog = new ThemeCatalog(packages)
 	const localServer = new LocalServer(() => store, app.getVersion())
 	const projectDirs = new DirectoryCapabilities()
-	const drafts = new DraftJournal(join(dirname(settingsFile), 'drafts'))
+	const drafts = new DraftJournal(
+		join(dirname(settingsFile), 'drafts'),
+		// Before the vault opens (startup draft listing), fall back to the saved vault.
+		() => store?.path ?? savedVault() ?? ''
+	)
 	const eachWindow = (action: (win: BrowserWindow) => void): void => {
 		for (const win of BrowserWindow.getAllWindows()) {
 			if (!win.isDestroyed()) action(win)
