@@ -60,8 +60,19 @@ export function Preferences({
 		onUpdate({ editor: { ...prefs, [key]: value } })
 	}
 	const server: LocalServerSettings = settings.localServer ?? {}
+	// The stored password never reaches this window; the draft replaces it
+	// only when non-empty (blank keeps the stored credential).
+	const [passwordDraft, setPasswordDraft] = useState('')
 	const setServer = (patch: Partial<LocalServerSettings>): void => {
-		onUpdate({ localServer: { ...server, ...patch } })
+		// Only persisted fields go back; response-only flags stay in main.
+		const stored: LocalServerSettings = {
+			enabled: server.enabled,
+			port: server.port,
+			bind: server.bind,
+			username: server.username,
+			requireEncryption: server.requireEncryption
+		}
+		onUpdate({ localServer: { ...stored, ...patch } })
 	}
 
 	const toggles: Array<[keyof EditorPreferences, string, string]> = [
@@ -200,8 +211,12 @@ export function Preferences({
 							<label>Port <input type="number" min={1} max={65535} value={server.port ?? 19841} onChange={(event) => setServer({ port: Number(event.target.value) })} /></label>
 							<label>Bind address <input value={server.bind ?? '127.0.0.1'} onChange={(event) => setServer({ bind: event.target.value })} /></label>
 							<label>Username <input value={server.username ?? ''} onChange={(event) => setServer({ username: event.target.value })} /></label>
-							<label>Password <input type="password" value={server.password ?? ''} onChange={(event) => setServer({ password: event.target.value })} /></label>
-							<p className="hint">Only loopback addresses can be used. Credentials are stored in the local settings file.</p>
+							<label>Password <input type="password" value={passwordDraft} placeholder={server.passwordConfigured ? 'Configured — type to replace' : 'Set a password'} onChange={(event) => { setPasswordDraft(event.target.value); if (event.target.value) setServer({ password: event.target.value }) }} /></label>
+							<label>
+								<input type="checkbox" checked={server.requireEncryption ?? false} disabled={server.encryptionAvailable === false} onChange={(event) => setServer({ requireEncryption: event.target.checked })} />
+								Require OS encryption for the stored password{server.encryptionAvailable === false ? ' (unavailable on this system)' : ''}
+							</label>
+							<p className="hint">Only loopback addresses can be used. The stored password is never shown here; leave the field blank to keep it.</p>
 							{serverError && <p className="error" role="alert">{serverError}</p>}
 						</section>
 					)}

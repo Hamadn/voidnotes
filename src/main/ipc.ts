@@ -16,7 +16,7 @@ import { DraftJournal } from './journal'
 import { isAppSender } from './app-url'
 import { IPC_INVOKE_CHANNELS, isEventChannel } from '../shared/channels'
 import { DirectoryCapabilities } from './capabilities'
-import { loadSettings, mergeSettings, saveSettings } from './settings'
+import { assertSecretStorage, loadSettings, mergeSettings, redactSettings, saveSettings } from './settings'
 import { asString, MetaKind, MetaValues, NotePath, NotebookPath, parseFrontmatterPatch, SettingsPatch, WindowOptionsPatch } from '../shared/schemas'
 import type { Settings, WindowOptions } from '../shared/types'
 
@@ -76,6 +76,13 @@ export function registerIpc(
 		eachWindow((win) => win.webContents.send(channel, ...args))
 	}
 	const applyServer = (settings: Settings): void => {
+		try {
+			assertSecretStorage(settings)
+		} catch (err) {
+			console.error('[server]', err)
+			send('server:error', String(err))
+			return
+		}
 		void localServer.apply(settings).then(
 			() => send('server:error', ''),
 			(err: unknown) => {
@@ -124,22 +131,26 @@ export function registerIpc(
 		return path
 	}
 
-	secureHandle('settings:get', () => loadSettings(settingsFile))
+	secureHandle('settings:get', () => redactSettings(loadSettings(settingsFile)))
 	secureHandle('settings:path', () => settingsFile)
 	secureHandle('settings:update', (_e, raw: unknown) => {
 		const patch = SettingsPatch.parse(raw)
+		// The renderer never holds the stored password: an absent/blank one
+		// means "keep the current", and response-only flags are not persisted.
+		if (patch.localServer && !patch.localServer.password) delete patch.localServer.password
 		const next = mergeSettings(loadSettings(settingsFile), patch)
+		assertSecretStorage(next)
 		saveSettings(settingsFile, next)
 		applyServer(next)
 		sendPackages()
-		return next
+		return redactSettings(next)
 	})
 	secureHandle('settings:reset', () => {
 		const next: Settings = { vaultPath: loadSettings(settingsFile).vaultPath }
 		saveSettings(settingsFile, next)
 		applyServer(next)
 		sendPackages()
-		return next
+		return redactSettings(next)
 	})
 	secureHandle('windows:open', (_e, raw: unknown) => {
 		createWindow(WindowOptionsPatch.parse(raw))

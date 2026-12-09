@@ -3,6 +3,7 @@ import { NOTE_STATUSES, SORT_ORDERS, TAG_COLORS, VIEW_MODES } from './types'
 
 /** Every field is optional because the renderer sends partial patches. */
 export const SettingsPatch = z.object({
+	schemaVersion: z.number().int().min(0).optional(),
 	vaultPath: z.string().optional(),
 	window: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }).optional(),
 	windows: z.record(z.string(), z.object({
@@ -22,7 +23,8 @@ export const SettingsPatch = z.object({
 		port: z.number().int().min(1).max(65535).optional(),
 		bind: z.enum(['127.0.0.1', '::1', '::ffff:127.0.0.1']).optional(),
 		username: z.string().optional(),
-		password: z.string().optional()
+		password: z.string().optional(),
+		requireEncryption: z.boolean().optional()
 	}).optional()
 }).strict()
 

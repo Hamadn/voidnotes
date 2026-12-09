@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
 
-const { configureSettingsCodec, loadSettings, mergeSettings, saveSettings } = await loadModule('settings', 'src/main/settings.ts')
+const { assertSecretStorage, configureSettingsCodec, loadSettings, mergeSettings, redactSettings, saveSettings, SETTINGS_SCHEMA_VERSION } = await loadModule('settings', 'src/main/settings.ts')
 const dir = await mkdtemp(join(tmpdir(), 'vn-settings-'))
 const file = join(dir, 'settings.json')
 
@@ -66,6 +66,28 @@ const merged = mergeSettings(
 check('nested patch keeps sibling preferences', merged.preview.fontSize === 16 && merged.preview.scrollPastEnd === true)
 check('deeply nested records merge too', merged.windows['1'].bounds.width === 800 && merged.windows['1'].simple === true)
 check('arrays are replaced, not merged', JSON.stringify(merged.disabledPackages) === '["c"]')
+
+console.log('\nschema version and redaction:')
+configureSettingsCodec({})
+await writeFile(file, JSON.stringify({ viewMode: 'split', futureField: 9 }))
+const migratedLoad = loadSettings(file)
+check('unversioned settings gain the current schema version', migratedLoad.schemaVersion === SETTINGS_SCHEMA_VERSION, String(migratedLoad.schemaVersion))
+check('migration keeps unknown fields', migratedLoad.futureField === 9)
+const onDisk = JSON.parse(await readFile(file, 'utf8'))
+check('migrated settings are written back', onDisk.schemaVersion === SETTINGS_SCHEMA_VERSION && onDisk.futureField === 9)
+const redacted = redactSettings({ localServer: { username: 'u', password: 'secret' } })
+check('renderer copy carries no password', !('password' in redacted.localServer) && redacted.localServer.passwordConfigured === true)
+check('renderer copy reports encryption availability', redacted.localServer.encryptionAvailable === false)
+let failClosed = false
+try {
+	assertSecretStorage({ localServer: { requireEncryption: true, password: 'x' } })
+} catch {
+	failClosed = true
+}
+check('requireEncryption fails closed without a codec', failClosed)
+configureSettingsCodec({ encrypt: (v) => `enc:${v}`, decrypt: (v) => v })
+check('requireEncryption passes with a codec', (() => { try { assertSecretStorage({ localServer: { requireEncryption: true } }); return true } catch { return false } })())
+configureSettingsCodec({})
 
 await rm(dir, { recursive: true, force: true })
 

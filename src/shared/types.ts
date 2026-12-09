@@ -223,10 +223,18 @@ export interface LocalServerSettings {
 	bind?: string
 	username?: string
 	password?: string
+	/** Response-only (settings:get/update): whether a password is stored. Never persisted. */
+	passwordConfigured?: boolean
+	/** Response-only: whether OS credential encryption is available right now. Never persisted. */
+	encryptionAvailable?: boolean
+	/** Refuse to store/start the server credential when OS encryption is unavailable. */
+	requireEncryption?: boolean
 }
 
 /** Settings persisted next to Electron's userData. Note content never lives here. */
 export interface Settings {
+	/** On-disk settings format version, migrated on load. */
+	schemaVersion?: number
 	vaultPath?: string
 	window?: WindowBounds
 	windows?: Record<string, WindowState>

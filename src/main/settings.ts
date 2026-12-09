@@ -17,6 +17,48 @@ export function configureSettingsCodec(next: SettingsCodec): void {
 	codec = next
 }
 
+/** Whether the injected codec can encrypt secrets (OS keychain available). */
+export function encryptionAvailable(): boolean {
+	return Boolean(codec.encrypt)
+}
+
+/** Current on-disk settings format. Bump with a MIGRATIONS entry per change. */
+export const SETTINGS_SCHEMA_VERSION = 1
+
+type SettingsMigration = (raw: Record<string, unknown>) => Record<string, unknown>
+
+/** Version-keyed upgrades applied on load; unknown fields are always kept. */
+const MIGRATIONS: Record<number, SettingsMigration> = {
+	// v0 → v1: first explicit version. Pre-version files gain the stamp only.
+	0: (raw) => ({ ...raw })
+}
+
+/**
+ * Copy safe to send to the renderer: the stored password never leaves main.
+ * The renderer learns only whether one is configured (and whether OS
+ * encryption is available, for the fail-closed toggle).
+ */
+export function redactSettings(settings: Settings): Settings {
+	const server = settings.localServer
+	if (!server) return settings
+	const { password, ...rest } = server
+	return {
+		...settings,
+		localServer: {
+			...rest,
+			...(password ? { passwordConfigured: true } : {}),
+			encryptionAvailable: encryptionAvailable()
+		}
+	}
+}
+
+/** Fail closed: with requireEncryption set, plaintext storage is not an option. */
+export function assertSecretStorage(settings: Settings): void {
+	if (settings.localServer?.requireEncryption && !encryptionAvailable()) {
+		throw new Error('OS credential encryption is unavailable on this system; refusing to store the server password in plaintext')
+	}
+}
+
 function withSecrets(settings: Settings, transform: (value: string) => string): Settings {
 	const server = settings.localServer
 	if (!server?.password) return settings
@@ -54,9 +96,30 @@ export function loadSettings(file: string): Settings {
 			console.error(`[settings] ignoring invalid ${key} in ${file}`, result.error)
 		}
 	}
+	// Migrate older files forward and write the upgraded form back once.
+	// `out` still holds the on-disk (encrypted) password here, so the
+	// write-back must bypass the codec to avoid double-encrypting it.
+	const fromVersion = typeof out['schemaVersion'] === 'number' ? out['schemaVersion'] : 0
+	let version = fromVersion
+	let migrated = out
+	while (version < SETTINGS_SCHEMA_VERSION) {
+		const step = MIGRATIONS[version]
+		if (!step) break
+		migrated = step(migrated)
+		version += 1
+	}
+	if (version !== fromVersion) {
+		migrated['schemaVersion'] = SETTINGS_SCHEMA_VERSION
+		try {
+			atomicWriteSync(file, JSON.stringify(migrated, null, '\t') + '\n')
+			chmodSync(file, 0o600)
+		} catch (err) {
+			console.error('[settings] cannot write migrated settings', file, err)
+		}
+	}
 	return codec.decrypt
-		? withSecrets(out as Settings, codec.decrypt)
-		: (out as Settings)
+		? withSecrets(migrated as Settings, codec.decrypt)
+		: (migrated as Settings)
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -79,7 +142,11 @@ export function mergeSettings(base: Settings, patch: Settings): Settings {
 
 export function saveSettings(file: string, settings: Settings): void {
 	mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-	const stored = codec.encrypt ? withSecrets(settings, codec.encrypt) : settings
+	const versioned: Settings = {
+		...settings,
+		schemaVersion: Math.max(settings.schemaVersion ?? 0, SETTINGS_SCHEMA_VERSION)
+	}
+	const stored = codec.encrypt ? withSecrets(versioned, codec.encrypt) : versioned
 	atomicWriteSync(file, JSON.stringify(stored, null, '\t') + '\n')
 	// The mode option only applies when creating the file.
 	chmodSync(file, 0o600)
