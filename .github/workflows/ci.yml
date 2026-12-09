@@ -36,8 +36,8 @@ jobs:
       - name: Unit suites
         run: pnpm test:unit
 
-      - name: Audit (high and above)
-        run: pnpm audit --audit-level=high
+      - name: Audit (low and above)
+        run: pnpm audit --audit-level=low
 
       # Linux needs a virtual display; Windows and macOS have a native one.
       - name: Full suites (Linux)

@@ -12,4 +12,7 @@ overrides:
   cross-spawn: ^7.1.1
   # minimatch <11.0.8 has moderate glob DoS advisories (via electron-builder
   # and typescript-eslint); both accept the v11 API.
-  minimatch: ^11.0.8
+  minimatch: ^11.0.10
+  # glob <=14.0.5 (via @electron/asar) has a moderate brace-pattern advisory.
+  # Kept only while `pnpm dist` builds the AppImage cleanly.
+  glob: ^14.0.6

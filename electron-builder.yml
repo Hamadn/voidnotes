@@ -27,7 +27,7 @@ win:
 
 linux:
   target: AppImage
-  desktopName: voidnotes.desktop
+  syncDesktopName: true
   category: Office;Utility;
   synopsis: A personal, file-native notes app
   description: Plain-markdown notes in a folder you own. No account, no lock-in — any editor can read the vault.
