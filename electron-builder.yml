@@ -1,0 +1,28 @@
+appId: com.voidnotes.app
+productName: voidnotes
+directories:
+  output: dist
+files:
+  - out/**
+  - package.json
+
+# Package-time hardening. Fuses are baked into the signed Electron binary, so
+# the OS signature prevents them from being flipped back at runtime.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+
+mac:
+  target:
+    - dmg
+    - zip
+
+win:
+  target: nsis
+
+linux:
+  target: AppImage

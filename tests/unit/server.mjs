@@ -40,7 +40,7 @@ const port = await freePort()
 const base = `http://127.0.0.1:${port}`
 const auth = `Basic ${Buffer.from('tester:secret').toString('base64')}`
 const config = { enabled: true, port, bind: '127.0.0.1', username: 'tester', password: 'secret' }
-const server = new LocalServer(() => store)
+const server = new LocalServer(() => store, '9.9.9-test')
 await server.apply({ localServer: config })
 
 async function call(path, options = {}) {
@@ -72,7 +72,7 @@ async function call(path, options = {}) {
 console.log('server lifecycle and auth:')
 check('listener is running', server.running)
 const root = await call('/')
-check('root reports status and API version', root.data.ok === true && root.data.apiVersion === 'v1' && root.apiVersion === 'v1')
+check('root reports status, app version and API version', root.data.ok === true && root.data.version === '9.9.9-test' && root.data.apiVersion === 'v1' && root.apiVersion === 'v1')
 check('versioned root works', (await call('/v1/')).data.ok === true)
 check('versioned note routes work', (await call('/v1/notes?limit=1')).status === 200)
 check('missing credentials are rejected', (await call('/', { auth: false })).status === 401)

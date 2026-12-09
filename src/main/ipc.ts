@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
 import { VaultStore } from './vault'
 import { HistoryStore } from './history'
 import { ImageStore, mimeForExtension } from './images'
@@ -12,18 +12,16 @@ import { bodyHashOf, splitNote } from './notes'
 import { PackageStore } from './packages'
 import { ThemeCatalog } from './theme-catalog'
 import { LocalServer } from './server'
-import { isAppUrl } from './app-url'
+import { DraftJournal } from './journal'
+import { isAppSender } from './app-url'
 import { IPC_INVOKE_CHANNELS, isEventChannel } from '../shared/channels'
 import { DirectoryCapabilities } from './capabilities'
 import { loadSettings, mergeSettings, saveSettings } from './settings'
-import { asString, MetaKind, MetaValues, NotePath, NotebookPath, parseFrontmatterPatch, SettingsPatch } from '../shared/schemas'
+import { asString, MetaKind, MetaValues, NotePath, NotebookPath, parseFrontmatterPatch, SettingsPatch, WindowOptionsPatch } from '../shared/schemas'
 import type { Settings, WindowOptions } from '../shared/types'
-
-const appFile = join(__dirname, '../renderer/index.html')
 
 // e2e hook: widen the mount-time read race deterministically (tests/e2e/newnote.mjs).
 const READ_DELAY_MS = Number(process.env['VOIDNOTES_TEST_READ_DELAY_MS'] ?? 0)
-
 /**
  * Register a privileged handler only for the app document. A renderer that
  * somehow navigates elsewhere must not be able to call the whole bridge.
@@ -37,7 +35,7 @@ function secureHandle<A extends unknown[]>(
 ): void {
 	registeredChannels.add(channel)
 	ipcMain.handle(channel, (event, ...args: unknown[]) => {
-		if (!isAppUrl(event.senderFrame?.url ?? '', appFile)) {
+		if (!isAppSender(event.senderFrame)) {
 			throw new Error('unauthorized IPC sender')
 		}
 		const run = listener as (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
@@ -60,8 +58,9 @@ export function registerIpc(
 	void keymaps.open().catch((err: unknown) => console.error('[keymap] open failed', err))
 	const packages = new PackageStore(join(dirname(settingsFile), 'packages'), settingsFile)
 	const themeCatalog = new ThemeCatalog(packages)
-	const localServer = new LocalServer(() => store)
+	const localServer = new LocalServer(() => store, app.getVersion())
 	const projectDirs = new DirectoryCapabilities()
+	const drafts = new DraftJournal(join(dirname(settingsFile), 'drafts'))
 	const eachWindow = (action: (win: BrowserWindow) => void): void => {
 		for (const win of BrowserWindow.getAllWindows()) {
 			if (!win.isDestroyed()) action(win)
@@ -94,7 +93,7 @@ export function registerIpc(
 	async function openVault(path: string): Promise<void> {
 		await store?.close()
 		store = new VaultStore(path, () => send('vault:changed'))
-		store.open()
+		await store.open()
 	}
 
 	function savedVault(): string | null {
@@ -138,8 +137,8 @@ export function registerIpc(
 		sendPackages()
 		return next
 	})
-	secureHandle('windows:open', (_e, options: WindowOptions) => {
-		createWindow(options)
+	secureHandle('windows:open', (_e, raw: unknown) => {
+		createWindow(WindowOptionsPatch.parse(raw))
 		return true
 	})
 	secureHandle('app:choose-directory', (_e, title: string) => chooseDirectory(asString(title)))
@@ -361,6 +360,13 @@ export function registerIpc(
 	secureHandle('history:snapshot', (_e, message?: string) =>
 		history().snapshot(message === undefined ? undefined : asString(message))
 	)
+
+	secureHandle('drafts:save', (_e, relPath: unknown, body: unknown) =>
+		drafts.save(NotePath.parse(relPath), asString(body))
+	)
+	secureHandle('drafts:list', () => drafts.list())
+	secureHandle('drafts:read', (_e, relPath: unknown) => drafts.read(NotePath.parse(relPath)))
+	secureHandle('drafts:clear', (_e, relPath: unknown) => drafts.clear(NotePath.parse(relPath)))
 
 	// Fail fast on drift between the shared contract and what main registered.
 	const missing = IPC_INVOKE_CHANNELS.filter((channel) => !registeredChannels.has(channel))

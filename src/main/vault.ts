@@ -6,6 +6,7 @@ import { atomicWrite, isNotFound, rejectSymlinks } from './fs'
 import { SearchIndex } from './search-index'
 import {
 	applyFrontmatter,
+	byUpdatedDesc,
 	buildNoteMeta,
 	bodyHashOf,
 	ensureNoteId,
@@ -44,6 +45,8 @@ export class VaultStore {
 	private changeLog: ChangeRecord[] = []
 	/** Per-note gates: a read-check-write must not interleave with another writer. */
 	private noteLocks = new Map<string, Promise<void>>()
+	/** Whole-file read-modify-write operations must not interleave. */
+	private writeQueue: Promise<unknown> = Promise.resolve()
 
 	constructor(
 		root: string,
@@ -77,16 +80,28 @@ export class VaultStore {
 		if (this.changeLog.length > 500) this.changeLog.shift()
 	}
 
+	/**
+	 * Serialize whole-file read-modify-write operations. IPC and HTTP can call
+	 * the store concurrently (two windows, or an agent editing an open note);
+	 * without this queue one write can clobber another's frontmatter update.
+	 */
+	private serializeWrite<T>(fn: () => Promise<T>): Promise<T> {
+		const run = this.writeQueue.then(fn, fn)
+		this.writeQueue = run.then(() => undefined, () => undefined)
+		return run
+	}
+
 	private async finish(relPath: string): Promise<NoteMeta> {
 		const meta = await this.metaFor(relPath)
 		this.recordChange(meta)
 		return meta
 	}
 
-	open(): void {
+	/** Starts the watcher immediately and resolves once the index is ready. */
+	open(): Promise<void> {
 		this.sequence = 0
 		this.changeLog = []
-		void this.rebuildIndex().catch((err: unknown) => console.error('[vault] index rebuild failed', err))
+		const ready = this.rebuildIndex().catch((err: unknown) => console.error('[vault] index rebuild failed', err))
 		this.watcher = watch(this.root, {
 			ignoreInitial: true,
 			// Only .trash and .vault matter to the app. .git and other dot-dirs
@@ -107,6 +122,7 @@ export class VaultStore {
 			}
 			this.scheduleChange()
 		})
+		return ready
 	}
 
 	async close(): Promise<void> {
@@ -168,9 +184,18 @@ export class VaultStore {
 	async search(query: string): Promise<NoteMeta[]> {
 		const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
 		if (terms.length === 0) return []
-		const hits = this.index.matching(terms)
-		const notes = [...(await this.list()), ...(await this.listTrash())]
-		return notes.filter((note) => hits.has(note.path))
+		// Build metadata only for matches: a full list() would re-read and parse
+		// every note in the vault on each keystroke of global search.
+		const hits = [...this.index.matching(terms)]
+		const found = await Promise.all(hits.map(async (path) => {
+			try {
+				return await this.metaFor(path)
+			} catch (err) {
+				if (!isNotFound(err)) console.error(`[vault] cannot index search hit ${path}`, err)
+				return null
+			}
+		}))
+		return found.filter((note): note is NoteMeta => note !== null).sort(byUpdatedDesc)
 	}
 
 	async read(relPath: string): Promise<string> {
@@ -204,6 +229,10 @@ export class VaultStore {
 	 * The editor edits the body only; frontmatter stays canonical here.
 	 */
 	async write(relPath: string, body: string): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.writeUnlocked(relPath, body))
+	}
+
+	private async writeUnlocked(relPath: string, body: string): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		let frontmatter: Record<string, unknown> = {}
 		try {
@@ -245,6 +274,10 @@ export class VaultStore {
 
 	/** Replace a file's raw contents (used by history restore), keeping the index fresh. */
 	async writeRaw(relPath: string, raw: string): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.writeRawUnlocked(relPath, raw))
+	}
+
+	private async writeRawUnlocked(relPath: string, raw: string): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		this.markSelfWrite(abs)
 		await atomicWrite(abs, raw, 'utf8')
@@ -279,6 +312,10 @@ export class VaultStore {
 
 	/** Merge fields into frontmatter; `undefined` removes a field. */
 	async updateFrontmatter(relPath: string, patch: Record<string, unknown>): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.updateFrontmatterUnlocked(relPath, patch))
+	}
+
+	private async updateFrontmatterUnlocked(relPath: string, patch: Record<string, unknown>): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		// `applyFrontmatter` refuses to change `id`; `withNoteId` upgrades older
 		// files that predate persisted identities on their first write.
@@ -291,12 +328,16 @@ export class VaultStore {
 
 	/** Change the title field and the file name together. */
 	async rename(relPath: string, title: string): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.renameUnlocked(relPath, title))
+	}
+
+	private async renameUnlocked(relPath: string, title: string): Promise<NoteMeta> {
 		const from = this.abs(relPath)
 		const dir = dirname(from)
 		const stem = slugifyFilename(title)
 		// Renaming to the current title should update frontmatter in place, not create "-2.md".
 		if (stem === basename(from).replace(/\.md$/i, '')) {
-			return this.updateFrontmatter(relPath, { title })
+			return this.updateFrontmatterUnlocked(relPath, { title })
 		}
 		const to = await uniquePath(dir, stem)
 		const next = this.rel(to)
@@ -327,7 +368,11 @@ export class VaultStore {
 	}
 
 	/** Move a note into the vault's `.trash/`, remembering where it came from. */
-	async trash(relPath: string): Promise<void> {
+	async trash(relPath: string): Promise<string> {
+		return this.serializeWrite(() => this.trashUnlocked(relPath))
+	}
+
+	private async trashUnlocked(relPath: string): Promise<string> {
 		const abs = this.abs(relPath)
 		const trashDir = join(this.root, '.trash')
 		await mkdir(trashDir, { recursive: true })
@@ -350,10 +395,15 @@ export class VaultStore {
 		const trashedPath = this.rel(dest)
 		await this.reindexPath(trashedPath)
 		this.recordChange(await this.metaFor(trashedPath), 'trash')
+		return trashedPath
 	}
 
 	/** Restore one trashed note to the notebook it came from. */
 	async restore(relPath: string): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.restoreUnlocked(relPath))
+	}
+
+	private async restoreUnlocked(relPath: string): Promise<NoteMeta> {
 		if (!relPath.startsWith('.trash/')) throw new Error('only trashed notes can be restored')
 		const abs = this.abs(relPath)
 		const raw = await readFile(abs, 'utf8')
@@ -417,6 +467,10 @@ export class VaultStore {
 
 	/** Move a note into another notebook, keeping its name unless it collides. */
 	async move(relPath: string, notebook: string): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.moveUnlocked(relPath, notebook))
+	}
+
+	private async moveUnlocked(relPath: string, notebook: string): Promise<NoteMeta> {
 		const notebookRel = notebook.replace(/\\/g, '/')
 		if (notebookRel && notebookRel.split('/').some((part) => part === '' || part === '..')) {
 			throw new Error(`invalid notebook: ${notebook}`)
@@ -472,6 +526,10 @@ export class VaultStore {
 
 	/** Fill an existing note from a template, keeping its path and identity. */
 	async applyTemplate(relPath: string, templatePath: string): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.applyTemplateUnlocked(relPath, templatePath))
+	}
+
+	private async applyTemplateUnlocked(relPath: string, templatePath: string): Promise<NoteMeta> {
 		const target = this.abs(relPath)
 		const template = matter(await readFile(this.abs(templatePath), 'utf8'))
 		const current = matter(await readFile(target, 'utf8'))
@@ -666,6 +724,13 @@ export class VaultStore {
 	}
 
 	private async reindexPath(relPath: string): Promise<void> {
+		// Only notes belong in full-text search. The watcher also reports other
+		// vault files (.vault/*.json, attachments); indexing them would surface
+		// non-notes as search hits, with their path standing in for a title.
+		if (!relPath.toLowerCase().endsWith('.md') || relPath.startsWith('.vault/')) {
+			this.index.remove(relPath)
+			return
+		}
 		try {
 			await this.index.update(this.abs(relPath), relPath)
 		} catch (err) {

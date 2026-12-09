@@ -58,7 +58,7 @@ export async function startApp(name, options = {}) {
 		'--no-sandbox',
 		'--disable-gpu'
 	]
-	const useXvfb = !process.env.DISPLAY
+	const useXvfb = process.platform === 'linux' && !process.env.DISPLAY
 	const command = useXvfb ? 'xvfb-run' : electron
 	const commandArgs = useXvfb
 		? ['-a', '-s', '-screen 0 1280x900x24', electron, ...args, '--ozone-platform=x11']

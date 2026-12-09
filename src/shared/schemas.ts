@@ -31,6 +31,15 @@ const FRONTMATTER_VALUE = z.union([
 ])
 
 /** Frontmatter patches accept only YAML-safe primitives and reject prototype keys. */
+/** Window startup options crossing the privileged IPC bridge. */
+export const WindowOptionsPatch = z.object({
+	notePath: z.string().optional(),
+	newNote: z.boolean().optional(),
+	simple: z.boolean().optional(),
+	viewMode: z.enum(VIEW_MODES).optional(),
+	slot: z.number().int().min(0).optional()
+}).strict()
+
 export const FrontmatterPatch = z.unknown()
 	.superRefine((input, ctx) => {
 		if (!input || typeof input !== 'object' || Array.isArray(input)) {

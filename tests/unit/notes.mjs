@@ -1,5 +1,5 @@
 // Scanning, frontmatter parsing, store ops, the watcher and pure text helpers.
-import { mkdir, rm, readFile, writeFile, utimes } from 'node:fs/promises'
+import { mkdir, rm, readFile, writeFile, utimes, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { join } from 'node:path'
@@ -8,7 +8,7 @@ import { check, summary } from '../helpers/check.mjs'
 import { fixtureDir } from '../helpers/paths.mjs'
 
 const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
-const { etagOf, newNoteId, noteIdForPath, scanVault, slugifyFilename, splitNote, uniqueWrite } = await loadModule('notes', 'src/main/notes.ts')
+const { etagOf, newNoteId, noteIdForPath, scanFull, scanVault, slugifyFilename, splitNote, uniqueWrite } = await loadModule('notes', 'src/main/notes.ts')
 const { parseCodeBlockInfo } = await loadModule('codeblock', 'src/shared/codeblock.ts')
 const { diffReplace, flipTask } = await loadModule('text', 'src/shared/text.ts')
 
@@ -53,6 +53,19 @@ check('tags parse from frontmatter without title', journal?.tags.join(',') === '
 check('title falls back to filename; status none', scratch?.title === 'scratch' && scratch?.status === 'none')
 check('updated falls back to mtime; created to birthtime', scratch?.updated === '2026-11-12' && scratch?.created === new Date().toISOString().slice(0,10), `${scratch?.created} / ${scratch?.updated}`)
 check('sorted by updated desc', notes[0]?.path === 'journals/day-one.md', `first=${notes[0]?.path}`)
+
+const errors = console.error
+console.error = () => {}
+try {
+	await writeFile(`${vault}/broken.md`, '---\ntitle: [unclosed\n---\nbody\n')
+	const indexed = await scanFull(vault)
+	check('a corrupt note does not break the index scan', indexed.some((entry) => entry.path === 'scratch.md'))
+	const listed = await scanVault(vault)
+	check('a corrupt note does not break the note list', listed.some((note) => note.path === 'scratch.md'))
+} finally {
+	console.error = errors
+	await rm(`${vault}/broken.md`)
+}
 check('legacy notes report a path-derived id', scratch?.id === noteIdForPath('scratch.md') && notes.every((n) => typeof n.id === 'string' && n.id.startsWith('path:')))
 check('etag is a sha256 of the raw file', scratch?.etag === etagOf(await readFile(`${vault}/scratch.md`, 'utf8')))
 check('fresh ids are namespaced and unique', newNoteId().startsWith('note:') && newNoteId() !== newNoteId())
@@ -71,6 +84,10 @@ const today = new Date().toISOString().slice(0, 10)
 check('created note parses back with today date + active status', created.created === today && created.status === 'active' && created.notebook === 'projects/voidnotes', JSON.stringify(created))
 check('created raw body keeps title frontmatter', createdBody.includes('title: Scan ideas'))
 check('created note has a persisted note: id', created.id.startsWith('note:') && splitNote(createdBody).frontmatter['id'] === created.id)
+if (process.platform !== 'win32') {
+	const mode = (await stat(`${vault}/projects/voidnotes/Scan ideas.md`)).mode & 0o777
+	check('created notes are owner-only', mode === 0o600, `mode=${mode.toString(8)}`)
+}
 check('created etag matches the raw file', created.etag === etagOf(createdBody))
 
 await store.create('projects/voidnotes', 'Scan ideas')

@@ -29,7 +29,8 @@ await writeFile(`${root}/.vault/templates/t.md`, '---\n_template:\n  title: Plan
 
 let changes = 0
 const store = new VaultStore(root, () => changes++)
-store.open()
+await store.open()
+check('the index is ready when open() resolves', (await store.search('zebra')).length === 1)
 await new Promise((r) => setTimeout(r, 200))
 
 console.log('search index:')
@@ -171,6 +172,62 @@ const [raceA, raceB] = await Promise.all([
 check('concurrent creates get distinct paths', raceA.path !== raceB.path, `${raceA.path} / ${raceB.path}`)
 check('both concurrent notes exist', ex(`${root}/${raceA.path}`) && ex(`${root}/${raceB.path}`))
 
+console.log('\nserialized whole-file writes:')
+const patchPath = `${root}/work/patch-race.md`
+await writeFile(patchPath, '---\ntitle: Patch race\nstatus: active\n---\n\nOriginal patch body.\n')
+const [patchA, patchB] = await Promise.all([
+	store.updateFrontmatter('work/patch-race.md', { status: 'on-hold' }),
+	store.updateFrontmatter('work/patch-race.md', { pinned: true })
+])
+const patched = await readFile(patchPath, 'utf8')
+check('two concurrent frontmatter patches both land',
+	patched.includes('status: on-hold') && patched.includes('pinned: true'),
+	patched.split('\n').slice(0, 6).join(' | '))
+check('serialized patches keep the body', patched.includes('Original patch body.') && patchA.path === patchB.path)
+
+await Promise.all([
+	store.write('work/patch-race.md', 'Editor body after race.\n'),
+	store.updateFrontmatter('work/patch-race.md', { status: 'completed' })
+])
+const afterRace = await readFile(patchPath, 'utf8')
+check('a concurrent save and frontmatter patch both land',
+	afterRace.includes('Editor body after race.') && afterRace.includes('status: completed'),
+	afterRace.split('\n').slice(0, 6).join(' | '))
+
+await writeFile(`${root}/work/rename-race.md`, '---\ntitle: Rename race\nstatus: active\n---\n\nBefore rename.\n')
+await Promise.all([
+	store.write('work/rename-race.md', 'Edited before rename.\n'),
+	store.rename('work/rename-race.md', 'Renamed race')
+])
+const renamedRace = await readFile(`${root}/work/Renamed race.md`, 'utf8')
+check('a save queued before a rename lands in the renamed note',
+	!ex(`${root}/work/rename-race.md`) && renamedRace.includes('Edited before rename.') && renamedRace.includes('title: Renamed race'),
+	renamedRace.split('\n').slice(0, 5).join(' | '))
+
+await writeFile(`${root}/work/move-race.md`, '---\ntitle: Move race\n---\n\nBefore move.\n')
+await Promise.all([
+	store.write('work/move-race.md', 'Edited before move.\n'),
+	store.move('work/move-race.md', 'work/deep')
+])
+check('a save queued before a move lands in the moved note',
+	ex(`${root}/work/deep/move-race.md`) && (await readFile(`${root}/work/deep/move-race.md`, 'utf8')).includes('Edited before move.'))
+
+await writeFile(`${root}/work/trash-race.md`, '---\ntitle: Trash race\n---\n\nBefore trash.\n')
+await Promise.all([
+	store.write('work/trash-race.md', 'Edited before trash.\n'),
+	store.trash('work/trash-race.md')
+])
+check('a save queued before trashing lands in the trashed note',
+	(await readFile(`${root}/.trash/trash-race.md`, 'utf8')).includes('Edited before trash.'))
+
+await writeFile(`${root}/.trash/restore-race.md`, '---\ntitle: Restore race\ntrashed_from: work\n---\n\nBefore restore.\n')
+await Promise.all([
+	store.write('.trash/restore-race.md', 'Edited before restore.\n'),
+	store.restore('.trash/restore-race.md')
+])
+check('a save queued before restoring lands in the restored note',
+	ex(`${root}/work/restore-race.md`) && (await readFile(`${root}/work/restore-race.md`, 'utf8')).includes('Edited before restore.'))
+
 console.log('\nwatch coverage:')
 changes = 0
 await writeFile(`${root}/.trash/external.md`, '---\ntitle: External trash\n---\n\nQuokkaInTrash.\n')
@@ -187,6 +244,14 @@ store.selfWrites.clear() // old UI writes must not suppress this external edit
 await writeFile(`${root}/.vault/tags.json`, '{"work":"red"}\n')
 await sleep(350)
 check('tag metadata changes fire a change', changes === 1, `got ${changes}`)
+await writeFile(`${root}/work/junk.txt`, 'jxqjunkneedle\n')
+await writeFile(`${root}/work/jxqimg.png`, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+await writeFile(`${root}/.vault/tags.json`, '{"jxqcolor":"red"}\n')
+await sleep(350)
+check('non-note files stay out of search results',
+	(await store.search('jxqjunkneedle')).length === 0
+	&& (await store.search('jxqimg')).length === 0
+	&& (await store.search('jxqcolor')).length === 0)
 changes = 0
 await mkdir(`${root}/.git`, { recursive: true })
 await writeFile(`${root}/.git/HEAD`, 'ref: refs/heads/main\n')
@@ -245,6 +310,12 @@ check(
 	store.selfWrites.size === 1 && store.selfWrites.has(`${root}/fresh.md`),
 	`size=${store.selfWrites.size}`
 )
+
+console.log('\nsearch isolation:')
+const list = store.list.bind(store)
+store.list = async () => { throw new Error('search must not rescan the vault') }
+check('search builds metadata from hits only', (await store.search('pangolin')).length === 1)
+store.list = list
 
 await store.close()
 

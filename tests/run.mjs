@@ -10,8 +10,8 @@ const e2eOnly = args.includes('--e2e')
 const keep = args.includes('--keep')
 const filter = (args.find((arg) => arg.startsWith('--filter=')) ?? '').slice('--filter='.length)
 
-const unitSuites = ['ipc-parity', 'notes', 'vault', 'list', 'format', 'keymap', 'history', 'images', 'inline-images', 'export', 'table', 'server', 'packages', 'theme-catalog', 'markdown', 'mermaid', 'render', 'schemas', 'css', 'settings', 'capabilities', 'mcp-config', 'app-url', 'symlinks', 'atomic', 'latest', 'search-index', 'runner', 'theme', 'i18n']
-const e2eSuites = ['shell', 'sidebar', 'pins', 'palette', 'find', 'editor', 'newnote', 'templates', 'preferences', 'flow', 'history', 'images', 'links', 'inline-images', 'export', 'table', 'windows', 'mcp', 'packages', 'markdown', 'a11y']
+const unitSuites = ['ipc-parity', 'notes', 'vault', 'list', 'format', 'keymap', 'history', 'images', 'inline-images', 'export', 'table', 'server', 'packages', 'theme-catalog', 'markdown', 'mermaid', 'render', 'schemas', 'css', 'settings', 'capabilities', 'mcp-config', 'app-url', 'symlinks', 'atomic', 'latest', 'search-index', 'runner', 'theme', 'i18n', 'permissions', 'fuses', 'journal']
+const e2eSuites = ['shell', 'sidebar', 'pins', 'palette', 'find', 'editor', 'newnote', 'templates', 'preferences', 'flow', 'history', 'images', 'links', 'inline-images', 'export', 'table', 'windows', 'single-instance', 'mcp', 'packages', 'markdown', 'a11y', 'drafts']
 const selected = (name) => !filter || name.includes(filter)
 
 if (!keep) await rm(tmpDir, { recursive: true, force: true })

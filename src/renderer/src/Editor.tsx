@@ -5,7 +5,7 @@ import { markdown, markdownKeymap } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
 import { tags as t } from '@lezer/highlight'
 import { basicSetup } from 'codemirror'
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { NOTE_STATUSES, type EditorPreferences, type NoteMeta } from '../../shared/types'
 import { diffReplace, flipTask } from '../../shared/text'
 import {
@@ -27,6 +27,7 @@ import { findImages } from './inline-images'
 import { runTableCommand, tableExtensions } from './table'
 
 const SAVE_DEBOUNCE_MS = 400
+const DRAFT_DEBOUNCE_MS = 150
 
 const editorTheme = EditorView.theme({
 	'&': { backgroundColor: 'transparent', color: 'var(--vn-text-primary)', height: '100%' },
@@ -291,6 +292,8 @@ export interface EditorApi {
 	setScrollRatio: (ratio: number) => void
 	/** True while a save is still in flight (including after a note switch). */
 	hasPending: () => boolean
+	/** Flush the pending save; resolves when no write is in flight. */
+	flush: () => Promise<void>
 }
 
 interface EditorProps {
@@ -373,6 +376,7 @@ export function Editor({
 	const dirtyRef = useRef(false)
 	const externalRef = useRef(false)
 	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+	const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const pathRef = useRef(path)
 	const saveRef = useRef<() => Promise<void>>(async () => {})
 	const flushRef = useRef<() => Promise<void>>(async () => {})
@@ -523,6 +527,16 @@ export function Editor({
 						setDocText(update.state.doc.toString())
 						if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
 						saveTimerRef.current = setTimeout(() => void flushRef.current(), SAVE_DEBOUNCE_MS)
+				// Journal the buffer before the save debounce so a renderer kill
+				// cannot lose the last keystrokes. Capture the path now: switching
+				// notes before the timer fires must not mislabel the draft.
+				const notePath = pathRef.current
+				const draftBody = update.state.doc.toString()
+				if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
+				draftTimerRef.current = setTimeout(() => {
+					void window.voidnotes.drafts.save(notePath, draftBody)
+						.catch((err) => handlersRef.current.onError(String(err)))
+				}, DRAFT_DEBOUNCE_MS)
 					})
 				]
 			})
@@ -532,6 +546,7 @@ export function Editor({
 		return () => {
 			unmountingRef.current = true
 			if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+			if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
 			if (dirtyRef.current) void flushRef.current()
 			view.destroy()
 			viewRef.current = null
@@ -582,6 +597,10 @@ export function Editor({
 					return
 				}
 				bodyHashRef.current = result.bodyHash
+				// The saved body is durable now; any earlier crash draft is stale.
+				await window.voidnotes.drafts.clear(pathRef.current).catch((err: unknown) => {
+					handlersRef.current.onError(String(err))
+				})
 				dirtyRef.current = false
 				setConflict(false)
 				handlersRef.current.onDirtyChange(false)
@@ -720,23 +739,31 @@ export function Editor({
 				if (!scroller) return
 				scroller.scrollTop = ratio * (scroller.scrollHeight - scroller.clientHeight)
 			},
-			hasPending: () => pendingSaveRef.current !== null
+			hasPending: () => pendingSaveRef.current !== null,
+			flush: () => flushRef.current()
 		}
 		return () => {
 			apiRef.current = null
 		}
 	}, [apiRef])
 
+	// Typing stays on the urgent path; the full-document scan follows at a lower
+	// priority so a keystroke never has to wait for all matches to recompute.
+	const deferredFindQuery = useDeferredValue(findQuery)
 	const { matches, regexError } = useMemo(() => {
-		if (useRegex && findQuery) {
+		if (useRegex && deferredFindQuery) {
 			try {
-				new RegExp(findQuery, caseSensitive ? 'g' : 'gi')
+				new RegExp(deferredFindQuery, caseSensitive ? 'g' : 'gi')
 			} catch (err) {
 				return { matches: [] as FindMatch[], regexError: String(err) }
 			}
 		}
-		return { matches: findMatches(docText, findQuery, caseSensitive, useRegex), regexError: '' }
-	}, [docText, findQuery, caseSensitive, useRegex])
+		return { matches: findMatches(docText, deferredFindQuery, caseSensitive, useRegex), regexError: '' }
+	}, [docText, deferredFindQuery, caseSensitive, useRegex])
+
+	// The deferred query can shrink the match list after the last keystroke;
+	// derive a safe index instead of synchronising state in an effect.
+	const currentMatchIndex = matches.length === 0 ? 0 : Math.min(matchIndex, matches.length - 1)
 
 	function applyEdit(edit: Edit | null): void {
 		const view = viewRef.current
@@ -758,7 +785,7 @@ export function Editor({
 
 	function replaceOne(): void {
 		const view = viewRef.current
-		const match = matches[matchIndex]
+		const match = matches[currentMatchIndex]
 		if (!view || !match) return
 		view.dispatch({ changes: { from: match.from, to: match.to, insert: replaceText } })
 	}
@@ -958,10 +985,10 @@ export function Editor({
 							onChange={(event) => setReplaceText(event.target.value)}
 						/>
 						<span className="find-count" title={`${matches.length} matches`}>
-							{regexError ? 'Invalid pattern' : findQuery && matches.length === 0 ? 'No matches' : matches.length > 0 ? `${matchIndex + 1} of ${matches.length}` : '0'}
+							{regexError ? 'Invalid pattern' : deferredFindQuery && matches.length === 0 ? 'No matches' : matches.length > 0 ? `${currentMatchIndex + 1} of ${matches.length}` : '0'}
 						</span>
-						<button type="button" aria-label="Previous match" onClick={() => gotoMatch((matchIndex - 1 + matches.length) % matches.length)} disabled={!matches.length}>↑</button>
-						<button type="button" aria-label="Next match" onClick={() => gotoMatch((matchIndex + 1) % matches.length)} disabled={!matches.length}>↓</button>
+						<button type="button" aria-label="Previous match" onClick={() => gotoMatch((currentMatchIndex - 1 + matches.length) % matches.length)} disabled={!matches.length}>↑</button>
+						<button type="button" aria-label="Next match" onClick={() => gotoMatch((currentMatchIndex + 1) % matches.length)} disabled={!matches.length}>↓</button>
 						<button type="button" onClick={replaceOne} disabled={!matches.length}>Replace</button>
 						<button type="button" onClick={replaceAll} disabled={!matches.length}>All</button>
 						<button

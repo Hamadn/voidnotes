@@ -96,7 +96,7 @@ export async function uniqueWrite(
 		const candidate = join(dir, nameWithoutExt + (n === 1 ? '' : `-${n}`) + '.md')
 		try {
 			onClaim?.(candidate)
-			await writeFile(candidate, content, { flag: 'wx' })
+			await writeFile(candidate, content, { flag: 'wx', mode: 0o600 })
 			return candidate
 		} catch (err) {
 			if (err instanceof Error && 'code' in err && err.code === 'EEXIST') continue
@@ -116,8 +116,8 @@ function normalizeTags(value: unknown): string[] {
 }
 
 function normalizeStatus(value: unknown): NoteStatus {
-	return typeof value === 'string' && NOTE_STATUSES.includes(value)
-		? value
+	return typeof value === 'string' && (NOTE_STATUSES as readonly string[]).includes(value)
+		? (value as NoteStatus)
 		: 'none'
 }
 
@@ -156,7 +156,7 @@ function asDateString(value: unknown): string | undefined {
 /** Build NoteMeta from a note's raw file content plus its stat times. */
 export function buildNoteMeta(relPath: string, raw: string, born: Date, modified: Date): NoteMeta {
 	const parsed = matter(raw)
-	const data = parsed.data
+	const data = parsed.data as Record<string, unknown>
 	const content = parsed.content
 	const fileName = relPath.split('/').pop() ?? relPath
 	const fallbackTitle = fileName.replace(/\.md$/i, '')
@@ -166,8 +166,8 @@ export function buildNoteMeta(relPath: string, raw: string, born: Date, modified
 			: (firstHeading(content) ?? fallbackTitle)
 	const template = data['_template']
 	const description =
-		typeof template === 'object' && template !== null && typeof template['description'] === 'string'
-			? template['description']
+		typeof template === 'object' && template !== null && typeof (template as Record<string, unknown>)['description'] === 'string'
+			? ((template as Record<string, unknown>)['description'] as string)
 			: undefined
 	return {
 		path: relPath,
@@ -233,10 +233,15 @@ export async function scanFull(root: string): Promise<Array<{ path: string; text
 			const child = rel ? `${rel}/${entry.name}` : entry.name
 			if (entry.isDirectory()) await walk(child, includeDots)
 			else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') {
-				const raw = await readFile(join(root, child), 'utf8')
-				const { data, content } = matter(raw)
-				const title = typeof data['title'] === 'string' ? data['title'] : ''
-				out.push({ path: child, text: `${title} ${searchableText(content)}`.toLowerCase() })
+				try {
+					const raw = await readFile(join(root, child), 'utf8')
+					const { data, content } = matter(raw)
+					const title = typeof data['title'] === 'string' ? data['title'] : ''
+					out.push({ path: child, text: `${title} ${searchableText(content)}`.toLowerCase() })
+				} catch (err) {
+					// One corrupt note must not make the whole search index fail.
+					console.error(`[notes] cannot index ${child}`, err)
+				}
 			}
 		}
 	}
@@ -261,7 +266,11 @@ export async function scanDirectory(root: string, relDir: string): Promise<NoteM
 		const relPath = `${relDir}/${entry.name}`
 		const abs = join(root, relPath)
 		const [raw, st] = await Promise.all([readFile(abs, 'utf8'), stat(abs)])
-		notes.push(buildNoteMeta(relPath, raw, st.birthtime, st.mtime))
+		try {
+			notes.push(buildNoteMeta(relPath, raw, st.birthtime, st.mtime))
+		} catch (err) {
+			console.error(`[notes] cannot read ${relPath}`, err)
+		}
 	}
 	return notes.sort(byUpdatedDesc)
 }
@@ -305,7 +314,11 @@ export async function scanVault(root: string): Promise<NoteMeta[]> {
 				await walk(childRel)
 			} else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') {
 				const [raw, st] = await Promise.all([readFile(join(root, childRel), 'utf8'), stat(join(root, childRel))])
-				notes.push(buildNoteMeta(childRel, raw, st.birthtime, st.mtime))
+				try {
+					notes.push(buildNoteMeta(childRel, raw, st.birthtime, st.mtime))
+				} catch (err) {
+					console.error(`[notes] cannot read ${childRel}`, err)
+				}
 			}
 		}
 	}

@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { isInvokeChannel } from '../shared/channels'
+import { isInvokeChannel, type EventChannel, type InvokeChannel } from '../shared/channels'
 import type { Keymap } from '../shared/keymap'
-import type { HistoryStatus, NoteContent, NoteMeta, NoteWriteResult, PackageContributions, PackageInfo, RegistryTheme, Revision, SavedImage, Settings, WindowOptions } from '../shared/types'
+import type { DraftInfo, HistoryStatus, NoteContent, NoteMeta, NoteWriteResult, PackageContributions, PackageInfo, RegistryTheme, Revision, SavedImage, Settings, WindowOptions } from '../shared/types'
 
 /** Window slots and the app version are passed as CLI arguments so a second window can open a note. */
 function argumentValue(name: string): string {
@@ -24,7 +24,7 @@ function windowParams(): WindowOptions {
 }
 
 /** Only channels in the shared contract may cross the bridge. */
-function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
+function invoke<T>(channel: InvokeChannel, ...args: unknown[]): Promise<T> {
 	if (!isInvokeChannel(channel)) throw new Error(`unknown IPC channel: ${channel}`)
 	return ipcRenderer.invoke(channel, ...args) as Promise<T>
 }
@@ -73,16 +73,16 @@ const api = {
 		uninstall: (id: string): Promise<boolean> => invoke('packages:uninstall', id),
 		onChanged: (callback: () => void): (() => void) => {
 			const listener = (): void => callback()
-			ipcRenderer.on('packages:changed', listener)
-			return () => ipcRenderer.removeListener('packages:changed', listener)
+			ipcRenderer.on('packages:changed' satisfies EventChannel, listener)
+			return () => ipcRenderer.removeListener('packages:changed' satisfies EventChannel, listener)
 		}
 	},
 	server: {
 		/** Local server start/stop failures, or '' when the last change applied. */
 		onError: (callback: (message: string) => void): (() => void) => {
 			const listener = (_event: Electron.IpcRendererEvent, message: string): void => callback(message)
-			ipcRenderer.on('server:error', listener)
-			return () => ipcRenderer.removeListener('server:error', listener)
+			ipcRenderer.on('server:error' satisfies EventChannel, listener)
+			return () => ipcRenderer.removeListener('server:error' satisfies EventChannel, listener)
 		}
 	},
 	keymap: {
@@ -93,8 +93,8 @@ const api = {
 		/** Edits to keys.json apply live. Returns unsubscribe. */
 		onChanged: (callback: (keymap: Keymap) => void): (() => void) => {
 			const listener = (_event: Electron.IpcRendererEvent, keymap: Keymap): void => callback(keymap)
-			ipcRenderer.on('keymap:changed', listener)
-			return () => ipcRenderer.removeListener('keymap:changed', listener)
+			ipcRenderer.on('keymap:changed' satisfies EventChannel, listener)
+			return () => ipcRenderer.removeListener('keymap:changed' satisfies EventChannel, listener)
 		}
 	},
 	exporter: {
@@ -147,7 +147,7 @@ const api = {
 			invoke('notes:rename', relPath, title),
 		duplicate: (relPath: string): Promise<NoteMeta> =>
 			invoke('notes:duplicate', relPath),
-		trash: (relPath: string): Promise<void> => invoke('notes:trash', relPath),
+		trash: (relPath: string): Promise<string> => invoke('notes:trash', relPath),
 		restore: (relPath: string): Promise<NoteMeta> => invoke('notes:restore', relPath),
 		emptyTrash: (): Promise<number> => invoke('notes:emptyTrash'),
 		setPinned: (relPath: string, pinned: boolean): Promise<NoteMeta> =>
@@ -157,9 +157,15 @@ const api = {
 		/** Subscribe to vault changes (external edits included). Returns unsubscribe. */
 		onChanged: (callback: () => void): (() => void) => {
 			const listener = (): void => callback()
-			ipcRenderer.on('vault:changed', listener)
-			return () => ipcRenderer.removeListener('vault:changed', listener)
+			ipcRenderer.on('vault:changed' satisfies EventChannel, listener)
+			return () => ipcRenderer.removeListener('vault:changed' satisfies EventChannel, listener)
 		}
+	},
+	drafts: {
+		save: (relPath: string, body: string): Promise<void> => invoke('drafts:save', relPath, body),
+		list: (): Promise<DraftInfo[]> => invoke('drafts:list'),
+		read: (relPath: string): Promise<string> => invoke('drafts:read', relPath),
+		clear: (relPath: string): Promise<void> => invoke('drafts:clear', relPath)
 	}
 }
 

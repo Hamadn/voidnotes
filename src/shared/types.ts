@@ -56,6 +56,12 @@ export const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
 }
 
 /** Everything the note list needs; content is fetched separately. */
+/** A crash-recovery draft awaiting review at startup. */
+export interface DraftInfo {
+	path: string
+	updated: string
+}
+
 export interface NoteMeta {
 	/** Vault-relative path, e.g. `projects/voidnotes/ideas.md` */
 	path: string

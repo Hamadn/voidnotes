@@ -13,7 +13,8 @@ export const IPC_INVOKE_CHANNELS = [
 	'export:note', 'export:vault', 'import:notes',
 	'images:save', 'images:read', 'images:choose',
 	'history:status', 'history:init', 'history:commits', 'history:dirty', 'history:diff',
-	'history:show', 'history:restore', 'history:snapshot'
+	'history:show', 'history:restore', 'history:snapshot',
+	'drafts:save', 'drafts:list', 'drafts:read', 'drafts:clear'
 ] as const
 
 export const IPC_EVENTS = [
