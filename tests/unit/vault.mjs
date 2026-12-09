@@ -251,7 +251,7 @@ changes = 0
 await writeFile(`${root}/.trash/external.md`, '---\ntitle: External trash\n---\n\nQuokkaInTrash.\n')
 await sleep(350)
 check('external trash edits fire a change', changes === 1, `got ${changes}`)
-check('external trash notes are indexed', (await store.search('quokkaintrash')).some((n) => n.path === '.trash/external.md'))
+check('external trash notes stay out of search results', (await store.search('quokkaintrash')).length === 0)
 changes = 0
 await writeFile(`${root}/.vault/templates/external-template.md`, '---\n_template:\n  title: T\n---\n\nTemplateOnlyBody.\n')
 await sleep(350)
@@ -281,7 +281,7 @@ await writeFile(`${root}/.trash/searchable.md`, '---\ntitle: Trashed searchable\
 const reopened = new VaultStore(root, () => {})
 reopened.open()
 await new Promise((r) => setTimeout(r, 250))
-check('trashed notes stay searchable after a restart', (await reopened.search('quokkaunique')).some((n) => n.path === '.trash/searchable.md'))
+check('trashed notes stay out of search after a restart', (await reopened.search('quokkaunique')).length === 0)
 await reopened.close()
 
 console.log('\nrename idempotence:')

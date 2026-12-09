@@ -186,7 +186,9 @@ export class VaultStore {
 		if (terms.length === 0) return []
 		// Build metadata only for matches: a full list() would re-read and parse
 		// every note in the vault on each keystroke of global search.
-		const hits = [...this.index.matching(terms)]
+		// Trashed notes stay indexed (the trash view lists them) but never
+		// surface in search — matching the HTTP/MCP exclusion.
+		const hits = [...this.index.matching(terms)].filter((path) => !path.startsWith('.trash/'))
 		const found = await Promise.all(hits.map(async (path) => {
 			try {
 				return await this.metaFor(path)

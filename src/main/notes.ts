@@ -246,7 +246,7 @@ export async function scanFull(root: string): Promise<Array<{ path: string; text
 		}
 	}
 	await walk('', false)
-	// search() also returns trashed notes, so their text must be indexed too.
+	// Trashed notes stay indexed so the trash view can find them; search() filters them out.
 	await walk('.trash', true)
 	return out
 }
