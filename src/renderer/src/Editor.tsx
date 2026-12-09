@@ -749,7 +749,9 @@ export function Editor({
 
 	// Typing stays on the urgent path; the full-document scan follows at a lower
 	// priority so a keystroke never has to wait for all matches to recompute.
+	// Both the query and the document text are deferred for the same reason.
 	const deferredFindQuery = useDeferredValue(findQuery)
+	const deferredDocText = useDeferredValue(docText)
 	const { matches, regexError } = useMemo(() => {
 		if (useRegex && deferredFindQuery) {
 			try {
@@ -758,8 +760,8 @@ export function Editor({
 				return { matches: [] as FindMatch[], regexError: String(err) }
 			}
 		}
-		return { matches: findMatches(docText, deferredFindQuery, caseSensitive, useRegex), regexError: '' }
-	}, [docText, deferredFindQuery, caseSensitive, useRegex])
+		return { matches: findMatches(deferredDocText, deferredFindQuery, caseSensitive, useRegex), regexError: '' }
+	}, [deferredDocText, deferredFindQuery, caseSensitive, useRegex])
 
 	// The deferred query can shrink the match list after the last keystroke;
 	// derive a safe index instead of synchronising state in an effect.
