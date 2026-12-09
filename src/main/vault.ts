@@ -668,6 +668,13 @@ export class VaultStore {
 	}
 
 	private async reindexPath(relPath: string): Promise<void> {
+		// Only notes belong in full-text search. The watcher also reports other
+		// vault files (.vault/*.json, attachments); indexing them would surface
+		// non-notes as search hits, with their path standing in for a title.
+		if (!relPath.toLowerCase().endsWith('.md') || relPath.startsWith('.vault/')) {
+			this.index.remove(relPath)
+			return
+		}
 		try {
 			await this.index.update(this.abs(relPath), relPath)
 		} catch (err) {

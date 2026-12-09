@@ -210,6 +210,14 @@ store.selfWrites.clear() // old UI writes must not suppress this external edit
 await writeFile(`${root}/.vault/tags.json`, '{"work":"red"}\n')
 await sleep(350)
 check('tag metadata changes fire a change', changes === 1, `got ${changes}`)
+await writeFile(`${root}/work/junk.txt`, 'jxqjunkneedle\n')
+await writeFile(`${root}/work/jxqimg.png`, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+await writeFile(`${root}/.vault/tags.json`, '{"jxqcolor":"red"}\n')
+await sleep(350)
+check('non-note files stay out of search results',
+	(await store.search('jxqjunkneedle')).length === 0
+	&& (await store.search('jxqimg')).length === 0
+	&& (await store.search('jxqcolor')).length === 0)
 changes = 0
 await mkdir(`${root}/.git`, { recursive: true })
 await writeFile(`${root}/.git/HEAD`, 'ref: refs/heads/main\n')
