@@ -47,3 +47,32 @@ jobs:
       - name: Full suites (Windows and macOS)
         if: runner.os != 'Linux'
         run: pnpm test
+
+  dist-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build production bundle
+        run: pnpm build
+
+      - name: Package Linux AppImage
+        run: pnpm dist --linux AppImage --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voidnotes-linux
+          path: dist/*.AppImage
+          if-no-files-found: error

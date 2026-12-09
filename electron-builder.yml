@@ -2,6 +2,7 @@ appId: com.voidnotes.app
 productName: voidnotes
 directories:
   output: dist
+  buildResources: build
 files:
   - out/**
   - package.json
@@ -26,3 +27,7 @@ win:
 
 linux:
   target: AppImage
+  desktopName: voidnotes.desktop
+  category: Office;Utility;
+  synopsis: A personal, file-native notes app
+  description: Plain-markdown notes in a folder you own. No account, no lock-in — any editor can read the vault.
