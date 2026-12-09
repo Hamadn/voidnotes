@@ -30,6 +30,9 @@ function invoke<T>(channel: InvokeChannel, ...args: unknown[]): Promise<T> {
 }
 
 const api = {
+	/** Sentry is opt-in in main; the renderer only initializes when told to. */
+	sentryEnabled: argumentValue('vn-sentry') === '1',
+	sentryTracesSampleRate: Number(argumentValue('vn-sentry-rate') || 0),
 	windows: {
 		/** Open a new window, optionally showing a note or creating one. */
 		open: (options: WindowOptions = {}): Promise<boolean> =>

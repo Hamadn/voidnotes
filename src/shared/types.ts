@@ -235,6 +235,8 @@ export interface LocalServerSettings {
 export interface Settings {
 	/** On-disk settings format version, migrated on load. */
 	schemaVersion?: number
+	/** Opt-in Sentry error reporting (off by default; applied at startup). */
+	errorReporting?: boolean
 	vaultPath?: string
 	window?: WindowBounds
 	windows?: Record<string, WindowState>

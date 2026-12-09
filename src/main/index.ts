@@ -1,4 +1,5 @@
 import { app, BrowserWindow, Menu, crashReporter, net, protocol, safeStorage, session, shell } from 'electron'
+import * as Sentry from '@sentry/electron/main'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { registerIpc } from './ipc'
@@ -15,9 +16,38 @@ const settingsFile = join(app.getPath('userData'), 'settings.json')
 const logFile = join(app.getPath('userData'), 'logs', 'voidnotes.log')
 const logger = createLogger(logFile)
 
-// Keep minidumps local: crashes are diagnosable from the log file the user
-// can choose to share, never uploaded automatically.
-crashReporter.start({ uploadToServer: false })
+// Error reporting is opt-in (Preferences → Advanced, restart required) and
+// needs a DSN from the environment. It takes over crash handling from
+// Electron's crashReporter; without it, minidumps stay local and are never
+// uploaded automatically.
+const sentryDsn = process.env['SENTRY_DSN'] ?? ''
+const sentryOptIn = loadSettings(settingsFile).errorReporting === true
+const sentryTracesSampleRate = app.isPackaged ? 0.1 : 1.0
+const sentryEnabled = sentryOptIn && sentryDsn !== ''
+if (sentryOptIn && !sentryDsn) {
+	logger.warn('[sentry] error reporting is on but SENTRY_DSN is not set; reporting disabled')
+}
+if (sentryEnabled) {
+	Sentry.init({
+		dsn: sentryDsn,
+		release: `voidnotes@${app.getVersion()}`,
+		environment: app.isPackaged ? 'production' : 'development',
+		tracesSampleRate: sentryTracesSampleRate,
+		dataCollection: { userInfo: false },
+		integrations: [
+			Sentry.startupTracingIntegration(),
+			Sentry.consoleLoggingIntegration({ levels: ['error', 'warn'] })
+		],
+		beforeSend(event) {
+			delete event.request
+			delete event.user
+			return event
+		}
+	})
+} else {
+	crashReporter.start({ uploadToServer: false })
+}
+
 const windows = new Map<number, BrowserWindow>()
 const geometryTimers = new Map<number, ReturnType<typeof setTimeout>>()
 let mainWindowId: number | null = null
@@ -139,7 +169,8 @@ function createWindow(options: WindowOptions = {}): BrowserWindow {
 			webviewTag: false,
 			additionalArguments: [
 				`--vn-window-options=${encodeURIComponent(JSON.stringify(payload))}`,
-				`--vn-app-version=${app.getVersion()}`
+				`--vn-app-version=${app.getVersion()}`,
+				...(sentryEnabled ? [`--vn-sentry=1`, `--vn-sentry-rate=${sentryTracesSampleRate}`] : [])
 			]
 		}
 	})

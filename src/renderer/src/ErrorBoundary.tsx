@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import * as Sentry from '@sentry/electron/renderer'
 
 interface Props {
 	children: ReactNode
@@ -21,6 +22,8 @@ export class ErrorBoundary extends Component<Props, State> {
 		const reportId = `render-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 		this.setState({ reportId })
 		console.error(`[voidnotes] render error ${reportId}`, error, info.componentStack)
+		// No-op unless the user opted in and main enabled reporting.
+		Sentry.captureException(error, { tags: { reportId } })
 	}
 
 	render(): ReactNode {

@@ -318,6 +318,11 @@ export function Preferences({
 							<p><button type="button" onClick={onOpenConfigFolder}>Open config folder</button></p>
 							<p><button type="button" onClick={onResetSettings}>Reset preferences to defaults</button></p>
 							{logFile && <p>Log file: <code>{logFile}</code> (crash reports stay local; nothing is uploaded automatically)</p>}
+							<label>
+								<input type="checkbox" checked={settings.errorReporting ?? false} onChange={(event) => onUpdate({ errorReporting: event.target.checked })} />
+								Send error reports to Sentry (opt-in, off by default)
+							</label>
+							<p className="hint">Takes effect after restarting voidnotes. Reports contain errors/crashes only — note contents are never intentionally collected — and are sampled in production builds.</p>
 							<h3>Vault backups</h3>
 							<p className="hint">Snapshots (notes + vault metadata) are kept privately and rotated to the 10 most recent. Restore overwrites files in the backup; notes not in it are left alone.</p>
 							<p><button type="button" onClick={createBackup}>Create backup now</button> <button type="button" onClick={refreshBackups}>Refresh list</button></p>
