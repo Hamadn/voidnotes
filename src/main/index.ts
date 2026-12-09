@@ -16,11 +16,13 @@ const settingsFile = join(app.getPath('userData'), 'settings.json')
 const logFile = join(app.getPath('userData'), 'logs', 'voidnotes.log')
 const logger = createLogger(logFile)
 
-// Error reporting is opt-in (Preferences → Advanced, restart required) and
-// needs a DSN from the environment. It takes over crash handling from
-// Electron's crashReporter; without it, minidumps stay local and are never
-// uploaded automatically.
-const sentryDsn = process.env['SENTRY_DSN'] ?? ''
+// Error reporting is opt-in (Preferences → Advanced, restart required). A
+// DSN reaches it from the SENTRY_DSN env var at launch or baked in at build
+// time. It takes over crash handling from Electron's crashReporter; without
+// it, minidumps stay local and are never uploaded automatically.
+declare const __SENTRY_DSN__: string
+declare const __APP_VERSION__: string
+const sentryDsn = process.env['SENTRY_DSN'] ?? __SENTRY_DSN__
 const sentryOptIn = loadSettings(settingsFile).errorReporting === true
 const sentryTracesSampleRate = app.isPackaged ? 0.1 : 1.0
 const sentryEnabled = sentryOptIn && sentryDsn !== ''
@@ -30,7 +32,8 @@ if (sentryOptIn && !sentryDsn) {
 if (sentryEnabled) {
 	Sentry.init({
 		dsn: sentryDsn,
-		release: `voidnotes@${app.getVersion()}`,
+		// app.getVersion() falls back to Electron's version in unpackaged dev runs.
+		release: `voidnotes@${__APP_VERSION__ || app.getVersion()}`,
 		environment: app.isPackaged ? 'production' : 'development',
 		tracesSampleRate: sentryTracesSampleRate,
 		dataCollection: { userInfo: false },

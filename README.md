@@ -22,9 +22,9 @@ folder you choose — no account, no database, no lock-in. Any text editor (or
 - **Privacy by default**: crash reports stay on your machine, logging goes to
   a local log file (Preferences → Advanced shows where), and the renderer is
   sandboxed with a strict CSP. Error reporting to Sentry is strictly opt-in
-  (Preferences → Advanced, restart required, and a DSN supplied via the
-  `SENTRY_DSN` environment variable at launch); when off, nothing leaves the
-  machine.
+  (Preferences → Advanced, restart required; DSN from the `SENTRY_DSN`
+  environment variable at launch or baked in at build time); when off,
+  nothing leaves the machine.
 
 ## Requirements
 

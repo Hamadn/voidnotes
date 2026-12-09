@@ -6,6 +6,8 @@ directories:
 files:
   - out/**
   - package.json
+  # Source maps are uploaded to Sentry at release time, never shipped.
+  - "!out/**/*.map"
 
 # Package-time hardening. Fuses are baked into the signed Electron binary, so
 # the OS signature prevents them from being flipped back at runtime.
