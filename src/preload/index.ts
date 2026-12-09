@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { isInvokeChannel, type EventChannel, type InvokeChannel } from '../shared/channels'
 import type { Keymap } from '../shared/keymap'
-import type { DraftInfo, HistoryStatus, NoteContent, NoteMeta, NoteWriteResult, PackageContributions, PackageInfo, RegistryTheme, Revision, SavedImage, Settings, WindowOptions } from '../shared/types'
+import type { BackupInfo, DraftInfo, HistoryStatus, NoteContent, NoteMeta, NoteWriteResult, PackageContributions, PackageInfo, RegistryTheme, Revision, SavedImage, Settings, WindowOptions } from '../shared/types'
 
 /** Window slots and the app version are passed as CLI arguments so a second window can open a note. */
 function argumentValue(name: string): string {
@@ -168,6 +168,14 @@ const api = {
 		list: (): Promise<DraftInfo[]> => invoke('drafts:list'),
 		read: (relPath: string): Promise<string> => invoke('drafts:read', relPath),
 		clear: (relPath: string): Promise<void> => invoke('drafts:clear', relPath)
+	},
+	backups: {
+		create: (): Promise<BackupInfo> => invoke('backups:create'),
+		list: (): Promise<BackupInfo[]> => invoke('backups:list'),
+		restore: (id: string): Promise<number> => invoke('backups:restore', id)
+	},
+	app: {
+		diagnostics: (): Promise<{ logFile: string }> => invoke('app:diagnostics')
 	}
 }
 

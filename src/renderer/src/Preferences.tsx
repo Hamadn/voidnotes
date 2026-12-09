@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { DEFAULT_EDITOR_PREFERENCES, TAG_COLORS, type EditorPreferences, type LocalServerSettings, type PackageInfo, type RegistryTheme, type Settings } from '../../shared/types'
+import { useEffect, useRef, useState } from 'react'
+import { DEFAULT_EDITOR_PREFERENCES, TAG_COLORS, type BackupInfo, type EditorPreferences, type LocalServerSettings, type PackageInfo, type RegistryTheme, type Settings } from '../../shared/types'
 import { useDialogFocus } from './useDialogFocus'
 const ICONS = ['folder', 'book', 'star', 'code', 'home', 'briefcase']
 
@@ -55,6 +55,26 @@ export function Preferences({
 	const dialogRef = useRef<HTMLDivElement | null>(null)
 	useDialogFocus(dialogRef, onClose, 'button')
 	const [tab, setTab] = useState<Tab>('appearance')
+	const [backups, setBackups] = useState<BackupInfo[]>([])
+	const [backupMsg, setBackupMsg] = useState('')
+	const refreshBackups = (): void => {
+		if (typeof window.voidnotes.backups?.list !== 'function') return
+		void window.voidnotes.backups.list().then(setBackups).catch((err) => setBackupMsg(String(err)))
+	}
+	useEffect(() => { if (tab === 'advanced') refreshBackups() }, [tab])
+	const createBackup = (): void => {
+		setBackupMsg('')
+		void window.voidnotes.backups.create()
+			.then((info) => { setBackupMsg(`Backup ${info.id} created (${info.files} files).`); refreshBackups() })
+			.catch((err) => setBackupMsg(String(err)))
+	}
+	const restoreBackup = (id: string): void => {
+		if (!window.confirm(`Restore backup ${id}? Notes in the backup overwrite current files; other notes are left alone.`)) return
+		setBackupMsg('')
+		void window.voidnotes.backups.restore(id)
+			.then((count) => setBackupMsg(`Restored ${count} files from ${id}.`))
+			.catch((err) => setBackupMsg(String(err)))
+	}
 	const prefs: EditorPreferences = { ...DEFAULT_EDITOR_PREFERENCES, ...settings.editor }
 	const setPref = <K extends keyof EditorPreferences>(key: K, value: EditorPreferences[K]): void => {
 		onUpdate({ editor: { ...prefs, [key]: value } })
@@ -291,6 +311,20 @@ export function Preferences({
 							<p>Settings file: <code>{settingsPath}</code></p>
 							<p><button type="button" onClick={onOpenConfigFolder}>Open config folder</button></p>
 							<p><button type="button" onClick={onResetSettings}>Reset preferences to defaults</button></p>
+							<h3>Vault backups</h3>
+							<p className="hint">Snapshots (notes + vault metadata) are kept privately and rotated to the 10 most recent. Restore overwrites files in the backup; notes not in it are left alone.</p>
+							<p><button type="button" onClick={createBackup}>Create backup now</button> <button type="button" onClick={refreshBackups}>Refresh list</button></p>
+							{backupMsg && <p role="status">{backupMsg}</p>}
+							{backups.length === 0 ? <p className="hint">No backups yet.</p> : (
+								<ul>
+									{backups.map((backup) => (
+										<li key={backup.id}>
+											<code>{backup.createdAt || backup.id}</code> ({backup.files} files){' '}
+											<button type="button" onClick={() => restoreBackup(backup.id)}>Restore</button>
+										</li>
+									))}
+								</ul>
+							)}
 						</section>
 					)}
 				</div>

@@ -14,7 +14,8 @@ export const IPC_INVOKE_CHANNELS = [
 	'images:save', 'images:read', 'images:choose',
 	'history:status', 'history:init', 'history:commits', 'history:dirty', 'history:diff',
 	'history:show', 'history:restore', 'history:snapshot',
-	'drafts:save', 'drafts:list', 'drafts:read', 'drafts:clear'
+	'drafts:save', 'drafts:list', 'drafts:read', 'drafts:clear',
+	'backups:create', 'backups:list', 'backups:restore', 'app:diagnostics'
 ] as const
 
 export const IPC_EVENTS = [

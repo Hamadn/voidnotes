@@ -17,6 +17,7 @@ import { isAppSender } from './app-url'
 import { IPC_INVOKE_CHANNELS, isEventChannel } from '../shared/channels'
 import { DirectoryCapabilities } from './capabilities'
 import { assertSecretStorage, loadSettings, mergeSettings, redactSettings, saveSettings } from './settings'
+import { createBackup, ensureBackupsRoot, listBackups, restoreBackup } from './backups'
 import { asString, MetaKind, MetaValues, NotePath, NotebookPath, parseFrontmatterPatch, SettingsPatch, WindowOptionsPatch } from '../shared/schemas'
 import type { Settings, WindowOptions } from '../shared/types'
 
@@ -383,6 +384,18 @@ export function registerIpc(
 	secureHandle('drafts:list', () => drafts.list())
 	secureHandle('drafts:read', (_e, relPath: unknown) => drafts.read(NotePath.parse(relPath)))
 	secureHandle('drafts:clear', (_e, relPath: unknown) => drafts.clear(NotePath.parse(relPath)))
+	const backupsRoot = join(dirname(settingsFile), 'backups')
+	void ensureBackupsRoot(backupsRoot).catch((err: unknown) => console.error('[backups] cannot create backups folder', err))
+	secureHandle('backups:create', () => {
+		if (!store) throw new Error('no vault open')
+		return createBackup(store.path, backupsRoot)
+	})
+	secureHandle('backups:list', () => listBackups(backupsRoot))
+	secureHandle('backups:restore', (_e, id: unknown) => {
+		if (!store) throw new Error('no vault open')
+		return restoreBackup(store.path, backupsRoot, asString(id))
+	})
+	secureHandle('app:diagnostics', () => ({ logFile: join(dirname(settingsFile), 'logs', 'voidnotes.log') }))
 
 	// Fail fast on drift between the shared contract and what main registered.
 	const missing = IPC_INVOKE_CHANNELS.filter((channel) => !registeredChannels.has(channel))

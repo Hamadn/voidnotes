@@ -250,6 +250,13 @@ export interface Settings {
 	localServer?: LocalServerSettings
 }
 
+/** One vault snapshot in the backups area. */
+export interface BackupInfo {
+	id: string
+	createdAt: string
+	files: number
+}
+
 /** A note split into its frontmatter (parsed YAML) and body. */
 export interface NoteContent {
 	frontmatter: Record<string, unknown>
