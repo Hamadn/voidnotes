@@ -134,6 +134,9 @@ const createdPath = created.data.path
 const createdRead = await call(`/notes/${createdPath}`)
 check('created note can be read back', createdRead.data.body.includes('Fresh body.'))
 check('created note carries a note: id and ETag', createdRead.data.id.startsWith('note:') && createdRead.etag === `"${createdRead.data.etag}"`)
+const badCreate = await call('/notes', { method: 'POST', body: { notebook: 'work', title: 'Never created', body: 42 } })
+check('a non-string body is rejected before creation', badCreate.status === 400
+	&& !(await call('/notes?limit=100')).data.some((n) => n.title === 'Never created'))
 
 console.log('\nconditional writes:')
 const stale = await call(`/notes/${createdPath}`, {
@@ -154,6 +157,13 @@ const updated = await call(`/notes/${createdPath}`, { method: 'PUT', body: { bod
 check('body update preserves frontmatter', updated.status === 200 && updated.data.title === 'Made by API')
 const patched = await call(`/notes/${createdPath}`, { method: 'PUT', body: { frontmatter: { status: 'completed' } } })
 check('frontmatter patch is applied', patched.status === 200 && patched.data.status === 'completed')
+const beforeCombined = (await call('/_changes?limit=1')).data.last_seq
+const combined = await call(`/notes/${createdPath}`, { method: 'PUT', body: { body: 'Combined body.\n', frontmatter: { status: 'active' } } })
+check('a combined body+frontmatter update applies both', combined.status === 200 && combined.data.status === 'active'
+	&& (await call(`/notes/${createdPath}`)).data.body === 'Combined body.\n')
+const combinedChanges = await call(`/_changes?since=${beforeCombined}`)
+check('a combined update emits exactly one change event', combinedChanges.data.results.filter((c) => c.path === createdPath).length === 1,
+	JSON.stringify(combinedChanges.data.results))
 check('empty update is rejected', (await call(`/notes/${createdPath}`, { method: 'PUT', body: {} })).status === 400)
 check('delete moves the note to trash', (await call(`/notes/${createdPath}`, { method: 'DELETE' })).status === 200)
 check('trashed note is gone from the list', !(await call('/notes')).data.some((n) => n.path === createdPath))

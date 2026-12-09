@@ -564,12 +564,12 @@ export class LocalServer {
 			send(res, 400, { error: 'invalid notebook' })
 			return
 		}
+		if (body['body'] !== undefined && typeof body['body'] !== 'string') {
+			send(res, 400, { error: 'body must be a string' })
+			return
+		}
 		let note: NoteMeta = await store.create(notebook, title)
 		if (body['body'] !== undefined) {
-			if (typeof body['body'] !== 'string') {
-				send(res, 400, { error: 'body must be a string' })
-				return
-			}
 			note = await store.write(note.path, body['body'])
 		}
 		send(res, 201, note, { etag: etagHeader(note.etag) })
@@ -604,10 +604,7 @@ export class LocalServer {
 				return
 			}
 		}
-		let note: NoteMeta | null = null
-		if (hasBody) note = await store.write(path, body['body'] as string)
-		if (patch) note = await store.updateFrontmatter(path, patch)
-		const saved = note as NoteMeta
+		const saved = await store.updateNote(path, hasBody ? (body['body'] as string) : undefined, patch)
 		send(res, 200, saved, { etag: etagHeader(saved.etag) })
 	}
 

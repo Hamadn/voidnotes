@@ -91,9 +91,9 @@ export class VaultStore {
 		return run
 	}
 
-	private async finish(relPath: string): Promise<NoteMeta> {
+	private async finish(relPath: string, record = true): Promise<NoteMeta> {
 		const meta = await this.metaFor(relPath)
-		this.recordChange(meta)
+		if (record) this.recordChange(meta)
 		return meta
 	}
 
@@ -232,7 +232,7 @@ export class VaultStore {
 		return this.serializeWrite(() => this.writeUnlocked(relPath, body))
 	}
 
-	private async writeUnlocked(relPath: string, body: string): Promise<NoteMeta> {
+	private async writeUnlocked(relPath: string, body: string, record = true): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		let frontmatter: Record<string, unknown> = {}
 		try {
@@ -252,7 +252,7 @@ export class VaultStore {
 		await atomicWrite(abs, matter.stringify(body, frontmatter), 'utf8')
 		await this.reindexPath(relPath)
 		const saved = await this.metaFor(relPath)
-		this.recordChange(saved)
+		if (record) this.recordChange(saved)
 		return saved
 	}
 
@@ -315,7 +315,7 @@ export class VaultStore {
 		return this.serializeWrite(() => this.updateFrontmatterUnlocked(relPath, patch))
 	}
 
-	private async updateFrontmatterUnlocked(relPath: string, patch: Record<string, unknown>): Promise<NoteMeta> {
+	private async updateFrontmatterUnlocked(relPath: string, patch: Record<string, unknown>, record = true): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		// `applyFrontmatter` refuses to change `id`; `withNoteId` upgrades older
 		// files that predate persisted identities on their first write.
@@ -323,7 +323,25 @@ export class VaultStore {
 		this.markSelfWrite(abs)
 		await atomicWrite(abs, merged, 'utf8')
 		await this.reindexPath(relPath)
-		return this.finish(relPath)
+		return this.finish(relPath, record)
+	}
+
+	/**
+	 * Apply a body and/or frontmatter patch as one logical update: a single
+	 * change-feed event, instead of one per step (which would make feed
+	 * consumers see the same note change twice for one HTTP PUT).
+	 */
+	async updateNote(relPath: string, body: string | undefined, patch: Record<string, unknown> | null): Promise<NoteMeta> {
+		return this.serializeWrite(async () => {
+			// Single-change updates keep their own recording (including the
+			// unchanged-body no-op in `writeUnlocked`).
+			if (patch === null) return this.writeUnlocked(relPath, body as string)
+			if (body === undefined) return this.updateFrontmatterUnlocked(relPath, patch)
+			await this.writeUnlocked(relPath, body, false)
+			const saved = await this.updateFrontmatterUnlocked(relPath, patch, false)
+			this.recordChange(saved)
+			return saved
+		})
 	}
 
 	/** Change the title field and the file name together. */
