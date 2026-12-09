@@ -240,7 +240,7 @@ export class PackageStore {
 			name: manifest.name,
 			version: manifest.version,
 			kind: manifest.kind,
-			appearance: manifest.appearance,
+			...(manifest.appearance !== undefined ? { appearance: manifest.appearance } : {}),
 			enabled: true
 		}
 	}
@@ -272,10 +272,8 @@ export class PackageStore {
 		await rm(this.manifestDir(id), { recursive: true, force: true })
 		const settings = this.settings.load(this.settingsFile)
 		const disabled = (settings.disabledPackages ?? []).filter((item) => item !== id)
-		this.settings.save(this.settingsFile, {
-			...settings,
-			disabledPackages: disabled,
-			theme: settings.theme === id ? undefined : settings.theme
-		})
+		const next = { ...settings, disabledPackages: disabled }
+		if (settings.theme === id) delete next.theme
+		this.settings.save(this.settingsFile, next)
 	}
 }

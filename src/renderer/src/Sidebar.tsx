@@ -76,7 +76,7 @@ interface Row {
 	iconName?: string
 }
 
-function NotebookGlyph({ name }: { name?: string }): React.JSX.Element {
+function NotebookGlyph({ name }: { name?: string | undefined }): React.JSX.Element {
 	if (!name || name === 'folder') return <FolderIcon />
 	return <span className="notebook-glyph">{name.charAt(0).toUpperCase()}</span>
 }
@@ -117,7 +117,7 @@ function flattenTree(
 			icon: <FolderIcon />,
 			chevron: node.children.length > 0,
 			path: node.path,
-			iconName: notebookIcons[node.path]
+			...(notebookIcons[node.path] !== undefined ? { iconName: notebookIcons[node.path] } : {})
 		})
 		if (!collapsed.has(node.path)) flattenTree(node.children, depth + 1, collapsed, out, notebookIcons)
 	}

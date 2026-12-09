@@ -22,11 +22,11 @@ interface Run {
 /** Revision history over the vault's own git repository. */
 export class HistoryStore {
 	private root: string
-	private writer?: (relPath: string, raw: string) => Promise<void>
+	private writer: ((relPath: string, raw: string) => Promise<void>) | undefined
 
 	constructor(root: string, writer?: (relPath: string, raw: string) => Promise<void>) {
 		this.root = resolve(root)
-		this.writer = writer
+		if (writer) this.writer = writer
 	}
 
 	get path(): string {

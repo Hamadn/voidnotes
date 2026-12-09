@@ -149,7 +149,7 @@ export class ThemeCatalog {
 					name: typeof meta['name'] === 'string' ? meta['name'] : id,
 					version: typeof meta['version'] === 'string' ? meta['version'] : '',
 					appearance: meta['themeAppearance'] === 'light' ? 'light' : 'dark',
-					license: typeof meta['license'] === 'string' ? meta['license'] : undefined
+					...(typeof meta['license'] === 'string' ? { license: meta['license'] } : {})
 				})
 			}
 		}

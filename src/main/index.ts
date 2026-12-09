@@ -121,8 +121,8 @@ function createWindow(options: WindowOptions = {}): BrowserWindow {
 	const win = new BrowserWindow({
 		width: bounds?.width ?? (simple ? 700 : 1200),
 		height: bounds?.height ?? (simple ? 700 : 800),
-		x: bounds?.x,
-		y: bounds?.y,
+		...(bounds?.x !== undefined ? { x: bounds.x } : {}),
+		...(bounds?.y !== undefined ? { y: bounds.y } : {}),
 		minWidth: simple ? 480 : 720,
 		minHeight: simple ? 360 : 480,
 		title: 'voidnotes',
@@ -204,7 +204,7 @@ function restoreRememberedWindows(): void {
 	for (const [key, state] of Object.entries(settings.windows ?? {})) {
 		const slot = Number(key)
 		if (!Number.isInteger(slot) || windows.has(slot) || !state) continue
-		createWindow({ slot, simple: state.simple })
+		createWindow({ slot, ...(state.simple !== undefined ? { simple: state.simple } : {}) })
 	}
 }
 

@@ -42,7 +42,7 @@ export function FolderIcon(props: IconProps): React.JSX.Element {
 
 export function ChevronIcon({ className }: IconProps): React.JSX.Element {
 	return (
-		<Icon className={className}>
+		<Icon {...(className !== undefined ? { className } : {})}>
 			<path d="M6 3.5 10.5 8 6 12.5" />
 		</Icon>
 	)

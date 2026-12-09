@@ -84,7 +84,7 @@ export function Dialogs({
 					recentIds={palette === 'commands' ? recentCommands() : []}
 					readOnly={palette === 'bindings'}
 					skipFilter={palette === 'search'}
-					onQueryChange={palette === 'search' ? (q) => void onGlobalSearch(q) : undefined}
+					{...(palette === 'search' ? { onQueryChange: (q: string) => void onGlobalSearch(q) } : {})}
 					onPick={pick}
 					onClose={() => { setPalette(null); setTemplateForCurrentNote(false) }}
 				/>

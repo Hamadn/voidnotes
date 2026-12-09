@@ -33,7 +33,7 @@ export function buildPaletteItems(d: PaletteDeps): PaletteItem[] {
 	if (palette === 'commands') {
 		return available.map((command) => {
 			const first = bindingsFor(effectiveKeymap, command.id)[0]
-			return { id: command.id, label: command.title, detail: command.category, hint: first ? formatKeystroke(first.stroke) : undefined }
+			return { id: command.id, label: command.title, detail: command.category, ...(first ? { hint: formatKeystroke(first.stroke) } : {}) }
 		})
 	}
 	if (palette === 'notebooks') {

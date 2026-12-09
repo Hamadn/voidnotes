@@ -20,7 +20,7 @@ export function findImages(doc: string, from: number, to: number): InlineImage[]
 			to: end,
 			alt: match[1] ?? '',
 			src: match[2] ?? '',
-			width: match[3] ? Number(match[3]) : undefined
+			...(match[3] ? { width: Number(match[3]) } : {})
 		})
 	}
 	return out

@@ -8,6 +8,7 @@
 		"jsx": "react-jsx",
 		"useDefineForClassFields": true,
 		"strict": true,
+		"exactOptionalPropertyTypes": true,
 		"noUncheckedIndexedAccess": true,
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,

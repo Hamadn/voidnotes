@@ -92,13 +92,12 @@ export function Preferences({
 	const [passwordDraft, setPasswordDraft] = useState('')
 	const setServer = (patch: Partial<LocalServerSettings>): void => {
 		// Only persisted fields go back; response-only flags stay in main.
-		const stored: LocalServerSettings = {
-			enabled: server.enabled,
-			port: server.port,
-			bind: server.bind,
-			username: server.username,
-			requireEncryption: server.requireEncryption
-		}
+		const stored: LocalServerSettings = {}
+		if (server.enabled !== undefined) stored.enabled = server.enabled
+		if (server.port !== undefined) stored.port = server.port
+		if (server.bind !== undefined) stored.bind = server.bind
+		if (server.username !== undefined) stored.username = server.username
+		if (server.requireEncryption !== undefined) stored.requireEncryption = server.requireEncryption
 		onUpdate({ localServer: { ...stored, ...patch } })
 	}
 
@@ -146,7 +145,7 @@ export function Preferences({
 								Theme
 								<select
 									value={settings.appearance ?? 'system'}
-									onChange={(event) => onUpdate({ appearance: event.target.value as Settings['appearance'] })}
+									onChange={(event) => onUpdate({ appearance: event.target.value as NonNullable<Settings['appearance']> })}
 								>
 									<option value="system">Follow system</option>
 									<option value="dark">Dark</option>
@@ -157,7 +156,7 @@ export function Preferences({
 								Theme package
 								<select
 									value={settings.theme ?? ''}
-									onChange={(event) => onUpdate({ theme: event.target.value || undefined })}
+									onChange={(event) => onUpdate(event.target.value ? { theme: event.target.value } : ({ theme: undefined } as unknown as Partial<Settings>))}
 								>
 									<option value="">Built-in palette</option>
 									{packages.filter((pkg) => pkg.kind === 'theme' && pkg.enabled && !pkg.error).map((pkg) => (

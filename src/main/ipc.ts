@@ -139,7 +139,7 @@ export function registerIpc(
 		// The renderer never holds the stored password: an absent/blank one
 		// means "keep the current", and response-only flags are not persisted.
 		if (patch.localServer && !patch.localServer.password) delete patch.localServer.password
-		const next = mergeSettings(loadSettings(settingsFile), patch)
+		const next = mergeSettings(loadSettings(settingsFile), patch as Settings)
 		assertSecretStorage(next)
 		saveSettings(settingsFile, next)
 		applyServer(next)
@@ -147,14 +147,15 @@ export function registerIpc(
 		return redactSettings(next)
 	})
 	secureHandle('settings:reset', () => {
-		const next: Settings = { vaultPath: loadSettings(settingsFile).vaultPath }
+		const savedVault = loadSettings(settingsFile).vaultPath
+		const next: Settings = savedVault !== undefined ? { vaultPath: savedVault } : {}
 		saveSettings(settingsFile, next)
 		applyServer(next)
 		sendPackages()
 		return redactSettings(next)
 	})
 	secureHandle('windows:open', (_e, raw: unknown) => {
-		createWindow(WindowOptionsPatch.parse(raw))
+		createWindow(WindowOptionsPatch.parse(raw) as WindowOptions)
 		return true
 	})
 	secureHandle('app:choose-directory', (_e, title: string) => chooseDirectory(asString(title)))
