@@ -256,6 +256,13 @@ const batchTag = await call('/notes/batch', {
 	method: 'POST', body: { paths: [batchA.data.path], action: 'tag', value: 'bulk' }
 })
 check('batch tag adds the tag', batchTag.status === 200 && (await call(`/notes/${encodeURIComponent(batchA.data.path)}`)).data.frontmatter.tags.includes('bulk'))
+const batchPartial = await call('/notes/batch', {
+	method: 'POST', body: { paths: [batchA.data.path, 'work/does-not-exist.md'], action: 'status', value: 'active' }
+})
+check('one bad path does not lose the other batch results', batchPartial.status === 200 && batchPartial.data.count === 2
+	&& typeof batchPartial.data.results[1]?.error === 'string'
+	&& (await call(`/notes/${encodeURIComponent(batchA.data.path)}`)).data.frontmatter.status === 'active')
+await call(`/notes/${encodeURIComponent(batchA.data.path)}`, { method: 'PUT', body: { frontmatter: { status: 'completed' } } })
 const batchUntag = await call('/notes/batch', {
 	method: 'POST', body: { paths: [batchA.data.path], action: 'untag', value: 'bulk' }
 })

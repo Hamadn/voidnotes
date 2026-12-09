@@ -760,37 +760,45 @@ export class LocalServer {
 		}
 		const results: unknown[] = []
 		for (const path of paths) {
-			if (action === 'trash') {
-				await store.trash(path)
-				results.push({ path, trashed: true })
-				continue
+			try {
+				results.push(await this.batchOne(store, path, action, value, notebook, tag))
+			} catch (err) {
+				// One bad path must not discard the results for the others.
+				results.push({ path, error: String(err) })
 			}
-			if (action === 'move') {
-				results.push(await store.move(path, notebook ?? ''))
-				continue
-			}
-			if (action === 'pin' || action === 'unpin') {
-				results.push(await store.updateFrontmatter(path, { pinned: action === 'pin' ? true : undefined }))
-				continue
-			}
-			if (action === 'status') {
-				results.push(await store.updateFrontmatter(path, { status: value }))
-				continue
-			}
-			const parsedNote = splitNote(await store.read(path))
-			const frontmatter = parsedNote.frontmatter['tags']
-			const current = Array.isArray(frontmatter)
-				? frontmatter.filter((tag): tag is string => typeof tag === 'string')
-				: typeof frontmatter === 'string'
-					? frontmatter.split(',').map((tag) => tag.trim()).filter(Boolean)
-					: []
-			const tagValue = tag?.data ?? value ?? ''
-			const tags = action === 'tag'
-				? [...new Set([...current, tagValue])]
-				: current.filter((name) => name !== tagValue)
-			results.push(await store.updateFrontmatter(path, { tags }))
 		}
 		send(res, 200, { ok: true, count: results.length, results })
+	}
+
+	private async batchOne(
+		store: VaultStore,
+		path: string,
+		action: string,
+		value: string | undefined,
+		notebook: string | null,
+		tag: { success: boolean; data?: string } | null
+	): Promise<unknown> {
+		if (action === 'trash') {
+			await store.trash(path)
+			return { path, trashed: true }
+		}
+		if (action === 'move') return store.move(path, notebook ?? '')
+		if (action === 'pin' || action === 'unpin') {
+			return store.updateFrontmatter(path, { pinned: action === 'pin' ? true : undefined })
+		}
+		if (action === 'status') return store.updateFrontmatter(path, { status: value })
+		const parsedNote = splitNote(await store.read(path))
+		const frontmatter = parsedNote.frontmatter['tags']
+		const current = Array.isArray(frontmatter)
+			? frontmatter.filter((name): name is string => typeof name === 'string')
+			: typeof frontmatter === 'string'
+				? frontmatter.split(',').map((name) => name.trim()).filter(Boolean)
+				: []
+		const tagValue = tag?.data ?? value ?? ''
+		const tags = action === 'tag'
+			? [...new Set([...current, tagValue])]
+			: current.filter((name) => name !== tagValue)
+		return store.updateFrontmatter(path, { tags })
 	}
 
 	private async noteAction(
