@@ -36,7 +36,15 @@ if (sentryEnabled) {
 		release: `voidnotes@${__APP_VERSION__ || app.getVersion()}`,
 		environment: app.isPackaged ? 'production' : 'development',
 		tracesSampleRate: sentryTracesSampleRate,
-		dataCollection: { userInfo: false },
+		// Agent/MCP tracing is metadata-only: future AI prompts would contain
+		// private note text, so inputs/outputs are never recorded — only
+		// model, token counts, tool names, and timings. Conversations still
+		// group by gen_ai.conversation.id (set via Sentry.setConversationId).
+		dataCollection: {
+			userInfo: false,
+			genAI: { inputs: false, outputs: false },
+			mcp: { inputs: false, outputs: false }
+		},
 		integrations: [
 			Sentry.startupTracingIntegration(),
 			Sentry.consoleLoggingIntegration({ levels: ['error', 'warn'] })
@@ -50,7 +58,6 @@ if (sentryEnabled) {
 } else {
 	crashReporter.start({ uploadToServer: false })
 }
-
 const windows = new Map<number, BrowserWindow>()
 const geometryTimers = new Map<number, ReturnType<typeof setTimeout>>()
 let mainWindowId: number | null = null
