@@ -621,7 +621,17 @@ export class VaultStore {
 		} catch (err) {
 			if (!isNotFound(err)) throw err
 		}
+		const affected = (await this.list()).filter(
+			(note) => note.notebook === fromRel || note.notebook.startsWith(`${fromRel}/`)
+		)
 		await rename(from, toDir)
+		// Move index entries explicitly; don't rely on watcher events to
+		// retire the old paths.
+		for (const note of affected) {
+			const next = `${toRel}${note.path.slice(fromRel.length)}`
+			this.index.remove(note.path)
+			await this.reindexPath(next)
+		}
 		const icons = await this.readMeta('notebooks')
 		const icon = icons[fromRel]
 		if (icon !== undefined) {
