@@ -194,6 +194,40 @@ check('a concurrent save and frontmatter patch both land',
 	afterRace.includes('Editor body after race.') && afterRace.includes('status: completed'),
 	afterRace.split('\n').slice(0, 6).join(' | '))
 
+await writeFile(`${root}/work/rename-race.md`, '---\ntitle: Rename race\nstatus: active\n---\n\nBefore rename.\n')
+await Promise.all([
+	store.write('work/rename-race.md', 'Edited before rename.\n'),
+	store.rename('work/rename-race.md', 'Renamed race')
+])
+const renamedRace = await readFile(`${root}/work/Renamed race.md`, 'utf8')
+check('a save queued before a rename lands in the renamed note',
+	!ex(`${root}/work/rename-race.md`) && renamedRace.includes('Edited before rename.') && renamedRace.includes('title: Renamed race'),
+	renamedRace.split('\n').slice(0, 5).join(' | '))
+
+await writeFile(`${root}/work/move-race.md`, '---\ntitle: Move race\n---\n\nBefore move.\n')
+await Promise.all([
+	store.write('work/move-race.md', 'Edited before move.\n'),
+	store.move('work/move-race.md', 'work/deep')
+])
+check('a save queued before a move lands in the moved note',
+	ex(`${root}/work/deep/move-race.md`) && (await readFile(`${root}/work/deep/move-race.md`, 'utf8')).includes('Edited before move.'))
+
+await writeFile(`${root}/work/trash-race.md`, '---\ntitle: Trash race\n---\n\nBefore trash.\n')
+await Promise.all([
+	store.write('work/trash-race.md', 'Edited before trash.\n'),
+	store.trash('work/trash-race.md')
+])
+check('a save queued before trashing lands in the trashed note',
+	(await readFile(`${root}/.trash/trash-race.md`, 'utf8')).includes('Edited before trash.'))
+
+await writeFile(`${root}/.trash/restore-race.md`, '---\ntitle: Restore race\ntrashed_from: work\n---\n\nBefore restore.\n')
+await Promise.all([
+	store.write('.trash/restore-race.md', 'Edited before restore.\n'),
+	store.restore('.trash/restore-race.md')
+])
+check('a save queued before restoring lands in the restored note',
+	ex(`${root}/work/restore-race.md`) && (await readFile(`${root}/work/restore-race.md`, 'utf8')).includes('Edited before restore.'))
+
 console.log('\nwatch coverage:')
 changes = 0
 await writeFile(`${root}/.trash/external.md`, '---\ntitle: External trash\n---\n\nQuokkaInTrash.\n')

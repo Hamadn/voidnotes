@@ -288,12 +288,16 @@ export class VaultStore {
 
 	/** Change the title field and the file name together. */
 	async rename(relPath: string, title: string): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.renameUnlocked(relPath, title))
+	}
+
+	private async renameUnlocked(relPath: string, title: string): Promise<NoteMeta> {
 		const from = this.abs(relPath)
 		const dir = dirname(from)
 		const stem = slugifyFilename(title)
 		// Renaming to the current title should update frontmatter in place, not create "-2.md".
 		if (stem === basename(from).replace(/\.md$/i, '')) {
-			return this.updateFrontmatter(relPath, { title })
+			return this.updateFrontmatterUnlocked(relPath, { title })
 		}
 		const to = await uniquePath(dir, stem)
 		const next = this.rel(to)
@@ -325,6 +329,10 @@ export class VaultStore {
 
 	/** Move a note into the vault's `.trash/`, remembering where it came from. */
 	async trash(relPath: string): Promise<string> {
+		return this.serializeWrite(() => this.trashUnlocked(relPath))
+	}
+
+	private async trashUnlocked(relPath: string): Promise<string> {
 		const abs = this.abs(relPath)
 		const trashDir = join(this.root, '.trash')
 		await mkdir(trashDir, { recursive: true })
@@ -352,6 +360,10 @@ export class VaultStore {
 
 	/** Restore one trashed note to the notebook it came from. */
 	async restore(relPath: string): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.restoreUnlocked(relPath))
+	}
+
+	private async restoreUnlocked(relPath: string): Promise<NoteMeta> {
 		if (!relPath.startsWith('.trash/')) throw new Error('only trashed notes can be restored')
 		const abs = this.abs(relPath)
 		const raw = await readFile(abs, 'utf8')
@@ -415,6 +427,10 @@ export class VaultStore {
 
 	/** Move a note into another notebook, keeping its name unless it collides. */
 	async move(relPath: string, notebook: string): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.moveUnlocked(relPath, notebook))
+	}
+
+	private async moveUnlocked(relPath: string, notebook: string): Promise<NoteMeta> {
 		const notebookRel = notebook.replace(/\\/g, '/')
 		if (notebookRel && notebookRel.split('/').some((part) => part === '' || part === '..')) {
 			throw new Error(`invalid notebook: ${notebook}`)
