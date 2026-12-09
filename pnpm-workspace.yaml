@@ -10,3 +10,6 @@ minimumReleaseAgeExclude:
 overrides:
   tar: ^8.0.2
   cross-spawn: ^7.1.1
+  # minimatch <11.0.8 has moderate glob DoS advisories (via electron-builder
+  # and typescript-eslint); both accept the v11 API.
+  minimatch: ^11.0.8
