@@ -4,3 +4,9 @@ allowBuilds:
   electron-winstaller: true
 minimumReleaseAgeExclude:
   - marked@18.2.1
+# electron-builder pins tar@7 and cross-spawn@7.0, both with high/critical
+# advisories patched in tar >=8.0.2 and cross-spawn >=7.1.1. These are
+# build-time-only dependencies, but the CI audit gate checks the full tree.
+overrides:
+  tar: ^8.0.2
+  cross-spawn: ^7.1.1
