@@ -1,5 +1,5 @@
 // Scanning, frontmatter parsing, store ops, the watcher and pure text helpers.
-import { mkdir, rm, readFile, writeFile, utimes, stat } from 'node:fs/promises'
+import { chmod, mkdir, rm, readFile, writeFile, utimes, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { join } from 'node:path'
@@ -65,6 +65,21 @@ try {
 } finally {
 	console.error = errors
 	await rm(`${vault}/broken.md`)
+}
+console.error = () => {}
+try {
+	await mkdir(`${vault}/no-access`, { recursive: true })
+	await writeFile(`${vault}/no-access/secret.md`, 'secret\n')
+	await chmod(`${vault}/no-access`, 0o000)
+	try {
+		const partiallyListed = await scanVault(vault)
+		check('an unreadable directory does not break the note list', partiallyListed.some((note) => note.path === 'scratch.md'))
+	} finally {
+		await chmod(`${vault}/no-access`, 0o755)
+	}
+} finally {
+	console.error = errors
+	await rm(`${vault}/no-access`, { recursive: true, force: true })
 }
 check('legacy notes report a path-derived id', scratch?.id === noteIdForPath('scratch.md') && notes.every((n) => typeof n.id === 'string' && n.id.startsWith('path:')))
 check('etag is a sha256 of the raw file', scratch?.etag === etagOf(await readFile(`${vault}/scratch.md`, 'utf8')))

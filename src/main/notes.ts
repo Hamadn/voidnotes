@@ -265,8 +265,8 @@ export async function scanDirectory(root: string, relDir: string): Promise<NoteM
 		if (!entry.isFile() || extname(entry.name).toLowerCase() !== '.md') continue
 		const relPath = `${relDir}/${entry.name}`
 		const abs = join(root, relPath)
-		const [raw, st] = await Promise.all([readFile(abs, 'utf8'), stat(abs)])
 		try {
+			const [raw, st] = await Promise.all([readFile(abs, 'utf8'), stat(abs)])
 			notes.push(buildNoteMeta(relPath, raw, st.birthtime, st.mtime))
 		} catch (err) {
 			console.error(`[notes] cannot read ${relPath}`, err)
@@ -305,16 +305,21 @@ export async function scanVault(root: string): Promise<NoteMeta[]> {
 	const notes: NoteMeta[] = []
 
 	async function walk(rel: string): Promise<void> {
-		const abs = join(root, rel)
-		const entries = await readdir(abs, { withFileTypes: true })
+		let entries
+		try {
+			entries = await readdir(join(root, rel), { withFileTypes: true })
+		} catch (err) {
+			if (!isNotFound(err)) console.error(`[notes] cannot scan ${rel || '.'}`, err)
+			return
+		}
 		for (const entry of entries) {
 			if (entry.name.startsWith('.')) continue
 			const childRel = rel ? `${rel}/${entry.name}` : entry.name
 			if (entry.isDirectory()) {
 				await walk(childRel)
 			} else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') {
-				const [raw, st] = await Promise.all([readFile(join(root, childRel), 'utf8'), stat(join(root, childRel))])
 				try {
+					const [raw, st] = await Promise.all([readFile(join(root, childRel), 'utf8'), stat(join(root, childRel))])
 					notes.push(buildNoteMeta(childRel, raw, st.birthtime, st.mtime))
 				} catch (err) {
 					console.error(`[notes] cannot read ${childRel}`, err)
