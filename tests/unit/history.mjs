@@ -1,5 +1,5 @@
 // HistoryStore against a real throwaway git repository.
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
@@ -89,6 +89,14 @@ const parsed = store.parseRevision('abc1234\x1f  Odd Author  \x1fa@b.c\x1f2026-0
 check('author and subject whitespace is preserved', parsed?.author === '  Odd Author  ' && parsed?.subject === 'Subject  with  spaces  ', JSON.stringify(parsed))
 const withSeparator = store.parseRevision('abc1234\x1fA\x1Fa@b\x1f2026-01-01\x1fone\x1ftwo')
 check('a separator inside the subject survives', withSeparator?.subject === 'one\x1ftwo', JSON.stringify(withSeparator))
+
+section('snapshot staging')
+await mkdir(join(vault, 'sub'), { recursive: true })
+await writeFile(join(vault, 'sub', 'nested.md'), '---\ntitle: Nested\n---\n\nnested body\n')
+await writeFile(join(vault, '.env'), 'TOKEN=secret\n')
+const stagedSave = await store.snapshot('Nested note')
+check('nested notes are snapshotted', stagedSave !== null && (await store.commits('sub/nested.md')).length === 1)
+check('secrets stay out of snapshots', !(await store.tracked('.env')) && (await store.status()).dirty)
 
 await rm(vault, { recursive: true, force: true })
 summary()

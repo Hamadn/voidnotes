@@ -1,6 +1,7 @@
 import { execFile as execFileCallback } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
-import { basename, isAbsolute, resolve, sep } from 'node:path'
+import { basename, isAbsolute, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { rejectSymlinks } from './fs'
 import type { HistoryStatus, Revision } from '../shared/types'
@@ -188,7 +189,11 @@ export class HistoryStore {
 	}
 
 	async snapshot(message?: string): Promise<Revision | null> {
-		await this.run(['add', '-A'])
+		// Stage only notes and vault metadata — never secrets or unrelated
+		// files a user happens to keep in the vault folder.
+		const pathspecs = ['*.md']
+		if (existsSync(join(this.root, '.vault'))) pathspecs.push('.vault')
+		await this.run(['add', '-A', '--', ...pathspecs])
 		const staged = await this.tryRun(['diff', '--cached', '--quiet'])
 		if (staged.ok) return null // nothing to commit
 		const when = new Date().toISOString().slice(0, 16).replace('T', ' ')
