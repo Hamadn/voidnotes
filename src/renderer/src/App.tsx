@@ -76,7 +76,12 @@ function App(): React.JSX.Element {
 			// real so the user does not have to click twice.
 			if (closingRef.current) return
 			closingRef.current = true
-			void (editorApi.current?.flush() ?? Promise.resolve()).then(() => window.close())
+			// If the flush fails, reset so the next close attempt retries it
+			// instead of closing unflushed (the editor surfaces the error).
+			void (editorApi.current?.flush() ?? Promise.resolve()).then(
+				() => window.close(),
+				() => { closingRef.current = false }
+			)
 		}
 		window.addEventListener('beforeunload', onBeforeUnload)
 		return () => window.removeEventListener('beforeunload', onBeforeUnload)
