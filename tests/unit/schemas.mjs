@@ -35,6 +35,8 @@ check('normal path parses', NotePath.safeParse('work/a.md').success)
 check('empty notebook means the vault root', NotebookPath.safeParse('').success)
 check('nested notebook parses', NotebookPath.safeParse('work/deep').success)
 check('notebook traversal is rejected', !NotebookPath.safeParse('..\\escape').success)
+check('dot-notebooks are rejected', !NotebookPath.safeParse('.trash').success && !NotebookPath.safeParse('work/.hidden').success && !NotebookPath.safeParse('.vault\\templates').success)
+check('a dotted name inside a segment is fine', NotebookPath.safeParse('work/my.folder').success)
 check('meta kind is constrained', !MetaKind.safeParse('trash').success)
 check('non-string meta values are rejected', !MetaValues.safeParse({ a: 1 }).success)
 check('asString rejects numbers', (() => {

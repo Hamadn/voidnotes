@@ -134,6 +134,20 @@ try {
 }
 check('create rejects a notebook outside the vault', createEscape !== null)
 check('nothing was written outside the vault', !ex(join(root, '..', 'escape')))
+let createDot = null
+try {
+	await store.create('.vault', 'Hidden')
+} catch (err) {
+	createDot = err
+}
+check('create rejects a dot-notebook', createDot !== null)
+let moveDot = null
+try {
+	await store.move('work/deep/other.md', '.trash')
+} catch (err) {
+	moveDot = err
+}
+check('move rejects a dot-notebook destination', moveDot !== null && ex(`${root}/work/deep/other.md`))
 let readEscape = null
 try {
 	await store.read('../outside.md')

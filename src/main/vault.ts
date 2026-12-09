@@ -289,7 +289,11 @@ export class VaultStore {
 
 	/** Create a note in `notebook` (relative dir, '' = vault root). */
 	async create(notebook: string, title: string): Promise<NoteMeta> {
-		const dir = this.abs(notebook)
+		const rel = notebook.replace(/\\/g, '/').replace(/\/+$/, '')
+		if (rel && rel.split('/').some((part) => !part || part === '..' || part.startsWith('.'))) {
+			throw new Error(`invalid notebook: ${notebook}`)
+		}
+		const dir = rel ? this.abs(rel) : this.root
 		await mkdir(dir, { recursive: true })
 		const today = new Date().toISOString().slice(0, 10)
 		const body = matter.stringify('', {
@@ -490,7 +494,7 @@ export class VaultStore {
 
 	private async moveUnlocked(relPath: string, notebook: string): Promise<NoteMeta> {
 		const notebookRel = notebook.replace(/\\/g, '/')
-		if (notebookRel && notebookRel.split('/').some((part) => part === '' || part === '..')) {
+		if (notebookRel && notebookRel.split('/').some((part) => part === '' || part === '..' || part.startsWith('.'))) {
 			throw new Error(`invalid notebook: ${notebook}`)
 		}
 		const dir = notebookRel ? this.abs(notebookRel) : this.root

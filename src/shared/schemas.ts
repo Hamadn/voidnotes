@@ -66,9 +66,14 @@ export const NotePath = z.string().min(1).refine(isSafeRelativePath, {
 	message: 'note path must be vault-relative and must not contain ..'
 })
 
-/** Notebook directory: same rules as a note path, but '' means the vault root. */
-export const NotebookPath = z.string().refine((value) => value === '' || isSafeRelativePath(value), {
-	message: 'notebook must be vault-relative and must not contain ..'
+/** Notebook directory: '' means the vault root; dot-folders (.trash, .vault…) are never notebooks. */
+function isSafeNotebookPath(value: string): boolean {
+	return value === ''
+		|| (isSafeRelativePath(value) && !value.replace(/\\/g, '/').split('/').some((part) => part.startsWith('.')))
+}
+
+export const NotebookPath = z.string().refine(isSafeNotebookPath, {
+	message: 'notebook must be vault-relative, without .. or dot-folders'
 })
 
 /** One parser for every frontmatter write surface (IPC and HTTP). */
@@ -107,7 +112,7 @@ export const NoteBatch = z.object({
 	if (needsValue && !batch.value) {
 		ctx.addIssue({ code: 'custom', path: ['value'], message: `${batch.action} requires a value` })
 	}
-	if (batch.action === 'move' && batch.value !== undefined && !isSafeRelativePath(batch.value)) {
+	if (batch.action === 'move' && batch.value !== undefined && !isSafeNotebookPath(batch.value)) {
 		ctx.addIssue({ code: 'custom', path: ['value'], message: 'invalid notebook path' })
 	}
 	if (batch.action === 'status' && batch.value !== undefined && !(NOTE_STATUSES as readonly string[]).includes(batch.value)) {
