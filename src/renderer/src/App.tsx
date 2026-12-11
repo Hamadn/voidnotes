@@ -478,7 +478,7 @@ function App(): React.JSX.Element {
 				updateSettings={updateSettings}
 				error={error}
 				corruptNotes={corruptNotes}
-				onCreateNote={() => void createNote()}
+				onCreateNote={() => void createNote(draft.trim() ? undefined : 'Untitled')}
 			/>
 
 			<Dialogs

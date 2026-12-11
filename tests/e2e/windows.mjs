@@ -76,6 +76,16 @@ if (third) {
 	const child = await connect(app.port, (page) => page.id === third.id)
 	for (let i = 0; i < 60 && !(await child.js(`!!document.querySelector('.placeholder')`)); i++) await sleep(150)
 	check('a new window starts with no note open', await child.js(`!!document.querySelector('.placeholder')`))
+	// The empty state's only call to action used to depend on the sidebar's
+	// title box, which distraction-free mode hides.
+	await child.press('p', { ctrl: true, shift: true })
+	await sleep(150)
+	await child.type('distraction', '.palette input')
+	await sleep(150)
+	await child.clickText('.palette-item', 'Toggle distraction-free')
+	check('a window with no note open can go distraction-free', await child.waitFor(`document.querySelector('.shell').classList.contains('distraction')`))
+	await child.js(`document.querySelector('.placeholder button').click()`)
+	check('the empty-state New note button creates a note', await child.waitFor(`document.querySelector('.viewer-bar h2')?.textContent === 'Untitled' && !document.querySelector('.viewer-error')`))
 	child.close()
 }
 
