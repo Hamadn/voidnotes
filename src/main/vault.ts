@@ -28,9 +28,13 @@ import type { ChangeRecord, NoteMeta, NoteWriteResult } from '../shared/types'
 const SELF_WRITE_WINDOW_MS = 2000
 const CHANGE_DEBOUNCE_MS = 150
 
-/** True when `since` predates the retained window (oldest seq still kept). */
-export function feedGap(since: number, oldestSeq: number): boolean {
-	return since < oldestSeq - 1
+/**
+ * True when `since` cannot be served contiguously: it predates the retained
+ * window, or it is ahead of this session's feed — a cursor carried over
+ * from before a vault reopen/switch, where seq restarted at 0.
+ */
+export function feedGap(since: number, oldestSeq: number, lastSeq: number): boolean {
+	return since < oldestSeq - 1 || since > lastSeq
 }
 
 /** This app's atomic-write temp name: `.note.md.<uuid>.tmp`. */
@@ -88,7 +92,7 @@ export class VaultStore {
 
 	/** True when `since` predates the retained window and changes were dropped. */
 	changesGap(since = 0): boolean {
-		return feedGap(since, this.oldestSeq)
+		return feedGap(since, this.oldestSeq, this.sequence)
 	}
 
 	/** Vault-relative paths skipped by the latest scans because they could not be read. */

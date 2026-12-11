@@ -390,9 +390,10 @@ try {
 await corruptStore.close()
 
 console.log('\nchange feed gaps:')
-check('no gap while the feed holds every change', !feedGap(0, 1) && !feedGap(5, 6) && !feedGap(0, 0))
-check('a consumer at zero hears about a dropped window', feedGap(0, 51) && feedGap(10, 51))
-check('a consumer inside the window has no gap', !feedGap(50, 51))
+check('no gap while the feed holds every change', !feedGap(0, 1, 1) && !feedGap(5, 6, 6) && !feedGap(0, 0, 0))
+check('a consumer at zero hears about a dropped window', feedGap(0, 51, 60) && feedGap(10, 51, 60))
+check('a consumer inside the window has no gap', !feedGap(50, 51, 60))
+check('a cursor from an older session (ahead of this feed) is a gap', feedGap(3, 1, 1) && feedGap(451, 1, 450))
 
 console.log('\nstale temp sweep:')
 const sweepRoot = join(fixtureDir('unit-vault'), 'sweep')
