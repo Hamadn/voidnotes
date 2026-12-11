@@ -98,5 +98,10 @@ await sleep(200)
 check('Close note clears the editor', await js(`!!document.querySelector('.placeholder')`))
 
 for (const page of opened) await closePage(page)
+await sleep(600)
+const afterClose = JSON.parse(await readFile(app.settingsPath, 'utf8'))
+check('closing a window forgets it, so it does not reopen next launch',
+	!afterClose.windows || Object.keys(afterClose.windows).length === 0,
+	JSON.stringify(afterClose.windows ?? {}))
 await app.close()
 summary()

@@ -62,6 +62,7 @@ const windows = new Map<number, BrowserWindow>()
 const geometryTimers = new Map<number, ReturnType<typeof setTimeout>>()
 let mainWindowId: number | null = null
 let nextSlot = 1
+let quitting = false
 
 // The app has no native menu; skip building one before ready (startup cost).
 Menu.setApplicationMenu(null)
@@ -133,6 +134,15 @@ function saveWindowGeometry(win: BrowserWindow, slot: number): void {
 	const previous = existing[String(slot)]
 	if (!previous) return
 	existing[String(slot)] = { ...previous, bounds: win.getBounds() }
+	saveSettings(settingsFile, { ...settings, windows: existing })
+}
+
+/** A window the user closed must not reopen on the next launch. */
+function forgetWindow(slot: number): void {
+	const settings = loadSettings(settingsFile)
+	const existing = { ...(settings.windows ?? {}) }
+	if (!existing[String(slot)]) return
+	delete existing[String(slot)]
 	saveSettings(settingsFile, { ...settings, windows: existing })
 }
 
@@ -215,6 +225,8 @@ function createWindow(options: WindowOptions = {}): BrowserWindow {
 	win.on('closed', () => {
 		windows.delete(slot)
 		if (mainWindowId === win.id) mainWindowId = null
+		// Quitting is not closing: windows left open on quit come back next launch.
+		if (!quitting && !isMain) forgetWindow(slot)
 	})
 
 	// External links open in the system browser, never in the app
@@ -304,6 +316,10 @@ if (!app.requestSingleInstanceLock()) {
 
 app.on('window-all-closed', () => {
 	if (process.platform !== 'darwin') app.quit()
+})
+
+app.on('before-quit', () => {
+	quitting = true
 })
 
 app.on('will-quit', () => {
