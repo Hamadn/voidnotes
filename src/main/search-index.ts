@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { decodeNote, firstHeading, parseNote, scanFull, searchableText } from './notes'
+import { decodeNote, noteTitle, parseNote, scanFull, searchableText } from './notes'
 
 /** Lowercased full-text index, rebuilt from disk on open and kept fresh on writes. */
 export class SearchIndex {
@@ -27,10 +27,7 @@ export class SearchIndex {
 	async update(absPath: string, relPath: string): Promise<void> {
 		const parsed = parseNote(decodeNote(await readFile(absPath)))
 		const fileName = relPath.split('/').pop()?.replace(/\.md$/i, '') ?? relPath
-		const title =
-			typeof parsed.data['title'] === 'string' && (parsed.data['title'] as string).trim()
-				? (parsed.data['title'] as string)
-				: (firstHeading(parsed.content) ?? fileName)
+		const title = noteTitle(parsed.data as Record<string, unknown>, parsed.content, fileName)
 		// scanFull() lowercases indexed text; in-app edits must do the same.
 		this.entries.set(relPath, `${title} ${fileName} ${searchableText(parsed.content)}`.toLowerCase())
 		this.dirtyDuringRebuild?.add(relPath)

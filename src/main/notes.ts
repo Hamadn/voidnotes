@@ -189,6 +189,12 @@ export function firstHeading(body: string): string | undefined {
 	return undefined
 }
 
+/** Display title: frontmatter title, else first heading, else the filename fallback. One rule for list, scans and search. */
+export function noteTitle(data: Record<string, unknown>, content: string, fallback: string): string {
+	const title = data['title']
+	return typeof title === 'string' && title.trim() ? title.trim() : (firstHeading(content) ?? fallback)
+}
+
 /** Drop fenced code blocks (``` or ~~~, 3+ markers) from a body. */
 function stripFences(body: string): string {
 	return outsideFences(body).join('\n')
@@ -229,10 +235,7 @@ export function buildNoteMeta(relPath: string, raw: string, born: Date, modified
 	const content = parsed.content
 	const fileName = relPath.split('/').pop() ?? relPath
 	const fallbackTitle = fileName.replace(/\.md$/i, '')
-	const title =
-		typeof data['title'] === 'string' && data['title'].trim()
-			? data['title'].trim()
-			: (firstHeading(content) ?? fallbackTitle)
+	const title = noteTitle(data, content, fallbackTitle)
 	const template = data['_template']
 	const description =
 		typeof template === 'object' && template !== null && typeof (template as Record<string, unknown>)['description'] === 'string'
@@ -370,12 +373,8 @@ export async function scanFull(root: string): Promise<Array<{ path: string; text
 		try {
 			const { bytes } = await readNoteFile(join(root, child))
 			const { data, content } = parseNote(decodeNote(bytes))
-			// Mirror buildNoteMeta's title fallback so search finds notes by the title shown.
 			const fallback = basename(child).replace(/\.md$/i, '')
-			const title =
-				typeof data['title'] === 'string' && data['title'].trim()
-					? data['title']
-					: (firstHeading(content) ?? fallback)
+			const title = noteTitle(data, content, fallback)
 			out.push({ path: child, text: `${title} ${fallback} ${searchableText(content)}`.toLowerCase() })
 		} catch (err) {
 			// One corrupt note must not make the whole search index fail.
