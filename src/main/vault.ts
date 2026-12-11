@@ -24,18 +24,12 @@ import {
 	type MetaCacheEntry
 } from './notes'
 import type { ChangeRecord, NoteMeta, NoteWriteResult } from '../shared/types'
+import { ChangeFeed } from './change-feed'
+
+export { feedGap } from './change-feed'
 
 const SELF_WRITE_WINDOW_MS = 2000
 const CHANGE_DEBOUNCE_MS = 150
-
-/**
- * True when `since` cannot be served contiguously: it predates the retained
- * window, or it is ahead of this session's feed — a cursor carried over
- * from before a vault reopen/switch, where seq restarted at 0.
- */
-export function feedGap(since: number, oldestSeq: number, lastSeq: number): boolean {
-	return since < oldestSeq - 1 || since > lastSeq
-}
 
 /** This app's atomic-write temp name: `.note.md.<uuid>.tmp`. */
 const TEMP_FILE = /^\..+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i
@@ -56,8 +50,7 @@ export class VaultStore {
 	/** The only state kept purely in memory, rebuilt from disk on open. */
 	private index = new SearchIndex()
 	/** Session-scoped change feed; `seq` restarts when the app opens a vault. */
-	private sequence = 0
-	private changeLog: ChangeRecord[] = []
+	private feed = new ChangeFeed()
 	/** Per-note gates: a read-check-write must not interleave with another writer. */
 	private noteLocks = new Map<string, Promise<void>>()
 	/** Whole-file read-modify-write operations must not interleave. */
@@ -82,17 +75,17 @@ export class VaultStore {
 	}
 
 	get lastSeq(): number {
-		return this.sequence
+		return this.feed.lastSeq
 	}
 
 	/** Oldest seq still retained in the feed; consumers behind this have a gap. */
 	get oldestSeq(): number {
-		return this.changeLog[0]?.seq ?? this.sequence + 1
+		return this.feed.oldestSeq
 	}
 
 	/** True when `since` predates the retained window and changes were dropped. */
 	changesGap(since = 0): boolean {
-		return feedGap(since, this.oldestSeq, this.sequence)
+		return this.feed.gap(since)
 	}
 
 	/** Vault-relative paths skipped by the latest scans because they could not be read. */
@@ -102,7 +95,7 @@ export class VaultStore {
 
 	/** Changes after `since`, oldest first. The feed is session-scoped. */
 	getChanges(since = 0, limit = 50): ChangeRecord[] {
-		return this.changeLog.filter((change) => change.seq > since).slice(0, limit)
+		return this.feed.changes(since, limit)
 	}
 
 	private recordChange(
@@ -112,9 +105,7 @@ export class VaultStore {
 	): void {
 		const path = typeof note === 'string' ? note : note.path
 		const id = typeof note === 'string' ? noteIdForPath(path) : note.id
-		this.sequence += 1
-		this.changeLog.push({ seq: this.sequence, id, path, kind, ...(deleted ? { deleted: true } : {}) })
-		if (this.changeLog.length > 500) this.changeLog.shift()
+		this.feed.record(id, path, kind, deleted)
 	}
 
 	/**
@@ -143,8 +134,7 @@ export class VaultStore {
 
 	/** Starts the watcher immediately and resolves once the index is ready. */
 	open(): Promise<void> {
-		this.sequence = 0
-		this.changeLog = []
+		this.feed.reset()
 		this.metaCache.clear()
 		void this.sweepStaleTemps().catch((err: unknown) => console.error('[vault] temp sweep failed', err))
 		const ready = this.rebuildIndex().catch((err: unknown) => console.error('[vault] index rebuild failed', err))
