@@ -8,7 +8,7 @@ import { check, summary } from '../helpers/check.mjs'
 import { fixtureDir } from '../helpers/paths.mjs'
 
 const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
-const { etagOf, newNoteId, noteIdForPath, buildNoteMeta, excerptOf, MAX_NOTE_BYTES, searchableText, scanDirectory, scanFull, scanVault, slugifyFilename, splitNote, uniqueWrite } = await loadModule('notes', 'src/main/notes.ts')
+const { etagOf, newNoteId, noteIdForPath, buildNoteMeta, decodeNote, excerptOf, MAX_NOTE_BYTES, searchableText, scanDirectory, scanFull, scanVault, slugifyFilename, splitNote, uniqueWrite } = await loadModule('notes', 'src/main/notes.ts')
 const { parseCodeBlockInfo } = await loadModule('codeblock', 'src/shared/codeblock.ts')
 const { diffReplace, flipTask } = await loadModule('text', 'src/shared/text.ts')
 
@@ -246,6 +246,23 @@ check('valid dates are kept, datetimes normalized to the date',
 	buildNoteMeta('x.md', "---\ncreated: '2026-02-28'\nupdated: '2026-02-27T10:00:00Z'\n---\n\nbody\n", born, modified).created === '2026-02-28' &&
 	buildNoteMeta('x.md', "---\nupdated: '2026-02-27T10:00:00Z'\n---\n\nbody\n", born, modified).updated === '2026-02-27')
 check('searchable text keeps fenced code searchable', searchableText('```\nzxqvbn();\n```\n\nprose\n').includes('zxqvbn'))
+
+console.log('\nencodings:')
+check('valid utf-8 decodes unchanged', decodeNote(Buffer.from('héllo “x”\n', 'utf8')) === 'héllo “x”\n')
+check('windows-1252 bytes decode faithfully', decodeNote(Buffer.from([0x93, 0x94, 0xe9, 0x97])) === '“”é—')
+check('utf-16le BOM decodes', decodeNote(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('héllo', 'utf16le')])) === 'héllo')
+let binaryRejected = false
+try { decodeNote(Buffer.from([0x00, 0x01, 0xff, 0x02])) } catch { binaryRejected = true }
+check('binary bytes with NULs are rejected, not decoded', binaryRejected)
+const encDir = join(fixtureDir('unit-notes'), 'enc')
+await rm(encDir, { recursive: true, force: true })
+await mkdir(encDir, { recursive: true })
+await writeFile(join(encDir, 'legacy.md'), Buffer.from('# Caf\xe9\n\n\x93quoted\x94 body\n', 'latin1'))
+const encNotes = await scanVault(encDir)
+check('a windows-1252 note lists with its real title', encNotes.length === 1 && encNotes[0].title === 'Café', JSON.stringify(encNotes.map((n) => n.title)))
+const encFull = await scanFull(encDir)
+check('a windows-1252 note is full-text searchable', encFull.length === 1 && encFull[0].text.includes('café') && encFull[0].text.includes('quoted'))
+await rm(encDir, { recursive: true, force: true })
 
 store.close()
 function exists(p) {

@@ -292,7 +292,7 @@ export class VaultStore {
 	}
 
 	async read(relPath: string): Promise<string> {
-		return readFile(this.abs(relPath), 'utf8')
+		return decodeNote(await readFile(this.abs(relPath)))
 	}
 
 	/** Serialize read-check-write for one note without blocking other notes. */
@@ -329,7 +329,7 @@ export class VaultStore {
 		const abs = this.abs(relPath)
 		let frontmatter: Record<string, unknown> = {}
 		try {
-			const raw = await readFile(abs, 'utf8')
+			const raw = decodeNote(await readFile(abs))
 			const parsed = parseNote(raw)
 			frontmatter = parsed.data
 			// A save with an unchanged body must not rewrite the file or bump `updated`.
@@ -416,7 +416,7 @@ export class VaultStore {
 		const abs = this.abs(relPath)
 		// `applyFrontmatter` refuses to change `id`; `withNoteId` upgrades older
 		// files that predate persisted identities on their first write.
-		const merged = withNoteId(applyFrontmatter(await readFile(abs, 'utf8'), patch), relPath)
+		const merged = withNoteId(applyFrontmatter(decodeNote(await readFile(abs)), patch), relPath)
 		this.markSelfWrite(abs)
 		await atomicWrite(abs, merged, 'utf8')
 		await this.reindexPath(relPath)
@@ -456,7 +456,7 @@ export class VaultStore {
 		}
 		// Persist a legacy note's id BEFORE the rename, derived from the old
 		// path, so its identity survives the filename change (as move does).
-		const raw = await readFile(from, 'utf8')
+		const raw = decodeNote(await readFile(from))
 		const withId = withNoteId(raw, relPath)
 		if (withId !== raw) {
 			this.markSelfWrite(from)
@@ -473,7 +473,7 @@ export class VaultStore {
 			throw err
 		}
 		try {
-			const merged = applyFrontmatter(await readFile(to, 'utf8'), { title })
+			const merged = applyFrontmatter(decodeNote(await readFile(to)), { title })
 			await atomicWrite(to, merged, 'utf8')
 		} catch (err) {
 			// The file moved but the title update failed; surface it — the note
@@ -494,7 +494,7 @@ export class VaultStore {
 	private async duplicateUnlocked(relPath: string): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		const meta = await this.metaFor(relPath)
-		const parsed = parseNote(await readFile(abs, 'utf8'))
+		const parsed = parseNote(decodeNote(await readFile(abs)))
 		// A copy is a new note: it must not share the source's identity.
 		const copy = { ...parsed.data, id: newNoteId(), title: `${meta.title} (copy)` }
 		const content = matter.stringify(parsed.content, copy)
@@ -520,7 +520,7 @@ export class VaultStore {
 		const dest = await claimUniquePath(trashDir, stem, (candidate) => this.markSelfWrite(candidate))
 		let markedWritten = false
 		try {
-			const raw = await readFile(abs, 'utf8')
+			const raw = decodeNote(await readFile(abs))
 			const marked = withNoteId(applyFrontmatter(raw, { trashed_from: fromNotebook }), relPath)
 			this.markSelfWrite(abs)
 			this.markSelfWrite(dest)
@@ -538,7 +538,7 @@ export class VaultStore {
 			if (markedWritten) {
 				// Best effort: leave the note unmarked if we can; never mask the original error.
 				try {
-					const current = await readFile(abs, 'utf8')
+					const current = decodeNote(await readFile(abs))
 					await atomicWrite(abs, withNoteId(applyFrontmatter(current, { trashed_from: undefined }), relPath), 'utf8')
 				} catch {
 					// best effort only — the original error is what matters
@@ -562,7 +562,7 @@ export class VaultStore {
 	private async restoreUnlocked(relPath: string): Promise<NoteMeta> {
 		if (!relPath.startsWith('.trash/')) throw new Error('only trashed notes can be restored')
 		const abs = this.abs(relPath)
-		const raw = await readFile(abs, 'utf8')
+		const raw = decodeNote(await readFile(abs))
 		const parsed = parseNote(raw)
 		const original = typeof parsed.data['trashed_from'] === 'string' ? parsed.data['trashed_from'] : ''
 		const originalRel = original.replace(/\\/g, '/')
@@ -660,7 +660,7 @@ export class VaultStore {
 		try {
 			// Persist an id before moving so an older note's identity survives the
 			// filename change instead of being re-derived from the new path.
-			const raw = await readFile(from, 'utf8')
+			const raw = decodeNote(await readFile(from))
 			this.markSelfWrite(from)
 			await atomicWrite(from, withNoteId(raw, relPath), 'utf8')
 			this.markSelfWrite(to)
@@ -683,7 +683,7 @@ export class VaultStore {
 
 	/** A note created from a template loses the template-only frontmatter. */
 	async createFromTemplate(templatePath: string, notebook: string, title: string): Promise<NoteMeta> {
-		const raw = await readFile(this.abs(templatePath), 'utf8')
+		const raw = decodeNote(await readFile(this.abs(templatePath)))
 		const parsed = parseNote(raw)
 		const data = parsed.data as Record<string, unknown>
 		delete data['_template']
@@ -714,8 +714,8 @@ export class VaultStore {
 
 	private async applyTemplateUnlocked(relPath: string, templatePath: string): Promise<NoteMeta> {
 		const target = this.abs(relPath)
-		const template = parseNote(await readFile(this.abs(templatePath), 'utf8'))
-		const current = parseNote(await readFile(target, 'utf8'))
+		const template = parseNote(decodeNote(await readFile(this.abs(templatePath))))
+		const current = parseNote(decodeNote(await readFile(target)))
 		const data: Record<string, unknown> = { ...current.data }
 		for (const [key, value] of Object.entries(template.data)) {
 			if (key !== '_template' && key !== 'id' && data[key] === undefined) data[key] = value
@@ -737,7 +737,7 @@ export class VaultStore {
 	private async createPlanUnlocked(projectDir: string, notePath: string): Promise<string> {
 		const root = resolve(projectDir)
 		if (!(await stat(root)).isDirectory()) throw new Error(`not a directory: ${projectDir}`)
-		const raw = await readFile(this.abs(notePath), 'utf8')
+		const raw = decodeNote(await readFile(this.abs(notePath)))
 		const parsed = parseNote(raw)
 		delete parsed.data['_template']
 		const meta = await this.metaFor(notePath)
@@ -828,7 +828,7 @@ export class VaultStore {
 	/** Persist a note's path-derived id in its frontmatter if it has none yet. */
 	private async persistNoteId(relPath: string): Promise<void> {
 		const abs = this.abs(relPath)
-		const raw = await readFile(abs, 'utf8')
+		const raw = decodeNote(await readFile(abs))
 		const persisted = withNoteId(raw, relPath)
 		if (persisted === raw) return
 		this.markSelfWrite(abs)

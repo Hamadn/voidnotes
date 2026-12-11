@@ -384,6 +384,14 @@ try {
 	await writeFile(`${root}/broken-corrupt.md`, '---\ntitle: Fixed\n---\nbody\n')
 	await corruptStore.list()
 	check('fixed note leaves the corrupt list', !corruptStore.corruptNotes.includes('broken-corrupt.md'))
+	await writeFile(`${root}/legacy-enc.md`, Buffer.from('# Caf\xe9\n\nbody \x93quote\x94\n', 'latin1'))
+	const withLegacy = await corruptStore.list()
+	check('a windows-1252 note lists instead of hiding', withLegacy.some((n) => n.path === 'legacy-enc.md'))
+	const legacyText = await corruptStore.read('legacy-enc.md')
+	check('a windows-1252 note reads back decoded, not mangled', legacyText.includes('Café') && legacyText.includes('“quote”'), legacyText.slice(0, 40))
+	await writeFile(`${root}/binary.md`, Buffer.from([0x00, 0x01, 0xff, 0x02, 0x00]))
+	await corruptStore.list()
+	check('binary garbage still reports as corrupt', corruptStore.corruptNotes.includes('binary.md'))
 } finally {
 	console.error = corruptGuard
 }

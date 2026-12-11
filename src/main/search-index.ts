@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { firstHeading, parseNote, scanFull, searchableText } from './notes'
+import { decodeNote, firstHeading, parseNote, scanFull, searchableText } from './notes'
 
 /** Lowercased full-text index, rebuilt from disk on open and kept fresh on writes. */
 export class SearchIndex {
@@ -25,7 +25,7 @@ export class SearchIndex {
 	}
 
 	async update(absPath: string, relPath: string): Promise<void> {
-		const parsed = parseNote(await readFile(absPath, 'utf8'))
+		const parsed = parseNote(decodeNote(await readFile(absPath)))
 		const fileName = relPath.split('/').pop()?.replace(/\.md$/i, '') ?? relPath
 		const title =
 			typeof parsed.data['title'] === 'string' && (parsed.data['title'] as string).trim()

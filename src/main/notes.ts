@@ -301,10 +301,36 @@ async function readNoteFile(abs: string): Promise<{ bytes: Buffer; st: Stats }> 
 }
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
+const utf16leDecoder = new TextDecoder('utf-16le', { fatal: true })
+const utf16beDecoder = new TextDecoder('utf-16be', { fatal: true })
+const cp1252Decoder = new TextDecoder('windows-1252')
 
-/** Decode note bytes strictly; invalid UTF-8 throws instead of silently mangling. BOM is consumed. */
+/** Binary noise must not pass as text: NULs or many control bytes mean it is not a note. */
+function looksLikeText(bytes: Buffer): boolean {
+	const sample = bytes.subarray(0, 8192)
+	let controls = 0
+	for (const byte of sample) {
+		if (byte === 0) return false
+		if (byte < 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0b && byte !== 0x0c && byte !== 0x0d) controls++
+	}
+	return controls / Math.max(1, sample.length) <= 0.02
+}
+
+/**
+ * Decode note bytes. UTF-8 first (BOM consumed); a UTF-16 BOM selects that
+ * decoder; otherwise plausible text falls back to windows-1252 so legacy
+ * notes open correctly instead of hiding as corrupt. Binary garbage still
+ * throws. Saving writes UTF-8, which migrates legacy files on first edit.
+ */
 export function decodeNote(bytes: Buffer): string {
-	return utf8Decoder.decode(bytes)
+	if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return utf16leDecoder.decode(bytes)
+	if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return utf16beDecoder.decode(bytes)
+	try {
+		return utf8Decoder.decode(bytes)
+	} catch (err) {
+		if (!looksLikeText(bytes)) throw err
+		return cp1252Decoder.decode(bytes)
+	}
 }
 
 /** Read every note's full text to build the search index, including `.trash/`. */
