@@ -1,7 +1,9 @@
-import { randomUUID } from 'node:crypto'
-import { lstatSync, renameSync, rmSync, writeFileSync, chmodSync, fsyncSync, closeSync, openSync, statSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { createReadStream, createWriteStream, lstatSync, renameSync, rmSync, writeFileSync, chmodSync, fsyncSync, closeSync, openSync, statSync } from 'node:fs'
 import { open, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 
 export function isNotFound(err: unknown): boolean {
 	return err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT'
@@ -95,6 +97,62 @@ export async function atomicWrite(file: string, data: string | Buffer, encoding?
 			const { chmod } = await import('node:fs/promises')
 			await chmod(file, previousMode).catch(() => {})
 		}
+	} catch (err) {
+		await rm(temp, { force: true }).catch(() => {})
+		throw err
+	}
+}
+
+export interface CopyVerification {
+	size?: number | undefined
+	sha256?: string | undefined
+}
+
+/**
+ * Stream `source` onto `target` beside it and rename into place, so memory
+ * stays at one chunk however large the file is. When `verify` is given, the
+ * copy's size/sha256 must match or the temp file is discarded and nothing
+ * is renamed — callers can re-check a file they verified earlier without
+ * trusting that it did not change in between.
+ */
+export async function atomicCopy(
+	source: string,
+	target: string,
+	verify: CopyVerification = {}
+): Promise<{ size: number; sha256: string }> {
+	const temp = join(dirname(target), `.${basename(target)}.${randomUUID()}.tmp`)
+	const previousMode = await statMode(target)
+	const hash = createHash('sha256')
+	let size = 0
+	const measure = new Transform({
+		transform(chunk, _encoding, callback) {
+			size += (chunk as Buffer).length
+			hash.update(chunk as Buffer)
+			callback(null, chunk)
+		}
+	})
+	try {
+		await pipeline(
+			createReadStream(source),
+			measure,
+			createWriteStream(temp, { mode: 0o600, flags: 'wx' })
+		)
+		const sha256 = hash.digest('hex')
+		if (verify.size !== undefined && verify.size !== size) throw new Error(`copied size mismatch: ${source}`)
+		if (verify.sha256 && verify.sha256 !== sha256) throw new Error(`copied sha256 mismatch: ${source}`)
+		const handle = await open(temp, 'r')
+		try {
+			await handle.sync()
+		} finally {
+			await handle.close()
+		}
+		await rename(temp, target)
+		await syncDir(dirname(target))
+		if (previousMode !== null) {
+			const { chmod } = await import('node:fs/promises')
+			await chmod(target, previousMode).catch(() => {})
+		}
+		return { size, sha256 }
 	} catch (err) {
 		await rm(temp, { force: true }).catch(() => {})
 		throw err

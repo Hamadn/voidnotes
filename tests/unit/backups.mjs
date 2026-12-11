@@ -65,6 +65,24 @@ await writeFile(join(legacyDir, 'manifest.json'), JSON.stringify({ id: 'legacy-b
 const legacyWritten = await restoreBackup(vault, backupsRoot, 'legacy-backup')
 check('string-form manifest entries restore without hashes', legacyWritten === 1 && (await readFile(join(vault, 'old.md'), 'utf8')).includes('from an old backup'))
 
+section('large files stream through a restore')
+const big = Buffer.alloc(4 * 1024 * 1024)
+for (let i = 0; i < big.length; i++) big[i] = i % 251
+await writeFile(join(vault, 'assets/big.bin'), big)
+const second = await createBackup(vault, backupsRoot)
+await rm(join(vault, 'assets/big.bin'))
+// work/a.md sorts last in the manifest, so every other file would already
+// have been copied by a restore that writes as it verifies.
+await writeFile(join(backupsRoot, second.id, 'work/a.md'), 'tampered late\n')
+let lateRejected = false
+try { await restoreBackup(vault, backupsRoot, second.id) } catch { lateRejected = true }
+const bigExists = await stat(join(vault, 'assets/big.bin')).then(() => true, () => false)
+check('a corrupt file later in the manifest aborts the restore', lateRejected)
+check('verification finishes before any file is written', !bigExists)
+await writeFile(join(backupsRoot, second.id, 'work/a.md'), '---\ntitle: A\n---\n\nalpha\n')
+await restoreBackup(vault, backupsRoot, second.id)
+check('a multi-megabyte asset restores byte-for-byte', (await readFile(join(vault, 'assets/big.bin'))).equals(big))
+
 section('staging leftovers are invisible')
 await mkdir(join(backupsRoot, '.staging-crashed'), { recursive: true })
 check('staging dirs do not list as backups', !(await listBackups(backupsRoot)).some((b) => b.id === '.staging-crashed'))

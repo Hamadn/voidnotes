@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { atomicWrite, rejectSymlinks } from './fs'
+import { atomicCopy, rejectSymlinks } from './fs'
 import type { BackupInfo } from '../shared/types'
 
 /** Keep at most this many snapshots per vault area. */
@@ -164,34 +165,49 @@ async function pruneBackups(backupsRoot: string): Promise<void> {
 	}
 }
 
+/** Stream-hash a file without holding it in memory. */
+async function hashFile(file: string): Promise<{ size: number; sha256: string }> {
+	const hash = createHash('sha256')
+	let size = 0
+	for await (const chunk of createReadStream(file)) {
+		const buf = chunk as Buffer
+		size += buf.length
+		hash.update(buf)
+	}
+	return { size, sha256: hash.digest('hex') }
+}
+
 /**
  * Overlay a snapshot back onto the vault (notes not in the backup are left
- * alone). Returns the number of files written. All hashes are verified
- * before anything is written, so a corrupt backup restores nothing.
+ * alone). Returns the number of files written. Pass one verifies every
+ * file's size/sha256 by streaming the backup, so a corrupt backup restores
+ * nothing; pass two copies file by file, re-verifying as it streams.
  */
 export async function restoreBackup(vaultRoot: string, backupsRoot: string, id: string): Promise<number> {
 	if (!/^[A-Za-z0-9._-]+$/.test(id) || id === '.' || id === '..') throw new Error(`invalid backup id: ${id}`)
 	const manifest = await readManifest(join(backupsRoot, id))
 	if (!manifest) throw new Error(`backup not found: ${id}`)
-	const planned: Array<{ rel: string; content: Buffer }> = []
+	const verified: ManifestEntry[] = []
 	for (const entry of manifest.files) {
 		const rel = entry.path
 		if (rel.split(/[\\/]/).some((part) => part === '..') || rel.startsWith('/') || /^[a-zA-Z]:/.test(rel)) continue
 		rejectSymlinks(vaultRoot, rel)
-		const content = await readFile(join(backupsRoot, id, rel))
-		if (entry.size !== undefined && entry.size !== content.length) {
+		const { size, sha256 } = await hashFile(join(backupsRoot, id, rel))
+		if (entry.size !== undefined && entry.size !== size) {
 			throw new Error(`backup file corrupt (size): ${rel}`)
 		}
-		if (entry.sha256 && entry.sha256 !== createHash('sha256').update(content).digest('hex')) {
+		if (entry.sha256 && entry.sha256 !== sha256) {
 			throw new Error(`backup file corrupt (sha256): ${rel}`)
 		}
-		planned.push({ rel, content })
+		verified.push(entry)
 	}
 	let written = 0
-	for (const { rel, content } of planned) {
+	for (const entry of verified) {
+		const rel = entry.path
+		rejectSymlinks(vaultRoot, rel)
 		const target = join(vaultRoot, rel)
 		await mkdir(dirname(target), { recursive: true })
-		await atomicWrite(target, content)
+		await atomicCopy(join(backupsRoot, id, rel), target, { size: entry.size, sha256: entry.sha256 })
 		written += 1
 	}
 	return written
