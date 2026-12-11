@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import type { Stats } from 'node:fs'
-import { join, dirname, extname } from 'node:path'
+import { join, basename, dirname, extname } from 'node:path'
 import matter from 'gray-matter'
 import { isNotFound } from './fs'
 import { NOTE_STATUSES, type NoteMeta, type NoteStatus } from '../shared/types'
@@ -308,41 +308,57 @@ export function decodeNote(bytes: Buffer): string {
 }
 
 /** Read every note's full text to build the search index, including `.trash/`. */
-export async function scanFull(root: string): Promise<Array<{ path: string; text: string }>> {
-	const out: Array<{ path: string; text: string }> = []
-	async function walk(rel: string, includeDots: boolean): Promise<void> {
-		let entries
-		try {
-			entries = await readdir(join(root, rel), { withFileTypes: true })
-		} catch (err) {
-			if (!isNotFound(err)) console.error(`[notes] cannot scan ${rel || '.'}`, err)
-			return // the directory may not exist (`.trash` on a fresh vault)
-		}
-		for (const entry of entries) {
-			if (!includeDots && entry.name.startsWith('.')) continue
-			const child = rel ? `${rel}/${entry.name}` : entry.name
-			if (entry.isDirectory()) await walk(child, includeDots)
-			else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') {
-				try {
-					const { bytes } = await readNoteFile(join(root, child))
-					const { data, content } = parseNote(decodeNote(bytes))
-					// Mirror buildNoteMeta's title fallback so search finds notes by the title shown.
-					const fallback = entry.name.replace(/\.md$/i, '')
-					const title =
-						typeof data['title'] === 'string' && data['title'].trim()
-							? data['title']
-							: (firstHeading(content) ?? fallback)
-					out.push({ path: child, text: `${title} ${fallback} ${searchableText(content)}`.toLowerCase() })
-				} catch (err) {
-					// One corrupt note must not make the whole search index fail.
-					console.error(`[notes] cannot index ${child}`, err)
-				}
-			}
+/**
+ * Walk the vault from `relDir`, skipping dot entries unless `includeDots` is
+ * set. One walker for every scan so the ENOENT handling cannot drift.
+ */
+async function walkTree(
+	root: string,
+	relDir: string,
+	includeDots: boolean,
+	visit: { onDir?: (relPath: string) => void; onFile?: (relPath: string) => Promise<void> }
+): Promise<void> {
+	let entries
+	try {
+		entries = await readdir(join(root, relDir), { withFileTypes: true })
+	} catch (err) {
+		// The directory may not exist yet (`.trash` on a fresh vault).
+		if (!isNotFound(err)) console.error(`[notes] cannot scan ${relDir || '.'}`, err)
+		return
+	}
+	for (const entry of entries) {
+		if (!includeDots && entry.name.startsWith('.')) continue
+		const child = relDir ? `${relDir}/${entry.name}` : entry.name
+		if (entry.isDirectory()) {
+			visit.onDir?.(child)
+			await walkTree(root, child, includeDots, visit)
+		} else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') {
+			await visit.onFile?.(child)
 		}
 	}
-	await walk('', false)
+}
+
+export async function scanFull(root: string): Promise<Array<{ path: string; text: string }>> {
+	const out: Array<{ path: string; text: string }> = []
+	const index = async (child: string): Promise<void> => {
+		try {
+			const { bytes } = await readNoteFile(join(root, child))
+			const { data, content } = parseNote(decodeNote(bytes))
+			// Mirror buildNoteMeta's title fallback so search finds notes by the title shown.
+			const fallback = basename(child).replace(/\.md$/i, '')
+			const title =
+				typeof data['title'] === 'string' && data['title'].trim()
+					? data['title']
+					: (firstHeading(content) ?? fallback)
+			out.push({ path: child, text: `${title} ${fallback} ${searchableText(content)}`.toLowerCase() })
+		} catch (err) {
+			// One corrupt note must not make the whole search index fail.
+			console.error(`[notes] cannot index ${child}`, err)
+		}
+	}
+	await walkTree(root, '', false, { onFile: index })
 	// Trashed notes stay indexed so the trash view can find them; search() filters them out.
-	await walk('.trash', true)
+	await walkTree(root, '.trash', true, { onFile: index })
 	return out
 }
 
@@ -374,22 +390,7 @@ export async function scanDirectory(root: string, relDir: string, onSkip?: (relP
 /** Every real folder in the vault, excluding dot-directories. */
 export async function scanNotebooks(root: string): Promise<string[]> {
 	const out: string[] = []
-	async function walk(rel: string): Promise<void> {
-		let entries
-		try {
-			entries = await readdir(join(root, rel), { withFileTypes: true })
-		} catch (err) {
-			if (!isNotFound(err)) console.error(`[notes] cannot scan ${rel || '.'}`, err)
-			return
-		}
-		for (const entry of entries) {
-			if (!entry.isDirectory() || entry.name.startsWith('.')) continue
-			const child = rel ? `${rel}/${entry.name}` : entry.name
-			out.push(child)
-			await walk(child)
-		}
-	}
-	await walk('')
+	await walkTree(root, '', false, { onDir: (relPath) => out.push(relPath) })
 	return out.sort()
 }
 
@@ -414,49 +415,35 @@ export async function scanVault(
 	const notes: NoteMeta[] = []
 	const seen = cache ? new Set<string>() : null
 
-	async function walk(rel: string): Promise<void> {
-		let entries
-		try {
-			entries = await readdir(join(root, rel), { withFileTypes: true })
-		} catch (err) {
-			if (!isNotFound(err)) console.error(`[notes] cannot scan ${rel || '.'}`, err)
-			return
-		}
-		for (const entry of entries) {
-			if (entry.name.startsWith('.')) continue
-			const childRel = rel ? `${rel}/${entry.name}` : entry.name
-			if (entry.isDirectory()) {
-				await walk(childRel)
-			} else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') {
-				try {
-					const abs = join(root, childRel)
-					if (cache) {
-						const st = await stat(abs)
-						if (st.size > MAX_NOTE_BYTES) throw new Error(`note exceeds ${MAX_NOTE_BYTES} bytes`)
-						const hit = cache.get(childRel)
-						if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
-							seen?.add(childRel)
-							notes.push(hit.meta)
-							continue
-						}
-						const meta = buildNoteMeta(childRel, decodeNote(await readFile(abs)), st.birthtime, st.mtime)
-						cache.set(childRel, { mtimeMs: st.mtimeMs, size: st.size, meta })
+	await walkTree(root, '', false, {
+		onFile: async (childRel) => {
+			try {
+				const abs = join(root, childRel)
+				if (cache) {
+					const st = await stat(abs)
+					if (st.size > MAX_NOTE_BYTES) throw new Error(`note exceeds ${MAX_NOTE_BYTES} bytes`)
+					const hit = cache.get(childRel)
+					if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
 						seen?.add(childRel)
-						notes.push(meta)
-					} else {
-						const { bytes, st } = await readNoteFile(abs)
-						notes.push(buildNoteMeta(childRel, decodeNote(bytes), st.birthtime, st.mtime))
+						notes.push(hit.meta)
+						return
 					}
-				} catch (err) {
-					console.error(`[notes] cannot read ${childRel}`, err)
-					onSkip?.(childRel)
-					cache?.delete(childRel)
+					const meta = buildNoteMeta(childRel, decodeNote(await readFile(abs)), st.birthtime, st.mtime)
+					cache.set(childRel, { mtimeMs: st.mtimeMs, size: st.size, meta })
+					seen?.add(childRel)
+					notes.push(meta)
+				} else {
+					const { bytes, st } = await readNoteFile(abs)
+					notes.push(buildNoteMeta(childRel, decodeNote(bytes), st.birthtime, st.mtime))
 				}
+			} catch (err) {
+				console.error(`[notes] cannot read ${childRel}`, err)
+				onSkip?.(childRel)
+				cache?.delete(childRel)
 			}
 		}
-	}
+	})
 
-	await walk('')
 	if (cache && seen) {
 		for (const key of [...cache.keys()]) if (!seen.has(key)) cache.delete(key)
 	}
