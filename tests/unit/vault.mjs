@@ -275,7 +275,7 @@ await sleep(350)
 check('template changes fire a change', changes === 1, `got ${changes}`)
 check('templates stay out of the search index', (await store.search('templateonlybody')).length === 0)
 changes = 0
-store.selfWrites.clear() // old UI writes must not suppress this external edit
+store.watcher.selfWrites.clear() // old UI writes must not suppress this external edit
 await writeFile(`${root}/.vault/tags.json`, '{"work":"red"}\n')
 await sleep(350)
 check('tag metadata changes fire a change', changes === 1, `got ${changes}`)
@@ -337,13 +337,13 @@ if (canDenyWrites) {
 }
 
 console.log('\nself-write bookkeeping:')
-store.selfWrites.clear()
-for (let i = 0; i < 20; i++) store.selfWrites.set(`${root}/old-${i}.md`, Date.now() - 5000)
+store.watcher.selfWrites.clear()
+for (let i = 0; i < 20; i++) store.watcher.selfWrites.set(`${root}/old-${i}.md`, Date.now() - 5000)
 store.markSelfWrite(`${root}/fresh.md`)
 check(
 	'expired self-write markers are pruned',
-	store.selfWrites.size === 1 && store.selfWrites.has(`${root}/fresh.md`),
-	`size=${store.selfWrites.size}`
+	store.watcher.selfWrites.size === 1 && store.watcher.selfWrites.has(`${root}/fresh.md`),
+	`size=${store.watcher.selfWrites.size}`
 )
 
 console.log('\nsearch isolation:')
@@ -366,7 +366,7 @@ await new Promise((r) => setTimeout(r, 60)) // event delivered, debounce still p
 const closed = closing.close()
 check('close() is awaitable', closed instanceof Promise)
 await closed
-check('close() drops watcher, debounce, markers and index', closing.watcher === null && closing.debounce === null && closing.selfWrites.size === 0 && closing.index.size === 0)
+check('close() drops watcher, debounce, markers and index', closing.watcher.running === false && closing.watcher.debounce === null && closing.watcher.selfWrites.size === 0 && closing.index.size === 0)
 await writeFile(`${closedDir}/outside.md`, 'edit after close\n')
 await new Promise((r) => setTimeout(r, 300))
 check('a closed store never fires another change', externalChanges === 0, `got ${externalChanges}`)

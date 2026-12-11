@@ -1,6 +1,5 @@
 import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
-import { watch, type FSWatcher } from 'chokidar'
 import matter from 'gray-matter'
 import { atomicWrite, isNotFound, rejectSymlinks } from './fs'
 import { SearchIndex } from './search-index'
@@ -26,12 +25,10 @@ import {
 import type { ChangeRecord, NoteMeta, NoteWriteResult } from '../shared/types'
 import { ChangeFeed } from './change-feed'
 import { VaultMetaStore } from './meta-store'
+import { VaultWatcher } from './vault-watcher'
 import { normalizeNotebookDir } from '../shared/paths'
 
 export { feedGap } from './change-feed'
-
-const SELF_WRITE_WINDOW_MS = 2000
-const CHANGE_DEBOUNCE_MS = 150
 
 /** This app's atomic-write temp name: `.note.md.<uuid>.tmp`. */
 const TEMP_FILE = /^\..+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i
@@ -45,10 +42,8 @@ function sameBody(a: string, b: string): boolean {
 /** Owns one open vault: scans, note operations, search index and the watcher. */
 export class VaultStore {
 	private root: string
-	private watcher: FSWatcher | null = null
-	/** Absolute paths main itself just wrote — their watcher events are ours. */
-	private selfWrites = new Map<string, number>()
-	private debounce: ReturnType<typeof setTimeout> | null = null
+	/** Filesystem watcher: self-write suppression + debounced change pings. */
+	private watcher: VaultWatcher
 	/** The only state kept purely in memory, rebuilt from disk on open. */
 	private index = new SearchIndex()
 	/** Session-scoped change feed; `seq` restarts when the app opens a vault. */
@@ -71,6 +66,17 @@ export class VaultStore {
 	) {
 		this.root = resolve(root)
 		this.meta = new VaultMetaStore(this.root, (file) => this.markSelfWrite(file))
+		this.watcher = new VaultWatcher(this.root, {
+			onExternal: (rel, event) => {
+				this.metaCache.delete(rel)
+				// Templates are listed but deliberately not part of full-text search.
+				if (!rel.startsWith('.vault/templates/')) {
+					void this.reindexPath(rel).catch((err: unknown) => console.error('[vault] reindex failed', err))
+				}
+				void this.recordExternal(rel, event).catch((err: unknown) => console.error('[vault] record external failed', err))
+			},
+			onChanged: () => this.onExternalChange()
+		})
 	}
 
 	get path(): string {
@@ -134,45 +140,18 @@ export class VaultStore {
 		this.metaCache.clear()
 		void this.sweepStaleTemps().catch((err: unknown) => console.error('[vault] temp sweep failed', err))
 		const ready = this.rebuildIndex().catch((err: unknown) => console.error('[vault] index rebuild failed', err))
-		this.watcher = watch(this.root, {
-			ignoreInitial: true,
-			// Only .trash and .vault matter to the app. .git and other dot-dirs
-			// are invisible on purpose, including a vault nested in a dot-dir.
-			ignored: (candidate: string) => {
-				const rel = this.rel(candidate)
-				return rel.split('/').some((part) =>
-					part.startsWith('.') && part !== '.trash' && part !== '.vault'
-				)
-			}
-		})
-		this.watcher.on('all', (event, absPath) => {
-			if (!this.watcher || this.isSelfWrite(absPath)) return
-			const rel = this.rel(absPath)
-			this.metaCache.delete(rel)
-			// Templates are listed but deliberately not part of full-text search.
-			if (!rel.startsWith('.vault/templates/')) {
-				void this.reindexPath(rel).catch((err: unknown) => console.error('[vault] reindex failed', err))
-			}
-			void this.recordExternal(rel, event).catch((err: unknown) => console.error('[vault] record external failed', err))
-			this.scheduleChange()
-		})
+		this.watcher.start()
 		return ready
 	}
 
 	async close(): Promise<void> {
-		if (this.debounce) {
-			clearTimeout(this.debounce)
-			this.debounce = null
-		}
+		this.watcher.cancelPending()
 		// Let queued writes land before tearing state down under them.
 		await this.writeQueue
 		await this.meta.drained()
-		const watcher = this.watcher
-		this.watcher = null
-		this.selfWrites.clear()
 		this.metaCache.clear()
 		this.index.clear()
-		await watcher?.close()
+		await this.watcher.stop()
 	}
 
 	// ── listing and search ──────────────────────────────────────────────────
@@ -929,7 +908,7 @@ export class VaultStore {
 
 	private async rebuildIndex(): Promise<void> {
 		await this.index.rebuild(this.root)
-		if (!this.watcher) this.index.clear() // closed while the scan was running
+		if (!this.watcher.running) this.index.clear() // closed while the scan was running
 	}
 
 	private async reindexPath(relPath: string): Promise<void> {
@@ -950,30 +929,7 @@ export class VaultStore {
 	}
 
 	private markSelfWrite(absPath: string): void {
-		const now = Date.now()
-		// Markers are only read when a matching watcher event arrives, so an
-		// untouched path could keep its entry forever. Sweep on every mark.
-		for (const [path, at] of this.selfWrites) {
-			if (now - at >= SELF_WRITE_WINDOW_MS || path === absPath) this.selfWrites.delete(path)
-		}
-		this.selfWrites.set(absPath, now)
-	}
-
-	private isSelfWrite(absPath: string): boolean {
-		const at = this.selfWrites.get(absPath)
-		if (at === undefined) return false
-		if (Date.now() - at < SELF_WRITE_WINDOW_MS) return true
-		this.selfWrites.delete(absPath)
-		return false
-	}
-
-	private scheduleChange(): void {
-		if (!this.watcher) return
-		if (this.debounce) clearTimeout(this.debounce)
-		this.debounce = setTimeout(() => {
-			this.debounce = null
-			this.onExternalChange()
-		}, CHANGE_DEBOUNCE_MS)
+		this.watcher.markSelfWrite(absPath)
 	}
 
 	/** Record watcher-detected external edits in the change feed (in-app ops record themselves). */
