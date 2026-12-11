@@ -83,6 +83,15 @@ export function PinIcon(props: IconProps): React.JSX.Element {
 	)
 }
 
+export function SearchIcon(props: IconProps): React.JSX.Element {
+	return (
+		<Icon {...props}>
+			<circle cx="7" cy="7" r="3.6" />
+			<path d="m9.8 9.8 3.4 3.4" />
+		</Icon>
+	)
+}
+
 export function StatusIcon({ status }: { status: string }): React.JSX.Element {
 	return <span role="img" className={`status-dot status-${status}`} aria-label={`Status: ${status}`} />
 }

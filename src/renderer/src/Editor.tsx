@@ -936,6 +936,7 @@ export function Editor({
 								key={item.label}
 								type="button"
 								title={item.title}
+								aria-label={item.title}
 								onClick={() => {
 									const view = viewRef.current
 									if (!view) return
@@ -946,7 +947,7 @@ export function Editor({
 								{item.label}
 							</button>
 						))}
-						<button type="button" title="Insert image" onClick={() => void insertFromPicker()}>Image</button>
+						<button type="button" title="Insert image" aria-label="Insert image" onClick={() => void insertFromPicker()}>Image</button>
 						<select
 							className="alert-menu"
 							aria-label="Insert alert"

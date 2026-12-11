@@ -2,12 +2,12 @@ import type { ListContext, NoteMeta, SortOrder } from '../../shared/types'
 
 /** The sort orders offered in the note-list header. */
 export const SORT_ORDERS: Array<{ value: SortOrder; label: string }> = [
-	{ value: 'updated-desc', label: 'Updated: new → old' },
-	{ value: 'updated-asc', label: 'Updated: old → new' },
-	{ value: 'created-desc', label: 'Created: new → old' },
-	{ value: 'created-asc', label: 'Created: old → new' },
-	{ value: 'title-asc', label: 'Title: A → Z' },
-	{ value: 'title-desc', label: 'Title: Z → A' }
+	{ value: 'updated-desc', label: 'Updated: newest' },
+	{ value: 'updated-asc', label: 'Updated: oldest' },
+	{ value: 'created-desc', label: 'Created: newest' },
+	{ value: 'created-asc', label: 'Created: oldest' },
+	{ value: 'title-asc', label: 'Title: A-Z' },
+	{ value: 'title-desc', label: 'Title: Z-A' }
 ]
 
 const STATUS_LABELS: Record<string, string> = {

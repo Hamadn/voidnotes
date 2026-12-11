@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import type { ListContext, NoteMeta } from '../../shared/types'
 import { tagColorIndex } from './list'
 import { TAG_COLOR_NAMES } from './theme'
@@ -7,6 +7,7 @@ import {
 	ChevronIcon,
 	FolderIcon,
 	PinIcon,
+	SearchIcon,
 	TemplateIcon,
 	TrashIcon
 } from './icons'
@@ -74,6 +75,8 @@ interface Row {
 	path?: string
 	tag?: string
 	iconName?: string
+	/** Section heading rendered above the first row of a group. */
+	section?: string
 }
 
 function NotebookGlyph({ name }: { name?: string | undefined }): React.JSX.Element {
@@ -167,6 +170,8 @@ export function Sidebar({
 			}
 		]
 		flattenTree(tree, 0, collapsed, out, notebookIcons)
+		const firstNotebook = out.find((row) => row.path !== undefined)
+		if (firstNotebook) firstNotebook.section = 'Notebooks'
 		for (const [tag, count] of [...tagCounts].sort(
 			(a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
 		)) {
@@ -190,6 +195,8 @@ export function Sidebar({
 				icon: <TemplateIcon />
 			})
 		}
+		const firstTag = out.find((row) => row.tag !== undefined)
+		if (firstTag) firstTag.section = 'Tags'
 		out.push({
 			id: 'trash',
 			label: 'Trash',
@@ -239,23 +246,26 @@ export function Sidebar({
 				<strong className="vault-name" title={vaultPath}>
 					{vaultName}
 				</strong>
+				<div className="vault-path" title={vaultPath}>
+					{vaultPath}
+				</div>
 				<div className="sidebar-actions">
-					<button type="button" onClick={onOpenPalette} title="Commands">
+					<button type="button" className="command-button" onClick={onOpenPalette} title="Commands">
+						<SearchIcon />
 						Commands
-					</button>
-					<button type="button" onClick={onCycleAppearance} title="Cycle theme">
-						{appearance === 'system' ? 'System' : appearance === 'dark' ? 'Dark' : 'Light'}
-					</button>
-					<button type="button" onClick={onChooseVault}>
-						Change
 					</button>
 				</div>
 			</header>
 
 			<div className="sidebar-body" role="tree" tabIndex={0} onKeyDown={onKeyDown} aria-label="Notebooks and tags">
 				{rows.map((row, index) => (
+					<Fragment key={row.id}>
+						{row.section && (
+							<div className="tree-section-label" role="presentation">
+								{row.section}
+							</div>
+						)}
 					<div
-						key={row.id}
 						ref={(node) => {
 							rowRefs.current[index] = node
 						}}
@@ -293,8 +303,20 @@ export function Sidebar({
 						</span>
 						<span className="count">{row.count}</span>
 					</div>
+					</Fragment>
 				))}
 			</div>
+
+			<footer className="sidebar-footer">
+				<div className="sidebar-actions">
+					<button type="button" onClick={onCycleAppearance} title="Cycle theme">
+						{appearance === 'system' ? 'System' : appearance === 'dark' ? 'Dark' : 'Light'}
+					</button>
+					<button type="button" onClick={onChooseVault}>
+						Change
+					</button>
+				</div>
+			</footer>
 		</aside>
 	)
 }

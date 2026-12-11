@@ -367,7 +367,7 @@ function App(): React.JSX.Element {
 			<main className="welcome">
 				<h1>voidnotes</h1>
 				<p>Pick a folder to keep your notes in. Plain markdown files — any editor works.</p>
-				<button type="button" onClick={() => void chooseVault()}>Choose folder</button>
+				<button type="button" className="btn-primary" onClick={() => void chooseVault()}>Choose folder</button>
 				{error && <p className="error" role="alert">{error}</p>}
 			</main>
 		)
@@ -478,6 +478,7 @@ function App(): React.JSX.Element {
 				updateSettings={updateSettings}
 				error={error}
 				corruptNotes={corruptNotes}
+				onCreateNote={() => void createNote()}
 			/>
 
 			<Dialogs

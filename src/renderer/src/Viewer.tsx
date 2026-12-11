@@ -4,6 +4,7 @@ import type {
 } from '../../shared/types'
 import type { PaletteMode } from './Palette'
 import { Editor, type EditorApi } from './Editor'
+import { AllNotesIcon } from './icons'
 import { Preview, type PreviewApi } from './Preview'
 
 interface BodyState {
@@ -62,6 +63,8 @@ export interface ViewerProps {
 	error: string | null
 	/** Notes skipped by vault scans because they could not be read. */
 	corruptNotes: string[]
+	/** Create a fresh note (placeholder action when nothing is selected). */
+	onCreateNote: () => void
 }
 
 export function Viewer({
@@ -72,7 +75,7 @@ export function Viewer({
 	setTemplateForCurrentNote, setPalette, setBlankSlateDismissedFor, editorVersion,
 	allTags, notebooks, editorPrefs, settings, showInstructions, refresh, setSaving, dirty, setDirty,
 	moveNotes, fail, setLiveBody, setBodyLoadedFor, editorApi, previewApi, notes,
-	openNote, distractionFree, viewMode, updateSettings, error, corruptNotes
+	openNote, distractionFree, viewMode, updateSettings, error, corruptNotes, onCreateNote
 }: ViewerProps): React.JSX.Element {
 	return (
 			<section className="viewer-pane" id="viewer">
@@ -92,19 +95,21 @@ export function Viewer({
 									}}
 								/>
 							) : (
-								<h2 title={selectedNote.path}>{selectedNote.title}</h2>
+								// In edit modes the editor chrome already shows the editable
+								// title; keep the heading for assistive tech and queries.
+								<h2 className={showEditor ? 'sr-only' : undefined} title={selectedNote.path}>{selectedNote.title}</h2>
 							)}
 							{readOnly && <span className="viewer-tag">In trash / template</span>}
 							{selectedNote.template && <span className="viewer-tag">Template</span>}
-							<span className="save-state" aria-live="polite">{saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
+							<span className={`save-state${saving || dirty ? ' is-dirty' : ''}`} aria-live="polite">{saving ? 'Saving…' : dirty ? 'Unsaved changes' : 'Saved'}</span>
 							<span className="grow" />
 							{!readOnly && (
 								<>
-									<button type="button" onClick={() => { setRenameDraft(selectedNote.title); setRenaming(true) }}>Rename</button>
-									<button type="button" onClick={() => void duplicateSelected()}>Duplicate</button>
-									<button type="button" onClick={() => togglePinned([selectedNote.path], !selectedNote.pinned)}>{selectedNote.pinned ? 'Unpin' : 'Pin'}</button>
-									<button type="button" onClick={() => openInWindow(selectedNote.path)}>Open in window</button>
-									<button type="button" onClick={closeNote}>Close</button>
+									<button type="button" className="btn-ghost" onClick={() => { setRenameDraft(selectedNote.title); setRenaming(true) }}>Rename</button>
+									<button type="button" className="btn-ghost" onClick={() => void duplicateSelected()}>Duplicate</button>
+									<button type="button" aria-pressed={selectedNote.pinned} onClick={() => togglePinned([selectedNote.path], !selectedNote.pinned)}>{selectedNote.pinned ? 'Unpin' : 'Pin'}</button>
+									<button type="button" className="btn-ghost" onClick={() => openInWindow(selectedNote.path)}>Open in window</button>
+									<button type="button" className="btn-ghost" onClick={closeNote}>Close</button>
 									<button type="button" className="row-trash" onClick={() => void trashNotes([selectedNote.path])}>Trash</button>
 								</>
 							)}
@@ -178,7 +183,9 @@ export function Viewer({
 					</>
 				) : (
 					<div className="placeholder">
-						<p>Select a note — or create one.</p>
+						<AllNotesIcon className="placeholder-icon" />
+						<p>Select a note to start reading,<br />or create a new one.</p>
+						<button type="button" className="btn-primary" onClick={onCreateNote}>New note</button>
 					</div>
 				)}
 				{corruptNotes.length > 0 && (

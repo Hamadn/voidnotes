@@ -13,7 +13,23 @@
 	--vn-space-2: 0.5rem;
 	--vn-space-3: 0.75rem;
 	--vn-space-4: 1rem;
+	--vn-text-xs: 0.72rem;
+	--vn-text-sm: 0.8rem;
+	--vn-text-base: 0.9rem;
+	--vn-control-h: 1.85rem;
 	--vn-backdrop: rgb(0 0 0 / 55%);
+	scrollbar-width: thin;
+	scrollbar-color: var(--vn-border-strong) transparent;
+}
+
+/* Visually hidden but available to assistive technology and DOM queries. */
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 
 /* Shared utilities — keep repeated focus, clipping and surface styles in one place. */
@@ -67,10 +83,41 @@ button {
 	padding: 0.25rem 0.6rem;
 	cursor: pointer;
 	white-space: nowrap;
+	transition:
+		background-color 120ms ease,
+		border-color 120ms ease,
+		color 120ms ease;
 }
 
 button:hover {
 	background: var(--vn-button-hover);
+}
+
+/* Primary action. Text uses the primary background colour: on the default
+   palettes that is dark text on the light dark-theme accent and near-white
+   text on the dark light-theme accent, so both pairings stay legible. */
+.btn-primary {
+	background: var(--vn-accent);
+	border-color: var(--vn-accent);
+	color: var(--vn-bg-primary);
+	font-weight: 600;
+}
+
+.btn-primary:hover {
+	background: var(--vn-accent-hover);
+	border-color: var(--vn-accent-hover);
+}
+
+/* Quiet secondary action: no box until hovered. */
+.btn-ghost {
+	background: transparent;
+	border-color: transparent;
+	color: var(--vn-text-secondary);
+}
+
+.btn-ghost:hover {
+	background: var(--vn-button-hover);
+	color: var(--vn-text-primary);
 }
 
 input,
@@ -166,7 +213,8 @@ button:focus-visible {
 }
 
 .vault-name {
-	font-size: 0.85rem;
+	font-size: 0.95rem;
+	font-weight: 600;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -183,10 +231,41 @@ button:focus-visible {
 .sidebar-actions button {
 	flex: 1 1 auto;
 	min-width: 0;
+	min-height: var(--vn-control-h);
 	padding: 0.2rem 0.4rem;
-	font-size: 0.68rem;
+	font-size: 0.72rem;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+.vault-path {
+	font-size: 0.7rem;
+	color: var(--vn-text-faint);
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The command palette entry point gets a full-width search affordance. */
+.command-button {
+	flex-basis: 100%;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	justify-content: flex-start;
+	color: var(--vn-text-secondary);
+}
+
+.command-button svg {
+	flex: 0 0 auto;
+}
+
+.sidebar-footer {
+	flex: 0 0 auto;
+	padding: 0.5rem 0.55rem;
+	border-top: 1px solid var(--vn-border);
+	background: var(--vn-bg-secondary);
 }
 
 .sidebar-body {
@@ -202,15 +281,28 @@ button:focus-visible {
 	outline-offset: -1px;
 }
 
+.tree-section-label {
+	padding: 0.6rem 0.75rem 0.2rem;
+	font-size: 0.65rem;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--vn-text-faint);
+}
+
 .tree-row {
 	display: flex;
 	align-items: center;
 	gap: 0.35rem;
+	min-height: var(--vn-control-h);
 	padding: 0.22rem 0.5rem;
 	font-size: 0.85rem;
 	cursor: pointer;
 	color: var(--vn-text-secondary);
 	min-width: 0;
+	transition:
+		background-color 120ms ease,
+		color 120ms ease;
 }
 
 .tree-row:hover {
@@ -221,6 +313,7 @@ button:focus-visible {
 .tree-row.selected {
 	color: var(--vn-text-primary);
 	background: var(--vn-bg-selected);
+	box-shadow: inset 2px 0 0 var(--vn-accent);
 }
 
 .tree-icon,
@@ -263,8 +356,17 @@ button:focus-visible {
 
 .tree-row .count {
 	flex: 0 0 auto;
+	min-width: 1.25rem;
+	padding: 0 0.3rem;
+	border-radius: 999px;
+	text-align: center;
 	font-size: 0.7rem;
 	color: var(--vn-text-faint);
+}
+
+.tree-row.selected .count {
+	background: var(--vn-bg-tertiary);
+	color: var(--vn-text-secondary);
 }
 
 .grow {
@@ -285,10 +387,16 @@ button:focus-visible {
 	flex: 0 0 auto;
 	display: flex;
 	flex-direction: column;
-	gap: 0.35rem;
-	padding: 0.55rem 0.6rem;
+	gap: 0.3rem;
+	padding: 0.5rem 0.6rem;
 	border-bottom: 1px solid var(--vn-border);
 	background: var(--vn-bg-primary);
+}
+
+.note-list-header input,
+.note-list-header select,
+.note-list-header button {
+	min-height: var(--vn-control-h);
 }
 
 .list-title,
@@ -323,10 +431,20 @@ button:focus-visible {
 	min-width: 0;
 }
 
+/* Sort select sizes to its label (never flex-shrunk into truncation);
+   the row wraps instead when the list column is narrow. */
+.list-tools {
+	flex-wrap: wrap;
+}
+
+.list-tools input {
+	flex: 1 1 8rem;
+}
+
 .list-tools select {
-	flex: 0 1 auto;
-	max-width: 48%;
+	flex: 0 0 auto;
 	min-width: 0;
+	font-size: 0.72rem;
 }
 
 .list-create button {
@@ -357,6 +475,9 @@ button:focus-visible {
 }
 
 .section-header {
+	position: sticky;
+	top: 0;
+	z-index: 1;
 	padding: 0.35rem 0.75rem 0.2rem;
 	font-size: 0.68rem;
 	font-weight: 600;
@@ -368,10 +489,11 @@ button:focus-visible {
 }
 
 .row {
-	padding: 0.45rem 0.75rem;
+	padding: 0.55rem 0.75rem;
 	cursor: pointer;
 	border-bottom: 1px solid color-mix(in srgb, var(--vn-border) 60%, transparent);
 	min-width: 0;
+	transition: background-color 120ms ease;
 }
 
 .row:hover {
@@ -396,6 +518,13 @@ button:focus-visible {
 
 .row.selected {
 	background: var(--vn-bg-selected);
+	box-shadow: inset 2px 0 0 var(--vn-accent);
+}
+
+/* Secondary/faint text would fall below AA on the stronger selected fill. */
+.row.selected .row-excerpt,
+.row.selected .row-meta {
+	color: var(--vn-text-primary);
 }
 
 .row.checked {
@@ -413,14 +542,16 @@ button:focus-visible {
 	flex: 1 1 auto;
 	min-width: 0;
 	font-size: 0.9rem;
+	font-weight: 500;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
 .row-excerpt {
-	margin-top: 0.15rem;
+	margin-top: 0.2rem;
 	font-size: 0.78rem;
+	line-height: 1.45;
 	color: var(--vn-text-secondary);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -448,8 +579,9 @@ button:focus-visible {
 	align-items: center;
 	gap: 0.25rem;
 	max-width: 100%;
-	padding: 0 0.3rem;
+	padding: 0.05rem 0.4rem;
 	border: 0;
+	border-radius: 999px;
 	background: var(--vn-bg-tertiary);
 	color: var(--vn-text-secondary);
 	font-size: 0.68rem;
@@ -460,6 +592,27 @@ button:focus-visible {
 .tag-chip:hover {
 	background: var(--vn-bg-hover);
 	color: var(--vn-text-primary);
+}
+
+.tag-more {
+	cursor: default;
+	pointer-events: none;
+}
+
+.empty-state {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 0.25rem;
+	padding: 0.75rem;
+}
+
+.empty-state .empty {
+	padding: 0;
+}
+
+.empty-state .btn-primary {
+	min-height: var(--vn-control-h);
 }
 
 /* ── editor / preview pane ──────────────────────────────────────────────── */
@@ -502,23 +655,40 @@ button:focus-visible {
 	flex: 0 0 auto;
 	font-size: 0.68rem;
 	padding: 0.1rem 0.35rem;
-	border-radius: var(--vn-radius);
+	border-radius: 999px;
 	background: var(--vn-bg-tertiary);
 	color: var(--vn-text-secondary);
 }
 
-.row-trash:hover {
-	color: var(--vn-error);
-	border-color: var(--vn-error);
+/* Toggled-on pin reads as pressed, not just another button. */
+.viewer-bar button[aria-pressed='true'] {
+	background: var(--vn-accent-subtle);
+	border-color: var(--vn-accent);
+	color: var(--vn-accent);
 }
 
+/* Destructive actions stay visibly destructive without needing a hover. */
+.row-trash {
+	background: color-mix(in srgb, var(--vn-error) 10%, transparent);
+	border-color: color-mix(in srgb, var(--vn-error) 45%, transparent);
+	color: var(--vn-error);
+}
+
+.row-trash:hover {
+	background: color-mix(in srgb, var(--vn-error) 20%, transparent);
+	border-color: var(--vn-error);
+	color: var(--vn-error);
+}
+
+/* Flush panes separated by one hairline (the gap shows the border colour),
+   instead of two bordered cards floating over the window background. */
 .panes {
 	flex: 1;
 	display: flex;
 	align-items: stretch;
-	gap: 0.75rem;
+	gap: 1px;
 	min-height: 0;
-	padding: 0.5rem 0.75rem 0.75rem;
+	background: var(--vn-border);
 }
 
 .panes .editor-host,
@@ -528,18 +698,27 @@ button:focus-visible {
 
 .editor-host {
 	height: 55vh;
-	border: 1px solid var(--vn-border);
-	border-radius: var(--vn-radius);
 	overflow: hidden;
 	min-width: 0;
+	background: var(--vn-bg-primary);
 }
 
 .placeholder {
 	flex: 1;
 	display: flex;
+	flex-direction: column;
 	align-items: center;
 	justify-content: center;
+	gap: 0.75rem;
 	color: var(--vn-text-faint);
+	text-align: center;
+	padding: 1rem;
+}
+
+.placeholder-icon {
+	width: 2rem;
+	height: 2rem;
+	opacity: 0.6;
 }
 
 .viewer-error {
@@ -552,22 +731,71 @@ button:focus-visible {
 .preview {
 	flex: 1;
 	overflow: auto;
-	border: 1px solid var(--vn-border);
-	border-radius: var(--vn-radius);
-	padding: 0.4rem 1rem;
+	background: var(--vn-bg-primary);
+	padding: 1.25rem 1.75rem 2.5rem;
 	min-width: 0;
+	line-height: 1.65;
+}
+
+/* Comfortable reading measure for prose; code/tables/images keep full width. */
+.preview p,
+.preview h1,
+.preview h2,
+.preview h3,
+.preview h4,
+.preview blockquote,
+.preview ul,
+.preview ol {
+	max-width: 42rem;
+	margin-inline: auto;
 }
 
 .preview h1,
 .preview h2,
-.preview h3 {
-	line-height: 1.25;
+.preview h3,
+.preview h4 {
+	line-height: 1.3;
 	color: var(--vn-syntax-heading);
+}
+
+.preview h1 {
+	font-size: 1.55em;
+	margin-top: 1.1em;
+	margin-bottom: 0.5em;
+	padding-bottom: 0.3em;
+	border-bottom: 1px solid var(--vn-border);
+}
+
+.preview h2 {
+	font-size: 1.35em;
+	margin-top: 1.3em;
+	margin-bottom: 0.45em;
+}
+
+.preview h3 {
+	font-size: 1.15em;
+	margin-top: 1.2em;
+	margin-bottom: 0.4em;
+}
+
+.preview p {
+	margin-top: 0.6em;
+	margin-bottom: 0.6em;
+}
+
+.preview ul,
+.preview ol {
+	padding-left: 1.5em;
+}
+
+.preview img {
+	max-width: 100%;
+	height: auto;
+	border-radius: calc(var(--vn-radius) * 0.5);
 }
 
 .preview blockquote {
 	color: var(--vn-syntax-quote);
-	margin-left: 0;
 	padding-left: 0.75rem;
 	border-left: 2px solid var(--vn-border-strong);
 }
@@ -735,7 +963,7 @@ button:focus-visible {
 	justify-content: center;
 	align-items: flex-start;
 	padding: 12vh 1rem 1rem;
-	background: color-mix(in srgb, var(--vn-bg-primary) 55%, transparent);
+	background: var(--vn-backdrop);
 }
 
 .palette {
@@ -813,6 +1041,10 @@ button:focus-visible {
 	background: var(--vn-bg-selected);
 }
 
+.palette-item.active {
+	box-shadow: inset 2px 0 0 var(--vn-accent);
+}
+
 .palette-label {
 	flex: 1 1 auto;
 	min-width: 0;
@@ -841,8 +1073,7 @@ button:focus-visible {
 	justify-content: center;
 	gap: 0.5rem;
 	color: var(--vn-text-faint);
-	border: 1px dashed var(--vn-border-strong);
-	border-radius: var(--vn-radius);
+	background: var(--vn-bg-primary);
 	min-width: 0;
 }
 
@@ -859,8 +1090,7 @@ button:focus-visible {
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
-	border: 1px solid var(--vn-border);
-	border-radius: var(--vn-radius);
+	background: var(--vn-bg-primary);
 	overflow: hidden;
 }
 
@@ -885,7 +1115,7 @@ button:focus-visible {
 .title-input {
 	width: 100%;
 	min-width: 0;
-	font-size: 1rem;
+	font-size: 1.25rem;
 	font-weight: 600;
 	border-color: transparent;
 	background: transparent;
@@ -897,13 +1127,15 @@ button:focus-visible {
 
 .editor-meta {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 0.4rem;
 	min-width: 0;
 }
 
 .editor-meta select {
+	flex: 1 1 8rem;
+	max-width: 12rem;
 	min-width: 0;
-	max-width: 50%;
 	font-size: 0.72rem;
 }
 
@@ -937,8 +1169,13 @@ button:focus-visible {
 }
 
 .editor-toolbar button {
-	padding: 0.1rem 0.4rem;
+	min-width: 1.9rem;
+	padding: 0.15rem 0.4rem;
 	font-size: 0.7rem;
+}
+
+.editor-toolbar button:hover {
+	background: var(--vn-button-hover);
 }
 
 .editor-toolbar button:active,
@@ -1034,13 +1271,35 @@ button:focus-visible {
 	gap: 0.5rem;
 }
 .dialog-actions .danger {
+	background: color-mix(in srgb, var(--vn-error) 14%, transparent);
+	border-color: color-mix(in srgb, var(--vn-error) 50%, transparent);
 	color: var(--vn-error);
+	font-weight: 600;
+}
+
+.dialog-actions .danger:hover {
+	background: color-mix(in srgb, var(--vn-error) 24%, transparent);
 }
 
 .save-state {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
 	color: var(--vn-text-faint);
 	font-size: 0.8rem;
 	white-space: nowrap;
+}
+
+.save-state::before {
+	content: '';
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--vn-status-completed);
+}
+
+.save-state.is-dirty::before {
+	background: var(--vn-alert-warning);
 }
 
 .conflict-banner {
@@ -1145,17 +1404,21 @@ mark.preview-hit.current {
 	position: absolute;
 	bottom: 1rem;
 	left: 50%;
-	transform: translateX(-50%);
+	transform: translate(-50%, 0.35rem);
 	display: flex;
 	gap: 0.25rem;
 	padding: 0.25rem;
 	opacity: 0;
 	pointer-events: none;
+	transition:
+		opacity 150ms ease,
+		transform 150ms ease;
 }
 
 .viewer-pane:hover .floating-view,
 .viewer-pane:focus-within .floating-view {
-	opacity: 0.9;
+	opacity: 0.95;
+	transform: translate(-50%, 0);
 	pointer-events: auto;
 }
 
@@ -1232,12 +1495,15 @@ mark.preview-hit.current {
 .preferences-nav button:hover {
 	text-align: left;
 	border: 0;
+	border-radius: calc(var(--vn-radius) * 0.75);
 	background: transparent;
+	padding: 0.4rem 0.55rem;
 }
 
 .preferences-nav button.active {
 	background: var(--vn-bg-selected);
 	color: var(--vn-accent);
+	box-shadow: inset 2px 0 0 var(--vn-accent);
 }
 
 .preferences-body {
@@ -1261,7 +1527,8 @@ mark.preview-hit.current {
 	align-items: center;
 	justify-content: space-between;
 	gap: 0.75rem;
-	padding: 0.35rem 0;
+	padding: 0.5rem 0;
+	border-bottom: 1px solid color-mix(in srgb, var(--vn-border) 55%, transparent);
 	font-size: 0.8rem;
 	min-width: 0;
 }
@@ -1309,12 +1576,33 @@ mark.preview-hit.current {
 	justify-content: center;
 	height: 100vh;
 	gap: 0.5rem;
+	padding: 1.5rem;
+	text-align: center;
+	background: var(--vn-bg-secondary);
 }
 
 .welcome h1 {
 	margin: 0;
-	font-size: 2rem;
-	letter-spacing: 0.05em;
+	font-size: 2.4rem;
+	font-weight: 700;
+	letter-spacing: 0.02em;
+}
+
+.welcome p {
+	max-width: 26rem;
+	margin: 0;
+	color: var(--vn-text-secondary);
+	line-height: 1.55;
+}
+
+.welcome .btn-primary {
+	min-height: 2.2rem;
+	margin-top: 0.75rem;
+	padding: 0.4rem 1.1rem;
+}
+
+.welcome .error {
+	margin-top: 0.5rem;
 }
 
 /* ── revision history ───────────────────────────────────────────────────── */
@@ -1382,6 +1670,10 @@ mark.preview-hit.current {
 .history-item:hover,
 .history-item.active {
 	background: var(--vn-bg-selected);
+}
+
+.history-item.active {
+	box-shadow: inset 2px 0 0 var(--vn-accent);
 }
 
 .history-hash {
@@ -1586,4 +1878,16 @@ mark.preview-hit.current {
 	}
 	.sidebar { display: none; }
 	.notelist { max-height: 38vh; }
+	/* Compact bar; a wrapped Trash stays right-aligned instead of orphaned. */
+	.viewer-bar {
+		gap: 0.25rem 0.4rem;
+		padding: 0.4rem 0.5rem;
+	}
+	.viewer-bar button {
+		font-size: 0.72rem;
+		padding: 0.15rem 0.45rem;
+	}
+	.viewer-bar .row-trash {
+		margin-left: auto;
+	}
 }

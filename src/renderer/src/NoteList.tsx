@@ -70,7 +70,7 @@ function Rows({ notes, tagColors, selectedPath, selectedRows, onSelectRow, onTag
 					</div>
 					{note.excerpt && <div className="row-excerpt">{note.excerpt}</div>}
 					<div className="row-meta">
-						{note.tags.map((tag) => (
+						{note.tags.slice(0, 3).map((tag) => (
 							<button
 								key={tag}
 								type="button"
@@ -85,6 +85,7 @@ function Rows({ notes, tagColors, selectedPath, selectedRows, onSelectRow, onTag
 								{tag}
 							</button>
 						))}
+						{note.tags.length > 3 && <span className="tag-chip tag-more">+{note.tags.length - 3}</span>}
 						<span className="date">{note.updated}</span>
 					</div>
 				</div>
@@ -149,7 +150,7 @@ export function NoteList({
 				</div>
 				{context.kind === 'trash' && (
 					<div className="list-create">
-						<button type="button" onClick={onEmptyTrash}>Empty trash</button>
+						<button type="button" className="row-trash" onClick={onEmptyTrash}>Empty trash</button>
 					</div>
 				)}
 				<div className="list-create">
@@ -162,7 +163,7 @@ export function NoteList({
 							if (event.key === 'Enter') onCreate()
 						}}
 					/>
-					<button type="button" onClick={onCreate}>
+					<button type="button" className="btn-primary" onClick={onCreate}>
 						New
 					</button>
 				</div>
@@ -189,7 +190,7 @@ export function NoteList({
 							</option>
 						))}
 					</select>
-					<button type="button" onClick={() => onTrash(bulk)}>
+					<button type="button" className="row-trash" onClick={() => onTrash(bulk)}>
 						Trash
 					</button>
 				</div>
@@ -197,7 +198,14 @@ export function NoteList({
 
 			<div className="rows" role="listbox" aria-multiselectable="true" aria-label="Notes">
 				{notes.length === 0 && (
-					<p className="empty" role="presentation">{emptyMessage(context, query, allNotes.length === 0)}</p>
+					<div className="empty-state">
+						<p className="empty" role="presentation">{emptyMessage(context, query, allNotes.length === 0)}</p>
+						{allNotes.length === 0 && !query && context.kind !== 'trash' && (
+							<button type="button" className="btn-primary" onClick={onCreate}>
+								Create a note
+							</button>
+						)}
+					</div>
 				)}
 				{showPinnedSection && (
 					<>
