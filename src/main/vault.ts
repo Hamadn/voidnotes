@@ -2,7 +2,7 @@ import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import matter from 'gray-matter'
-import { atomicWrite, isNotFound, quarantineCorrupt, rejectSymlinks } from './fs'
+import { atomicWrite, isNotFound, rejectSymlinks } from './fs'
 import { SearchIndex } from './search-index'
 import {
 	applyFrontmatter,
@@ -25,6 +25,7 @@ import {
 } from './notes'
 import type { ChangeRecord, NoteMeta, NoteWriteResult } from '../shared/types'
 import { ChangeFeed } from './change-feed'
+import { VaultMetaStore } from './meta-store'
 import { normalizeNotebookDir } from '../shared/paths'
 
 export { feedGap } from './change-feed'
@@ -61,14 +62,15 @@ export class VaultStore {
 	private skippedSide: string[] = []
 	/** Parsed meta keyed by relPath, validated by mtime+size in scanVault. */
 	private metaCache = new Map<string, MetaCacheEntry>()
-	/** Separate queue for .vault/*.json read-modify-write; never nested inside writeQueue. */
-	private metaQueue: Promise<unknown> = Promise.resolve()
+	/** .vault/*.json meta maps; owns its own serialization queue. */
+	private meta: VaultMetaStore
 
 	constructor(
 		root: string,
 		private onExternalChange: () => void
 	) {
 		this.root = resolve(root)
+		this.meta = new VaultMetaStore(this.root, (file) => this.markSelfWrite(file))
 	}
 
 	get path(): string {
@@ -120,13 +122,6 @@ export class VaultStore {
 		return run
 	}
 
-	/** Serialize .vault/*.json read-modify-write (tags colours, notebook icons). */
-	private serializeMeta<T>(fn: () => Promise<T>): Promise<T> {
-		const run = this.metaQueue.then(fn, fn)
-		this.metaQueue = run.then(() => undefined, () => undefined)
-		return run
-	}
-
 	private async finish(relPath: string, record = true): Promise<NoteMeta> {
 		const meta = await this.metaFor(relPath)
 		if (record) this.recordChange(meta)
@@ -171,7 +166,7 @@ export class VaultStore {
 		}
 		// Let queued writes land before tearing state down under them.
 		await this.writeQueue
-		await this.metaQueue
+		await this.meta.drained()
 		const watcher = this.watcher
 		this.watcher = null
 		this.selfWrites.clear()
@@ -214,38 +209,11 @@ export class VaultStore {
 
 	/** Tag colors and notebook icons live in small JSON files under `.vault/`. */
 	async readMeta(kind: 'tags' | 'notebooks'): Promise<Record<string, string>> {
-		return this.readMetaUnlocked(kind)
-	}
-
-	private async readMetaUnlocked(kind: 'tags' | 'notebooks'): Promise<Record<string, string>> {
-		const file = join(this.root, '.vault', `${kind}.json`)
-		try {
-			const parsed: unknown = JSON.parse(await readFile(file, 'utf8'))
-			if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('meta file is not an object')
-			return Object.fromEntries(
-				Object.entries(parsed).filter(([, value]) => typeof value === 'string')
-			) as Record<string, string>
-		} catch (err) {
-			if (isNotFound(err)) return {}
-			console.error(`[vault] cannot read .vault/${kind}.json`, err)
-			// Quarantine instead of letting the next write overwrite the only copy with {}.
-			await quarantineCorrupt(file, 'corrupt').catch((qerr: unknown) =>
-				console.error(`[vault] cannot quarantine .vault/${kind}.json`, qerr)
-			)
-			return {}
-		}
-	}
-
-	private async writeMetaUnlocked(kind: 'tags' | 'notebooks', values: Record<string, string>): Promise<void> {
-		const dir = join(this.root, '.vault')
-		await mkdir(dir, { recursive: true })
-		const file = join(dir, `${kind}.json`)
-		this.markSelfWrite(file)
-		await atomicWrite(file, JSON.stringify(values, null, '\t') + '\n', 'utf8')
+		return this.meta.read(kind)
 	}
 
 	async writeMeta(kind: 'tags' | 'notebooks', values: Record<string, string>): Promise<void> {
-		await this.serializeMeta(() => this.writeMetaUnlocked(kind, values))
+		await this.meta.write(kind, values)
 		this.recordChange(`.vault/${kind}.json`, kind === 'tags' ? 'tags' : 'notebook')
 	}
 
@@ -254,12 +222,7 @@ export class VaultStore {
 		kind: 'tags' | 'notebooks',
 		fn: (values: Record<string, string>) => T
 	): Promise<T> {
-		return this.serializeMeta(async () => {
-			const values = await this.readMetaUnlocked(kind)
-			const result = fn(values)
-			await this.writeMetaUnlocked(kind, values)
-			return result
-		})
+		return this.meta.mutate(kind, fn)
 	}
 
 	/** Full-text search over title + body; every term must be present. */
