@@ -329,6 +329,13 @@ server.tool(
 )
 
 server.tool(
+	'empty_trash',
+	'Permanently delete every note in the vault trash. Returns how many were removed.',
+	{},
+	wrapped(async () => result((await api('/trash', { method: 'DELETE' })).data))
+)
+
+server.tool(
 	'rename_note',
 	'Change a note title and its filename.',
 	{ path: z.string().min(1), title: z.string().min(1) },

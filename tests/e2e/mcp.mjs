@@ -140,7 +140,7 @@ try {
 	check('MCP exposes notebook, tag and batch tools', [
 		'create_notebook', 'rename_notebook', 'delete_notebook',
 		'create_tag', 'rename_tag', 'delete_tag',
-		'list_trash', 'restore_note', 'delete_trashed_note',
+		'list_trash', 'restore_note', 'delete_trashed_note', 'empty_trash',
 		'rename_note', 'move_note', 'duplicate_note',
 		'batch_notes', 'query_notes', 'count_notes', 'changes'
 	].every((name) => namesAfter.includes(name)))
@@ -206,6 +206,14 @@ try {
 		name: 'delete_trashed_note', arguments: { path: againPath }
 	}))
 	check('permanent delete tool works', permanent.ok === true)
+	const throwaway = payload(await client.callTool({
+		name: 'create_note', arguments: { title: 'Empty me', notebook: 'work', body: 'bye\n' }
+	}))
+	await client.callTool({ name: 'batch_notes', arguments: { paths: [throwaway.path], action: 'trash' } })
+	const emptied = payload(await client.callTool({ name: 'empty_trash', arguments: {} }))
+	check('empty trash tool removes trashed notes', emptied.ok === true && emptied.deleted >= 1)
+	const emptiedList = payload(await client.callTool({ name: 'list_trash', arguments: {} }))
+	check('trash is empty afterwards', Array.isArray(emptiedList) && emptiedList.length === 0)
 	const deletedBook = payload(await client.callTool({
 		name: 'delete_notebook', arguments: { path: 'work/mcp-book' }
 	}))

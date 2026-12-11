@@ -45,7 +45,7 @@ check('no tool repeats the server name', names.every((name) => !name.startsWith(
 check('the core note tools are present', [
 	'list_notes', 'query_notes', 'count_notes', 'changes',
 	'read_note', 'create_note', 'update_note', 'patch_note',
-	'list_trash', 'batch_notes'
+	'list_trash', 'empty_trash', 'batch_notes'
 ].every((name) => names.includes(name)))
 check('the removed search tool is not advertised', !names.includes('search_notes'))
 check('every tool name is unique', new Set(names).size === names.length, names.join(','))
