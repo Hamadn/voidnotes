@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { NOTE_STATUSES, SORT_ORDERS, TAG_COLORS, VIEW_MODES } from './types'
+import { isSafeNotebookPath, isSafeRelativePath } from './paths'
 
 /** Every field is optional because the renderer sends partial patches. */
 export const SettingsPatch = z.object({
@@ -65,22 +66,10 @@ export const FrontmatterPatch = z.unknown()
 	})
 	.pipe(z.record(z.string(), FRONTMATTER_VALUE))
 
-function isSafeRelativePath(value: string): boolean {
-	if (value.includes('\0') || /^[\\/]/.test(value)) return false
-	if (/^[a-zA-Z]:[\\/]/.test(value)) return false
-	return !value.replace(/\\/g, '/').split('/').includes('..')
-}
-
 /** Vault-relative path: reject `..` with either separator, and absolute paths. */
 export const NotePath = z.string().min(1).refine(isSafeRelativePath, {
 	message: 'note path must be vault-relative and must not contain ..'
 })
-
-/** Notebook directory: '' means the vault root; dot-folders (.trash, .vault…) are never notebooks. */
-function isSafeNotebookPath(value: string): boolean {
-	return value === ''
-		|| (isSafeRelativePath(value) && !value.replace(/\\/g, '/').split('/').some((part) => part.startsWith('.')))
-}
 
 export const NotebookPath = z.string().refine(isSafeNotebookPath, {
 	message: 'notebook must be vault-relative, without .. or dot-folders'

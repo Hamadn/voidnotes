@@ -25,6 +25,7 @@ import {
 } from './notes'
 import type { ChangeRecord, NoteMeta, NoteWriteResult } from '../shared/types'
 import { ChangeFeed } from './change-feed'
+import { normalizeNotebookDir } from '../shared/paths'
 
 export { feedGap } from './change-feed'
 
@@ -636,7 +637,7 @@ export class VaultStore {
 
 	private async moveUnlocked(relPath: string, notebook: string): Promise<NoteMeta> {
 		const notebookRel = notebook.replace(/\\/g, '/')
-		if (notebookRel && notebookRel.split('/').some((part) => part === '' || part === '..' || part.startsWith('.'))) {
+		if (notebookRel && normalizeNotebookDir(notebook) === null) {
 			throw new Error(`invalid notebook: ${notebook}`)
 		}
 		const currentNotebook = dirname(relPath.replace(/\\/g, '/')) === '.' ? '' : dirname(relPath.replace(/\\/g, '/'))
@@ -754,10 +755,8 @@ export class VaultStore {
 	// ── notebooks and tags ───────────────────────────────────────────────────
 
 	private notebookRel(value: string): string {
-		const rel = value.replace(/\\/g, '/').replace(/\/+$/, '')
-		if (!rel || rel.split('/').some((part) => !part || part === '..' || part.startsWith('.'))) {
-			throw new Error(`invalid notebook: ${value}`)
-		}
+		const rel = normalizeNotebookDir(value)
+		if (rel === null) throw new Error(`invalid notebook: ${value}`)
 		return rel
 	}
 

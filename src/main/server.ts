@@ -6,6 +6,7 @@ import { ExactEdits, NoteBatch, NotePath, TagColorSchema, TagName, parseFrontmat
 import type { VaultStore } from './vault'
 import type { LocalServerSettings, NoteMeta, NoteQueryResult, Settings } from '../shared/types'
 import { parseNoteQuery, runNoteQuery } from './note-query'
+import { hasDotSegment } from '../shared/paths'
 
 // Not 19840: that is Inkdrop's default local-server port.
 const DEFAULT_PORT = 19841
@@ -69,20 +70,20 @@ function notebookPath(raw: unknown): string | null {
 	if (typeof raw !== 'string') return null
 	const rel = relativePath(raw)
 	if (rel === null) return null
-	return rel.split('/').some((part) => part.startsWith('.')) ? null : rel
+	return hasDotSegment(rel) ? null : rel
 }
 
 /** A note path from a URL segment: markdown only, no dot-prefixed segments. */
 function notePath(raw: string): string | null {
 	const rel = relativePath(raw)
 	if (!rel || extname(rel).toLowerCase() !== '.md') return null
-	return rel.split('/').some((part) => part.startsWith('.')) ? null : rel
+	return hasDotSegment(rel) ? null : rel
 }
 
 /** Notebook folder from a URL segment: non-empty, no dot-prefixed parts. */
 function notebookDir(raw: string): string | null {
 	const rel = relativePath(raw)
-	if (!rel || rel.split('/').some((part) => part.startsWith('.'))) return null
+	if (!rel || hasDotSegment(rel)) return null
 	return rel
 }
 
