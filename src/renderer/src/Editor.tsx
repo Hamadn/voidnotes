@@ -71,16 +71,15 @@ function instructionDecorations(state: EditorState): DecorationSet {
 	if (state.field(showInstructionsField)) return Decoration.none
 	const marks = []
 	let inside = false
-	let from = 0
 	for (let number = 1; number <= state.doc.lines; number++) {
 		const line = state.doc.line(number)
 		const text = line.text
 		if (/^>\s*#\s*!(Instructions|Example)/i.test(text)) {
 			inside = true
-			from = line.from
 		}
 		if (inside) {
-			marks.push(Decoration.line({ class: 'vn-instruction-line' }).range(from, line.to))
+			// Line decorations must be zero-length, at the line's start.
+			marks.push(Decoration.line({ class: 'vn-instruction-line' }).range(line.from, line.from))
 			if (!text.trim().startsWith('>')) inside = false
 		}
 	}

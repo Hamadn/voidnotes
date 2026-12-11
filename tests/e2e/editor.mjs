@@ -38,6 +38,7 @@ check('clean close is not guarded', await js(`(() => { const e = new Event('befo
 console.log('\nfind, instructions, view modes:')
 await js(`[...document.querySelectorAll('.row')].find(e=>e.textContent.includes('Search target'))?.click()`)
 await sleep(300)
+check('instruction block lines are decorated', await waitFor(`[...document.querySelectorAll('.cm-line.vn-instruction-line')].some(e => e.textContent.includes('Secret instruction text'))`))
 await press('f', { ctrl: true })
 check('editor find bar opens', await waitFor(`!!document.querySelector('.editor-chrome .find-bar')`))
 await type('zebra', '.editor-chrome .find-bar input')
