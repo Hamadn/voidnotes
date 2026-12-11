@@ -13,6 +13,16 @@ const API_VERSION = 'v1'
 const MAX_BODY_BYTES = 1024 * 1024
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 
+/** Error carrying an HTTP status, turned into a JSON error response by the server. */
+class StatusError extends Error {
+	constructor(
+		readonly status: number,
+		message: string
+	) {
+		super(message)
+	}
+}
+
 /** Compares secrets without leaking their length through early return. */
 function sameSecret(left: string, right: string): boolean {
 	const a = createHash('sha256').update(left).digest()
@@ -225,8 +235,13 @@ export class LocalServer {
 		const credentials = { username: config.username, password: config.password }
 		const server = createServer((req, res) => {
 			void this.handle(req, res, credentials).catch((err: unknown) => {
-				console.error('[server]', err)
-				if (!res.headersSent) send(res, 500, { error: String(err) })
+				if (!res.headersSent) {
+					if (err instanceof StatusError) send(res, err.status, { error: err.message })
+					else {
+						console.error('[server]', err)
+						send(res, 500, { error: String(err) })
+					}
+				}
 			})
 		})
 		await new Promise<void>((resolve, reject) => {
@@ -429,7 +444,13 @@ export class LocalServer {
 		const descending = params.get('descending') !== 'false'
 		const skip = Math.max(0, Number(params.get('skip') ?? 0) || 0)
 		const rawLimit = params.get('limit')
-		const limit = rawLimit === null ? null : Math.max(0, Number(rawLimit) || 0)
+		if (rawLimit !== null) {
+			const parsed = Number(rawLimit)
+			if (!Number.isFinite(parsed) || parsed < 1) {
+				throw new StatusError(400, 'limit must be a positive integer')
+			}
+		}
+		const limit = rawLimit === null ? null : Math.floor(Number(rawLimit))
 		const tagCounts = new Map<string, number>()
 		if (sort === 'tagCount') {
 			for (const note of rows) for (const tag of note.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1)
@@ -489,7 +510,10 @@ export class LocalServer {
 			}
 			results.push(entry)
 		}
-		send(res, 200, { results, last_seq: store.lastSeq })
+		send(res, 200, {
+			results, last_seq: store.lastSeq,
+			...(store.changesGap(since) ? { truncated: true, oldest_seq: store.oldestSeq } : {})
+		})
 	}
 
 	private async noteRoute(
