@@ -99,6 +99,7 @@ export function Palette({
 					<input
 						autoFocus
 						role="combobox"
+						aria-label={title}
 						aria-expanded="true"
 						aria-controls="palette-results"
 						aria-autocomplete="list"

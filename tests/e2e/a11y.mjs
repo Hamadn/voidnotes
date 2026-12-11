@@ -60,6 +60,8 @@ check('trash happens only after confirmation', await js(`window.voidnotes.notes.
 
 console.log('\naccessible names:')
 check('every list control has a label', await js(`[...document.querySelectorAll('.notelist input, .notelist select')].every(e => !!e.getAttribute('aria-label'))`))
+check('vault button says what it does', await js(`[...document.querySelectorAll('.sidebar-actions button')].some(b => b.textContent.trim() === 'Change vault')`))
+check('sort select names the active order on hover', await js(`!!document.querySelector('.notelist select')?.getAttribute('title')`))
 check('status dots expose role and label', await js(`[...document.querySelectorAll('.status-dot')].every(e => e.getAttribute('role') === 'img' && !!e.getAttribute('aria-label'))`))
 
 console.log('\nstatus and navigation:')
@@ -72,6 +74,16 @@ check('a skip link targets the viewer', await js(`(() => {
 check('save state is announced politely', await js(`document.querySelector('.save-state')?.getAttribute('aria-live') === 'polite'`))
 check('faint text meets AA contrast', await js(`getComputedStyle(document.documentElement).getPropertyValue('--vn-text-faint').trim() === '#9aa5b5'`))
 check('view toggles are always in the DOM for keyboard users', await js(`[...document.querySelectorAll('.floating-view button')].map(b => b.textContent).join(',') === 'Edit,Split,Preview'`))
+
+console.log('\neditor and palette names:')
+check('tag input has a persistent accessible name', await js(`document.querySelector('.tags-bar input')?.getAttribute('aria-label') === 'Add tag'`))
+await js(`document.querySelector('.cm-content')?.focus()`)
+check('focused editor shows a focus ring', await waitFor(`getComputedStyle(document.querySelector('.cm-editor')).outlineStyle === 'solid' && getComputedStyle(document.querySelector('.cm-editor')).outlineColor !== 'rgba(0, 0, 0, 0)'`))
+await js(`[...document.querySelectorAll('.sidebar-actions button')].find(b => b.textContent === 'Commands')?.click()`)
+await sleep(100)
+check('palette combobox carries the dialog title as its name', await js(`document.querySelector('.palette input[role="combobox"]')?.getAttribute('aria-label') === document.querySelector('.palette')?.getAttribute('aria-label') && !!document.querySelector('.palette input[role="combobox"]')?.getAttribute('aria-label')`))
+await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
+await sleep(100)
 
 await app.close()
 summary()

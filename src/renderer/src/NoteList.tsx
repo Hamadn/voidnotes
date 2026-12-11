@@ -140,7 +140,7 @@ export function NoteList({
 						placeholder="Search these notes"
 						onChange={(event) => onQuery(event.target.value)}
 					/>
-					<select aria-label="Sort notes" value={sort} onChange={(event) => onSort(event.target.value as SortOrder)}>
+					<select aria-label="Sort notes" title={SORT_ORDERS.find((order) => order.value === sort)?.label} value={sort} onChange={(event) => onSort(event.target.value as SortOrder)}>
 						{SORT_ORDERS.map((order) => (
 							<option key={order.value} value={order.value}>
 								{order.label}

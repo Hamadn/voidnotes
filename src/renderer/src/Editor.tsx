@@ -32,7 +32,7 @@ const DRAFT_DEBOUNCE_MS = 150
 const editorTheme = EditorView.theme({
 	'&': { backgroundColor: 'transparent', color: 'var(--vn-text-primary)', height: '100%' },
 	'.cm-scroller': { overflow: 'auto', fontFamily: 'var(--vn-font-mono)', padding: '0.5rem 0.75rem' },
-	'&.cm-focused': { outline: 'none' },
+	'&.cm-focused': { outline: '1px solid var(--vn-focus-ring)', outlineOffset: '-1px' },
 	'.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--vn-accent)' },
 	'&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
 		backgroundColor: 'var(--vn-bg-selected)'
@@ -909,6 +909,7 @@ export function Editor({
 					))}
 					<input
 						list="voidnotes-tags"
+						aria-label="Add tag"
 						value={tagDraft}
 						placeholder="Add tag"
 						onChange={(event) => setTagDraft(event.target.value)}

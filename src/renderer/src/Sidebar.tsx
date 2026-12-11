@@ -313,7 +313,7 @@ export function Sidebar({
 						{appearance === 'system' ? 'System' : appearance === 'dark' ? 'Dark' : 'Light'}
 					</button>
 					<button type="button" onClick={onChooseVault}>
-						Change
+						Change vault
 					</button>
 				</div>
 			</footer>
