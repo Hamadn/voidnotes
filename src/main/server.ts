@@ -4,7 +4,8 @@ import { extname } from 'node:path'
 import { etagOf, noteIdForPath, splitNote } from './notes'
 import { ExactEdits, NoteBatch, NotePath, TagColorSchema, TagName, parseFrontmatterPatch } from '../shared/schemas'
 import type { VaultStore } from './vault'
-import { NOTE_STATUSES, type LocalServerSettings, type NoteMeta, type NoteQuery, type NoteQueryResult, type Settings } from '../shared/types'
+import type { LocalServerSettings, NoteMeta, NoteQueryResult, Settings } from '../shared/types'
+import { parseNoteQuery, runNoteQuery } from './note-query'
 
 // Not 19840: that is Inkdrop's default local-server port.
 const DEFAULT_PORT = 19841
@@ -416,69 +417,10 @@ export class LocalServer {
 
 	/** One query engine behind /notes, /notes/query and /notes/count. */
 	private async queryNotes(store: VaultStore, params: URLSearchParams): Promise<NoteQueryResult> {
-		const keyword = params.get('keyword') ?? ''
-		let rows = keyword ? await store.search(keyword) : await store.list()
-		rows = rows.filter((note) => !note.path.startsWith('.trash/'))
-
-		const values = (...names: string[]): string[] =>
-			[...new Set(names.flatMap((name) => params.getAll(name).flatMap((value) => value.split(','))))].filter(Boolean)
-		const notebooks = values('bookId', 'notebook')
-		const tags = values('tagId', 'tag')
-		const statuses = values('status').filter((value): value is NoteQuery['statuses'][number] =>
-			(NOTE_STATUSES as readonly string[]).includes(value)
-		)
-		const includeChildren = params.get('includeChildren') === 'true'
-		const pinnedFirst = params.get('pinnedFirst') === 'true'
-		if (notebooks.length) {
-			rows = rows.filter((note) => notebooks.some((book) =>
-				note.notebook === book || (includeChildren && note.notebook.startsWith(`${book}/`))
-			))
-		}
-		if (tags.length) rows = rows.filter((note) => tags.some((tag) => note.tags.includes(tag)))
-		if (statuses.length) rows = rows.filter((note) => statuses.includes(note.status))
-
-		const requested = params.get('sort') ?? 'updatedAt'
-		const sort: NoteQuery['sort'] = requested === 'title' || requested === 'tagCount' || requested === 'createdAt'
-			? requested
-			: 'updatedAt'
-		const descending = params.get('descending') !== 'false'
-		const skip = Math.max(0, Number(params.get('skip') ?? 0) || 0)
-		const rawLimit = params.get('limit')
-		if (rawLimit !== null) {
-			const parsed = Number(rawLimit)
-			if (!Number.isFinite(parsed) || parsed < 1) {
-				throw new StatusError(400, 'limit must be a positive integer')
-			}
-		}
-		const limit = rawLimit === null ? null : Math.floor(Number(rawLimit))
-		const tagCounts = new Map<string, number>()
-		if (sort === 'tagCount') {
-			for (const note of rows) for (const tag of note.tags) tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1)
-		}
-		const score = (note: NoteMeta): string | number =>
-			sort === 'tagCount'
-				? note.tags.reduce((sum, tag) => sum + (tagCounts.get(tag) ?? 0), 0)
-				: sort === 'title' ? note.title.toLowerCase() : note[sort === 'createdAt' ? 'created' : 'updated']
-		rows = [...rows].sort((a, b) => {
-			if (pinnedFirst && a.pinned !== b.pinned) return a.pinned ? -1 : 1
-			const left = score(a)
-			const right = score(b)
-			const comparison = typeof left === 'number' && typeof right === 'number'
-				? left - right
-				: String(left).localeCompare(String(right))
-			return descending ? -comparison : comparison
-		})
-
-		const totalRows = rows.length
-		const page = limit === null ? rows.slice(skip) : rows.slice(skip, skip + limit)
-		const cursor = limit === null || skip + page.length >= totalRows
-			? null
-			: { skip: skip + page.length, limit }
-		const query: NoteQuery = {
-			keyword, notebooks, tags, statuses, includeChildren, pinnedFirst,
-			sort, descending, limit, skip
-		}
-		return { query, totalRows, cursor, rows: page }
+		const query = parseNoteQuery(params)
+		if (!query) throw new StatusError(400, 'limit must be a positive integer')
+		const rows = query.keyword ? await store.search(query.keyword) : await store.list()
+		return runNoteQuery(rows, query)
 	}
 
 	private async listNotes(res: ServerResponse, store: VaultStore, params: URLSearchParams): Promise<void> {
