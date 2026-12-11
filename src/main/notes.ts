@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import type { Stats } from 'node:fs'
 import { join, dirname, extname } from 'node:path'
 import matter from 'gray-matter'
 import { isNotFound } from './fs'
@@ -70,14 +71,20 @@ export function withNoteId(raw: string, relPath: string): string {
 /** Characters Windows (and common sense) forbid in file names. */
 const FORBIDDEN = /[\\/:*?"<>|\x00-\x1f]/g
 
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|com[1-9]|lpt[1-9])$/i
+
 export function slugifyFilename(title: string): string {
-	const slug = title
+	let slug = title
 		.replace(FORBIDDEN, '-')
 		.replace(/-+/g, '-')
 		.replace(/^[-. ]+|[-. ]+$/g, '')
-		.slice(0, 60)
+	// slice by code point so a surrogate pair is never split
+	slug = [...slug].slice(0, 60).join('')
 		.replace(/[-. ]+$/g, '')
-	return slug || 'untitled'
+	if (!slug) return 'untitled'
+	// Windows device names cannot be file stems (CON.md, COM1.md, …)
+	if (WINDOWS_RESERVED.test(slug.split('.')[0] ?? slug)) slug += '_'
+	return slug
 }
 
 /** First path in `dir` whose name doesn't exist yet: `name.md`, `name-2.md`, … */
@@ -86,10 +93,24 @@ export async function uniquePath(dir: string, nameWithoutExt: string): Promise<s
 		const candidate = join(dir, nameWithoutExt + (n === 1 ? '' : `-${n}`) + '.md')
 		try {
 			await stat(candidate)
-		} catch {
-			return candidate
+		} catch (err) {
+			// Any stat error other than ENOENT (EACCES, …) must not be read as "free".
+			if (err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT') return candidate
+			throw err
 		}
 	}
+}
+
+/**
+ * Claim the first free path with an exclusive empty placeholder, so a later
+ * rename onto it can never overwrite a file somebody else created meanwhile.
+ */
+export function claimUniquePath(
+	dir: string,
+	nameWithoutExt: string,
+	onClaim?: (candidate: string) => void
+): Promise<string> {
+	return uniqueWrite(dir, nameWithoutExt, '', onClaim)
 }
 
 /**
@@ -116,13 +137,19 @@ export async function uniqueWrite(
 }
 
 function normalizeTags(value: unknown): string[] {
-	if (Array.isArray(value)) {
-		return value.filter((t): t is string => typeof t === 'string').map((t) => t.trim()).filter(Boolean)
-	}
-	if (typeof value === 'string') {
-		return value.split(',').map((t) => t.trim()).filter(Boolean)
-	}
-	return []
+	const raw = Array.isArray(value)
+		? value.filter((t): t is string => typeof t === 'string').map((t) => t.trim()).filter(Boolean)
+		: typeof value === 'string'
+			? value.split(',').map((t) => t.trim()).filter(Boolean)
+			: []
+	// Dedupe case-insensitively, keeping the first-seen display form.
+	const seen = new Set<string>()
+	return raw.filter((tag) => {
+		const key = tag.toLowerCase()
+		if (seen.has(key)) return false
+		seen.add(key)
+		return true
+	})
 }
 
 function normalizeStatus(value: unknown): NoteStatus {
@@ -135,19 +162,42 @@ function isoDate(d: Date): string {
 	return d.toISOString().slice(0, 10)
 }
 
-function firstHeading(body: string): string | undefined {
+/** Split a body into lines outside fenced code blocks (``` or ~~~, 3+ chars). */
+function outsideFences(body: string): string[] {
+	const lines: string[] = []
+	let fence: string | null = null
 	for (const line of body.split('\n')) {
+		const m = /^\s{0,3}(`{3,}|~{3,})/.exec(line)
+		if (m) {
+			const marker = m[1] as string
+			// A closing fence has nothing after the markers (CommonMark), so
+			// "```js" inside a fence is code, not the end of the block.
+			if (fence === null) fence = marker
+			else if (marker[0] === fence[0] && marker.length >= fence.length && line.slice(m[0].length).trim() === '') fence = null
+			continue
+		}
+		if (fence === null) lines.push(line)
+	}
+	return lines
+}
+
+export function firstHeading(body: string): string | undefined {
+	for (const line of outsideFences(body)) {
 		const m = /^#\s+(.+?)\s*$/.exec(line)
 		if (m) return m[1]
 	}
 	return undefined
 }
 
+/** Drop fenced code blocks (``` or ~~~, 3+ markers) from a body. */
+function stripFences(body: string): string {
+	return outsideFences(body).join('\n')
+}
+
 /** A short, single-line summary for note rows. */
 export function excerptOf(body: string, limit = 160): string {
-	const text = body
+	const text = stripFences(body)
 		.replace(/<!--[\s\S]*?-->/g, ' ')
-		.replace(/```[\s\S]*?```/g, ' ')
 		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
 		.replace(/^\s{0,3}#{1,6}\s+.*$/gm, ' ')
 		.replace(/[*_~`>]/g, '')
@@ -156,11 +206,20 @@ export function excerptOf(body: string, limit = 160): string {
 	return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text
 }
 
-/** Frontmatter date field: ISO string or YAML Date, else undefined. */
+/** Frontmatter date field: a real YYYY-MM-DD (or YAML Date), else undefined. */
 function asDateString(value: unknown): string | undefined {
-	if (typeof value === 'string' && value.trim()) return value.trim()
 	if (value instanceof Date) return isoDate(value)
-	return undefined
+	if (typeof value !== 'string') return undefined
+	const trimmed = value.trim()
+	const datePart = trimmed.slice(0, 10)
+	const rest = trimmed.slice(10)
+	if (rest !== '' && rest[0] !== 'T' && rest[0] !== ' ') return undefined
+	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart)
+	if (!m) return undefined
+	const [, y, mo, d] = m as unknown as [string, string, string, string]
+	const date = new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d)))
+	if (date.getUTCFullYear() !== Number(y) || date.getUTCMonth() !== Number(mo) - 1 || date.getUTCDate() !== Number(d)) return undefined
+	return `${y}-${mo}-${d}`
 }
 
 /** Build NoteMeta from a note's raw file content plus its stat times. */
@@ -218,13 +277,34 @@ export function applyFrontmatter(raw: string, patch: Record<string, unknown>): s
 	return matter.stringify(parsed.content, data)
 }
 
-/** Plain words from a body, used by the in-memory full-text index. */
+/**
+ * Plain words from a body, used by the in-memory full-text index.
+ * Code inside fences stays searchable (symbols are worth finding); only the
+ * fence marker lines are dropped.
+ */
 export function searchableText(body: string): string {
 	return body
-		.replace(/```[\s\S]*?```/g, ' ')
+		.replace(/^\s{0,3}(?:`{3,}|~{3,})[^\n]*$/gm, ' ')
 		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
 		.replace(/[*_~`>#|[\]()]/g, ' ')
 		.toLowerCase()
+}
+
+/** Notes larger than this are skipped (and reported) instead of OOMing a scan. */
+export const MAX_NOTE_BYTES = 10 * 1024 * 1024
+
+/** stat before read: an oversized note is rejected without loading it into memory. */
+async function readNoteFile(abs: string): Promise<{ bytes: Buffer; st: Stats }> {
+	const st = await stat(abs)
+	if (st.size > MAX_NOTE_BYTES) throw new Error(`note exceeds ${MAX_NOTE_BYTES} bytes`)
+	return { bytes: await readFile(abs), st }
+}
+
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
+
+/** Decode note bytes strictly; invalid UTF-8 throws instead of silently mangling. BOM is consumed. */
+export function decodeNote(bytes: Buffer): string {
+	return utf8Decoder.decode(bytes)
 }
 
 /** Read every note's full text to build the search index, including `.trash/`. */
@@ -244,10 +324,15 @@ export async function scanFull(root: string): Promise<Array<{ path: string; text
 			if (entry.isDirectory()) await walk(child, includeDots)
 			else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') {
 				try {
-					const raw = await readFile(join(root, child), 'utf8')
-					const { data, content } = parseNote(raw)
-					const title = typeof data['title'] === 'string' ? data['title'] : ''
-					out.push({ path: child, text: `${title} ${searchableText(content)}`.toLowerCase() })
+					const { bytes } = await readNoteFile(join(root, child))
+					const { data, content } = parseNote(decodeNote(bytes))
+					// Mirror buildNoteMeta's title fallback so search finds notes by the title shown.
+					const fallback = entry.name.replace(/\.md$/i, '')
+					const title =
+						typeof data['title'] === 'string' && data['title'].trim()
+							? data['title']
+							: (firstHeading(content) ?? fallback)
+					out.push({ path: child, text: `${title} ${fallback} ${searchableText(content)}`.toLowerCase() })
 				} catch (err) {
 					// One corrupt note must not make the whole search index fail.
 					console.error(`[notes] cannot index ${child}`, err)
@@ -276,8 +361,8 @@ export async function scanDirectory(root: string, relDir: string, onSkip?: (relP
 		const relPath = `${relDir}/${entry.name}`
 		const abs = join(root, relPath)
 		try {
-			const [raw, st] = await Promise.all([readFile(abs, 'utf8'), stat(abs)])
-			notes.push(buildNoteMeta(relPath, raw, st.birthtime, st.mtime))
+			const { bytes, st } = await readNoteFile(abs)
+			notes.push(buildNoteMeta(relPath, decodeNote(bytes), st.birthtime, st.mtime))
 		} catch (err) {
 			console.error(`[notes] cannot read ${relPath}`, err)
 			onSkip?.(relPath)
@@ -308,12 +393,26 @@ export async function scanNotebooks(root: string): Promise<string[]> {
 	return out.sort()
 }
 
+export interface MetaCacheEntry {
+	mtimeMs: number
+	size: number
+	meta: NoteMeta
+}
+
 /**
  * Walk the vault for markdown notes. Dot-directories (.trash, .vault, .git, …)
- * are not notebooks and never scanned here.
+ * are not notebooks and never scanned here. When `cache` is given, unchanged
+ * files (same mtime+size) reuse their parsed meta instead of being re-read —
+ * shortcut: an edit preserving both mtime and size is served stale until the
+ * next size/mtime change; upgrade to content-hash checks if that ever bites.
  */
-export async function scanVault(root: string, onSkip?: (relPath: string) => void): Promise<NoteMeta[]> {
+export async function scanVault(
+	root: string,
+	onSkip?: (relPath: string) => void,
+	cache?: Map<string, MetaCacheEntry>
+): Promise<NoteMeta[]> {
 	const notes: NoteMeta[] = []
+	const seen = cache ? new Set<string>() : null
 
 	async function walk(rel: string): Promise<void> {
 		let entries
@@ -330,17 +429,37 @@ export async function scanVault(root: string, onSkip?: (relPath: string) => void
 				await walk(childRel)
 			} else if (entry.isFile() && extname(entry.name).toLowerCase() === '.md') {
 				try {
-					const [raw, st] = await Promise.all([readFile(join(root, childRel), 'utf8'), stat(join(root, childRel))])
-					notes.push(buildNoteMeta(childRel, raw, st.birthtime, st.mtime))
+					const abs = join(root, childRel)
+					if (cache) {
+						const st = await stat(abs)
+						if (st.size > MAX_NOTE_BYTES) throw new Error(`note exceeds ${MAX_NOTE_BYTES} bytes`)
+						const hit = cache.get(childRel)
+						if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
+							seen?.add(childRel)
+							notes.push(hit.meta)
+							continue
+						}
+						const meta = buildNoteMeta(childRel, decodeNote(await readFile(abs)), st.birthtime, st.mtime)
+						cache.set(childRel, { mtimeMs: st.mtimeMs, size: st.size, meta })
+						seen?.add(childRel)
+						notes.push(meta)
+					} else {
+						const { bytes, st } = await readNoteFile(abs)
+						notes.push(buildNoteMeta(childRel, decodeNote(bytes), st.birthtime, st.mtime))
+					}
 				} catch (err) {
 					console.error(`[notes] cannot read ${childRel}`, err)
 					onSkip?.(childRel)
+					cache?.delete(childRel)
 				}
 			}
 		}
 	}
 
 	await walk('')
+	if (cache && seen) {
+		for (const key of [...cache.keys()]) if (!seen.has(key)) cache.delete(key)
+	}
 	notes.sort(byUpdatedDesc)
 	return notes
 }

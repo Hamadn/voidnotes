@@ -1,5 +1,5 @@
 // Crash-recovery drafts: atomic, owner-only files outside the vault.
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, section, summary } from '../helpers/check.mjs'
@@ -35,7 +35,7 @@ check('a malformed draft file is skipped', (await journal.list()).length === 1)
 await journal.clear('work/note.md')
 check('a cleared draft is gone', (await journal.list()).length === 0)
 await journal.clear('work/note.md')
-check('clearing an absent draft is safe', true)
+check('clearing an absent draft is safe', (await journal.list()).length === 0)
 
 section('vault scoping')
 await journal.save('work/note.md', 'Vault A body.\n')
@@ -50,5 +50,37 @@ check('each vault lists only its own draft', (await journal.list()).length === 1
 // Records from before scoping have no vault field and must never surface.
 await writeFile(join(dir, 'legacy.json'), JSON.stringify({ path: 'legacy.md', body: 'old', updated: '2026-01-01T00:00:00.000Z' }))
 check('an unscoped legacy draft is not listed', (await journal.list()).length === 1)
+
+section('pruning and record validation')
+async function editDraftRecord(path, mutate) {
+	for (const name of await readdir(dir)) {
+		const file = join(dir, name)
+		try {
+			const record = JSON.parse(await readFile(file, 'utf8'))
+			if (record.path === path) {
+				mutate(record)
+				await writeFile(file, JSON.stringify(record))
+			}
+		} catch {}
+	}
+}
+
+vault = '/vaults/old'
+await journal.save('stale.md', 'Stale body.\n')
+await editDraftRecord('stale.md', (record) => { record.updated = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString() })
+check('drafts older than 30 days are pruned on list', (await journal.list()).length === 0)
+let staleGone = true
+for (const name of await readdir(dir)) {
+	try {
+		if (JSON.parse(await readFile(join(dir, name), 'utf8')).path === 'stale.md') staleGone = false
+	} catch {}
+}
+check('the pruned draft file is deleted', staleGone)
+
+await journal.save('guarded.md', 'Guarded body.\n')
+await editDraftRecord('guarded.md', (record) => { record.vault = '/vaults/somewhere-else' })
+let mismatched = false
+try { await journal.read('guarded.md') } catch { mismatched = true }
+check('a draft from another vault is refused on read', mismatched)
 
 summary()

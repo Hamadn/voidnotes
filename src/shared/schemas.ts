@@ -14,7 +14,14 @@ export const SettingsPatch = z.object({
 	appearance: z.enum(['system', 'dark', 'light']).optional(),
 	viewMode: z.enum(VIEW_MODES).optional(),
 	sort: z.enum(SORT_ORDERS).optional(),
-	editor: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+	editor: z.object({
+		lineNumbers: z.boolean(), lineWrapping: z.boolean(), readableLineLength: z.boolean(),
+		scrollPastEnd: z.boolean(), showInvisibles: z.boolean(), styleActiveLine: z.boolean(),
+		highlightTrailingWhitespace: z.boolean(), tabSize: z.number(), indentUnit: z.number(),
+		fontFamily: z.string(), fontSize: z.number(), fontWeight: z.string(),
+		lineHeight: z.number(), cursorScrollMargin: z.number(), spellcheck: z.boolean(),
+		inlineImages: z.boolean(), toolbarHidden: z.boolean()
+	}).partial().optional(),
 	preview: z.object({ fontSize: z.number(), scrollPastEnd: z.boolean() }).partial().optional(),
 	markdown: z.object({ bullet: z.string(), wrapping: z.enum(['wrap', 'prose']) }).partial().optional(),
 	theme: z.string().optional(),

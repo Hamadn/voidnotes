@@ -1,5 +1,5 @@
 // Persistence writes must not truncate files in place.
-import { mkdir, readFile, readdir, rm } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, stat, chmod } from 'node:fs/promises'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, section, summary } from '../helpers/check.mjs'
@@ -23,5 +23,8 @@ check('concurrent writes leave one complete value', ['a\n', 'b\n', 'c\n'].includ
 check('concurrent writes leave no temp files', (await readdir(dir)).filter((name) => name.endsWith('.tmp')).length === 0)
 atomicWriteSync(file, 'sync\n')
 check('sync write replaces the file', (await readFile(file, 'utf8')) === 'sync\n')
+await chmod(file, 0o640)
+atomicWriteSync(file, 'sync again\n')
+check('sync write preserves the file mode', ((await stat(file)).mode & 0o777) === 0o640, String((await stat(file)).mode & 0o777))
 
 summary()

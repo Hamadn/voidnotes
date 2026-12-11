@@ -30,5 +30,24 @@ check('removal drops a path', index.size === 1 && !index.matching(['beta']).has(
 index.clear()
 check('clear empties the index', index.size === 0)
 
+// Fallback titles (first heading, then filename) and fenced code are searchable.
+await writeFile(join(root, 'c.md'), '```js\nconst zxqvbn = 1\n```\n\n# Waffle heading\n\nPlain prose.\n')
+await writeFile(join(root, 'waffle.md'), 'No title, no heading, just prose.\n')
+await index.update(join(root, 'c.md'), 'c.md')
+await index.update(join(root, 'waffle.md'), 'waffle.md')
+check('fenced code is searchable', index.matching(['zxqvbn']).has('c.md'))
+check('first-heading fallback title is searchable', index.matching(['waffle', 'heading']).has('c.md'))
+check('filename fallback title is searchable', index.matching(['waffle']).has('waffle.md'))
+
+// An update landing while a rebuild scan is in flight must not be overwritten
+// by the (older) scanned text.
+await writeFile(join(root, 'd.md'), '---\ntitle: Delta\n---\n\nOriginal hummingbird.\n')
+await index.update(join(root, 'd.md'), 'd.md')
+const rebuilding = index.rebuild(root)
+await writeFile(join(root, 'd.md'), '---\ntitle: Delta\n---\n\nEdited during rebuild: quasar.\n')
+await index.update(join(root, 'd.md'), 'd.md')
+await rebuilding
+check('rebuild does not clobber an in-flight update', index.matching(['quasar']).has('d.md') && !index.matching(['hummingbird']).has('d.md'))
+
 await rm(root, { recursive: true, force: true })
 summary()

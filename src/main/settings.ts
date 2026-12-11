@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, renameSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { atomicWriteSync, isNotFound } from './fs'
 import { SettingsPatch } from '../shared/schemas'
@@ -74,11 +74,24 @@ export function loadSettings(file: string): Settings {
 	try {
 		parsed = JSON.parse(readFileSync(file, 'utf8'))
 	} catch (err) {
-		if (!isNotFound(err)) console.error('[settings] cannot read', file, err)
+		if (!isNotFound(err)) {
+			console.error('[settings] cannot read', file, err)
+			// Quarantine a corrupt file instead of letting the next save overwrite it with {}.
+			try {
+				renameSync(file, `${file}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`)
+			} catch (qerr) {
+				console.error('[settings] cannot quarantine corrupt settings', file, qerr)
+			}
+		}
 		return {}
 	}
 	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
 		console.error(`[settings] expected an object in ${file}`)
+		try {
+			renameSync(file, `${file}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`)
+		} catch {
+			// best effort — returning {} either way
+		}
 		return {}
 	}
 	const source = parsed as Record<string, unknown>
@@ -104,7 +117,10 @@ export function loadSettings(file: string): Settings {
 	let migrated = out
 	while (version < SETTINGS_SCHEMA_VERSION) {
 		const step = MIGRATIONS[version]
-		if (!step) break
+		if (!step) {
+			console.error(`[settings] no migration from schemaVersion ${version} in ${file}`)
+			break
+		}
 		migrated = step(migrated)
 		version += 1
 	}
@@ -117,9 +133,21 @@ export function loadSettings(file: string): Settings {
 			console.error('[settings] cannot write migrated settings', file, err)
 		}
 	}
-	return codec.decrypt
-		? withSecrets(migrated as Settings, codec.decrypt)
-		: (migrated as Settings)
+	if (!codec.decrypt) return migrated as Settings
+	try {
+		return withSecrets(migrated as Settings, codec.decrypt)
+	} catch (err) {
+		// Keychain/blob mismatch must not crash startup: drop the password,
+		// keep every other setting, and let the user re-enter credentials.
+		console.error('[settings] cannot decrypt stored password; treating it as unset', err)
+		const cleared = { ...(migrated as Settings) }
+		if (cleared.localServer) {
+			const rest = { ...cleared.localServer }
+			delete rest.password
+			cleared.localServer = rest
+		}
+		return cleared
+	}
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

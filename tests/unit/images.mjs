@@ -17,7 +17,7 @@ check('unknown mime is rejected', extensionFor('application/pdf') === null)
 check('extension maps back to mime', mimeForExtension('photo.jpeg') === 'image/jpeg' && mimeForExtension('note.txt') === null)
 const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])
 const name = hashName(bytes, 'png')
-check('hash name is stable', name === hashName(bytes, 'png') && /^[0-9a-f]{12}\.png$/.test(name))
+check('hash name is stable', name === hashName(bytes, 'png') && /^[0-9a-f]{16}\.png$/.test(name))
 check('different bytes get a different name', hashName(new Uint8Array([1, 2, 3]), 'png') !== name)
 
 section('relative links')

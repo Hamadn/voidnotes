@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { rejectSymlinks } from './fs'
@@ -33,9 +32,12 @@ export function mimeForExtension(path: string): string | null {
 
 /** Content-addressed name: identical bytes always get the same file. */
 export function hashName(bytes: Uint8Array, extension: string): string {
-	const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12)
+	const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16)
 	return `${hash}.${extension}`
 }
+
+/** Cap on image uploads; a paste cannot exhaust vault disk in one call. */
+export const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 
 /** Markdown image URL, relative to the note so nested notebooks work. */
 export function relativeUrl(notePath: string, assetPath: string): string {
@@ -89,16 +91,29 @@ export class ImageStore {
 	}
 
 	async save(notePath: string, bytes: Uint8Array, mime: string): Promise<SavedImage> {
+		if (bytes.length > MAX_IMAGE_BYTES) {
+			throw new Error(`image is too large (${bytes.length} bytes; max ${MAX_IMAGE_BYTES})`)
+		}
 		const note = this.safe(notePath)
 		const extension = extensionFor(mime)
 		if (!extension) throw new Error(`unsupported image type: ${mime || 'unknown'}`)
 		const relPath = `assets/${hashName(bytes, extension)}`
 		const abs = join(this.root, relPath)
-		const existed = existsSync(abs)
-		if (!existed) {
-			await mkdir(dirname(abs), { recursive: true })
-			await writeFile(abs, bytes)
+		await mkdir(dirname(abs), { recursive: true })
+		try {
+			// Exclusive create: a racing identical save never truncates.
+			await writeFile(abs, bytes, { flag: 'wx' })
+			return { relPath, url: relativeUrl(note, relPath), reused: false }
+		} catch (err) {
+			const code = err instanceof Error && 'code' in err ? (err as NodeJS.ErrnoException).code : undefined
+			if (code !== 'EEXIST') throw err
+			// A racing save (or an earlier upload) already has this content… unless
+			// the name collided with different bytes; sizes differ then in practice.
+			const existing = await readFile(abs)
+			if (existing.length !== bytes.length) {
+				throw new Error(`image hash collision with different content: ${relPath}`)
+			}
+			return { relPath, url: relativeUrl(note, relPath), reused: true }
 		}
-		return { relPath, url: relativeUrl(note, relPath), reused: existed }
 	}
 }

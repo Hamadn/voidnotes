@@ -2,13 +2,15 @@ import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { watch, type FSWatcher } from 'chokidar'
 import matter from 'gray-matter'
-import { atomicWrite, isNotFound, rejectSymlinks } from './fs'
+import { atomicWrite, isNotFound, quarantineCorrupt, rejectSymlinks } from './fs'
 import { SearchIndex } from './search-index'
 import {
 	applyFrontmatter,
-	byUpdatedDesc,
 	buildNoteMeta,
 	bodyHashOf,
+	byUpdatedDesc,
+	claimUniquePath,
+	decodeNote,
 	ensureNoteId,
 	newNoteId,
 	noteIdForPath,
@@ -17,14 +19,22 @@ import {
 	scanNotebooks,
 	scanVault,
 	slugifyFilename,
-	uniquePath,
 	uniqueWrite,
-	withNoteId
+	withNoteId,
+	type MetaCacheEntry
 } from './notes'
 import type { ChangeRecord, NoteMeta, NoteWriteResult } from '../shared/types'
 
 const SELF_WRITE_WINDOW_MS = 2000
 const CHANGE_DEBOUNCE_MS = 150
+
+/** True when `since` predates the retained window (oldest seq still kept). */
+export function feedGap(since: number, oldestSeq: number): boolean {
+	return since < oldestSeq - 1
+}
+
+/** This app's atomic-write temp name: `.note.md.<uuid>.tmp`. */
+const TEMP_FILE = /^\..+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i
 
 /** CodeMirror edits with LF; an untouched CRLF note must still count as unchanged. */
 function sameBody(a: string, b: string): boolean {
@@ -51,6 +61,10 @@ export class VaultStore {
 	/** Notes the last scans had to skip (unreadable/unparseable), per surface. */
 	private skippedMain: string[] = []
 	private skippedSide: string[] = []
+	/** Parsed meta keyed by relPath, validated by mtime+size in scanVault. */
+	private metaCache = new Map<string, MetaCacheEntry>()
+	/** Separate queue for .vault/*.json read-modify-write; never nested inside writeQueue. */
+	private metaQueue: Promise<unknown> = Promise.resolve()
 
 	constructor(
 		root: string,
@@ -65,6 +79,16 @@ export class VaultStore {
 
 	get lastSeq(): number {
 		return this.sequence
+	}
+
+	/** Oldest seq still retained in the feed; consumers behind this have a gap. */
+	get oldestSeq(): number {
+		return this.changeLog[0]?.seq ?? this.sequence + 1
+	}
+
+	/** True when `since` predates the retained window and changes were dropped. */
+	changesGap(since = 0): boolean {
+		return feedGap(since, this.oldestSeq)
 	}
 
 	/** Vault-relative paths skipped by the latest scans because they could not be read. */
@@ -100,6 +124,13 @@ export class VaultStore {
 		return run
 	}
 
+	/** Serialize .vault/*.json read-modify-write (tags colours, notebook icons). */
+	private serializeMeta<T>(fn: () => Promise<T>): Promise<T> {
+		const run = this.metaQueue.then(fn, fn)
+		this.metaQueue = run.then(() => undefined, () => undefined)
+		return run
+	}
+
 	private async finish(relPath: string, record = true): Promise<NoteMeta> {
 		const meta = await this.metaFor(relPath)
 		if (record) this.recordChange(meta)
@@ -110,6 +141,8 @@ export class VaultStore {
 	open(): Promise<void> {
 		this.sequence = 0
 		this.changeLog = []
+		this.metaCache.clear()
+		void this.sweepStaleTemps().catch((err: unknown) => console.error('[vault] temp sweep failed', err))
 		const ready = this.rebuildIndex().catch((err: unknown) => console.error('[vault] index rebuild failed', err))
 		this.watcher = watch(this.root, {
 			ignoreInitial: true,
@@ -122,13 +155,15 @@ export class VaultStore {
 				)
 			}
 		})
-		this.watcher.on('all', (_event, absPath) => {
+		this.watcher.on('all', (event, absPath) => {
 			if (!this.watcher || this.isSelfWrite(absPath)) return
 			const rel = this.rel(absPath)
+			this.metaCache.delete(rel)
 			// Templates are listed but deliberately not part of full-text search.
 			if (!rel.startsWith('.vault/templates/')) {
 				void this.reindexPath(rel).catch((err: unknown) => console.error('[vault] reindex failed', err))
 			}
+			void this.recordExternal(rel, event).catch((err: unknown) => console.error('[vault] record external failed', err))
 			this.scheduleChange()
 		})
 		return ready
@@ -139,9 +174,13 @@ export class VaultStore {
 			clearTimeout(this.debounce)
 			this.debounce = null
 		}
+		// Let queued writes land before tearing state down under them.
+		await this.writeQueue
+		await this.metaQueue
 		const watcher = this.watcher
 		this.watcher = null
 		this.selfWrites.clear()
+		this.metaCache.clear()
 		this.index.clear()
 		await watcher?.close()
 	}
@@ -150,7 +189,7 @@ export class VaultStore {
 
 	async list(): Promise<NoteMeta[]> {
 		const skipped: string[] = []
-		const notes = await scanVault(this.root, (rel) => skipped.push(rel))
+		const notes = await scanVault(this.root, (rel) => skipped.push(rel), this.metaCache)
 		this.skippedMain = skipped
 		return notes
 	}
@@ -180,24 +219,52 @@ export class VaultStore {
 
 	/** Tag colors and notebook icons live in small JSON files under `.vault/`. */
 	async readMeta(kind: 'tags' | 'notebooks'): Promise<Record<string, string>> {
+		return this.readMetaUnlocked(kind)
+	}
+
+	private async readMetaUnlocked(kind: 'tags' | 'notebooks'): Promise<Record<string, string>> {
+		const file = join(this.root, '.vault', `${kind}.json`)
 		try {
-			const parsed: unknown = JSON.parse(await readFile(join(this.root, '.vault', `${kind}.json`), 'utf8'))
-			if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
+			const parsed: unknown = JSON.parse(await readFile(file, 'utf8'))
+			if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('meta file is not an object')
 			return Object.fromEntries(
 				Object.entries(parsed).filter(([, value]) => typeof value === 'string')
 			) as Record<string, string>
 		} catch (err) {
-			if (!isNotFound(err)) console.error(`[vault] cannot read .vault/${kind}.json`, err)
+			if (isNotFound(err)) return {}
+			console.error(`[vault] cannot read .vault/${kind}.json`, err)
+			// Quarantine instead of letting the next write overwrite the only copy with {}.
+			await quarantineCorrupt(file, 'corrupt').catch((qerr: unknown) =>
+				console.error(`[vault] cannot quarantine .vault/${kind}.json`, qerr)
+			)
 			return {}
 		}
 	}
 
-	async writeMeta(kind: 'tags' | 'notebooks', values: Record<string, string>): Promise<void> {
+	private async writeMetaUnlocked(kind: 'tags' | 'notebooks', values: Record<string, string>): Promise<void> {
 		const dir = join(this.root, '.vault')
 		await mkdir(dir, { recursive: true })
 		const file = join(dir, `${kind}.json`)
 		this.markSelfWrite(file)
 		await atomicWrite(file, JSON.stringify(values, null, '\t') + '\n', 'utf8')
+	}
+
+	async writeMeta(kind: 'tags' | 'notebooks', values: Record<string, string>): Promise<void> {
+		await this.serializeMeta(() => this.writeMetaUnlocked(kind, values))
+		this.recordChange(`.vault/${kind}.json`, kind === 'tags' ? 'tags' : 'notebook')
+	}
+
+	/** Serialized read-modify-write for meta maps; `fn` mutates and may return a value. */
+	private async mutateMeta<T>(
+		kind: 'tags' | 'notebooks',
+		fn: (values: Record<string, string>) => T
+	): Promise<T> {
+		return this.serializeMeta(async () => {
+			const values = await this.readMetaUnlocked(kind)
+			const result = fn(values)
+			await this.writeMetaUnlocked(kind, values)
+			return result
+		})
 	}
 
 	/** Full-text search over title + body; every term must be present. */
@@ -383,20 +450,44 @@ export class VaultStore {
 		if (stem === basename(from).replace(/\.md$/i, '')) {
 			return this.updateFrontmatterUnlocked(relPath, { title })
 		}
-		const to = await uniquePath(dir, stem)
+		// Persist a legacy note's id BEFORE the rename, derived from the old
+		// path, so its identity survives the filename change (as move does).
+		const raw = await readFile(from, 'utf8')
+		const withId = withNoteId(raw, relPath)
+		if (withId !== raw) {
+			this.markSelfWrite(from)
+			await atomicWrite(from, withId, 'utf8')
+		}
+		const to = await claimUniquePath(dir, stem, (candidate) => this.markSelfWrite(candidate))
 		const next = this.rel(to)
-		this.markSelfWrite(from)
-		this.markSelfWrite(to)
-		await rename(from, to)
-		const merged = withNoteId(applyFrontmatter(await readFile(to, 'utf8'), { title }), next)
-		await atomicWrite(to, merged, 'utf8')
+		try {
+			this.markSelfWrite(from)
+			this.markSelfWrite(to)
+			await rename(from, to)
+		} catch (err) {
+			await rm(to, { force: true }).catch(() => {})
+			throw err
+		}
+		try {
+			const merged = applyFrontmatter(await readFile(to, 'utf8'), { title })
+			await atomicWrite(to, merged, 'utf8')
+		} catch (err) {
+			// The file moved but the title update failed; surface it — the note
+			// is findable at its new path and a retry via rename fixes the title.
+			console.error(`[vault] renamed ${relPath} but title update failed`, err)
+		}
 		this.index.remove(relPath)
+		this.metaCache.delete(relPath)
 		await this.reindexPath(next)
 		return this.finish(next)
 	}
 
 	/** Copy a note beside itself with a distinct title and filename. */
 	async duplicate(relPath: string): Promise<NoteMeta> {
+		return this.serializeWrite(() => this.duplicateUnlocked(relPath))
+	}
+
+	private async duplicateUnlocked(relPath: string): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
 		const meta = await this.metaFor(relPath)
 		const parsed = parseNote(await readFile(abs, 'utf8'))
@@ -422,20 +513,37 @@ export class VaultStore {
 		await mkdir(trashDir, { recursive: true })
 		const fromNotebook = dirname(relPath) === '.' ? '' : dirname(relPath)
 		const stem = basename(abs).replace(/\.md$/i, '')
-		const dest = await uniquePath(trashDir, stem)
-		const raw = await readFile(abs, 'utf8')
-		const marked = withNoteId(applyFrontmatter(raw, { trashed_from: fromNotebook }), relPath)
-		this.markSelfWrite(abs)
-		this.markSelfWrite(dest)
-		await atomicWrite(abs, marked, 'utf8')
+		const dest = await claimUniquePath(trashDir, stem, (candidate) => this.markSelfWrite(candidate))
+		let markedWritten = false
 		try {
-			await rename(abs, dest)
+			const raw = await readFile(abs, 'utf8')
+			const marked = withNoteId(applyFrontmatter(raw, { trashed_from: fromNotebook }), relPath)
+			this.markSelfWrite(abs)
+			this.markSelfWrite(dest)
+			await atomicWrite(abs, marked, 'utf8')
+			markedWritten = true
+			try {
+				await rename(abs, dest)
+			} catch (err) {
+				// Without rollback the note stays put but claims to be trashed.
+				await atomicWrite(abs, raw, 'utf8').catch(() => {})
+				throw err
+			}
 		} catch (err) {
-			// Without rollback the note stays put but claims to be trashed.
-			await atomicWrite(abs, raw, 'utf8')
+			await rm(dest, { force: true }).catch(() => {})
+			if (markedWritten) {
+				// Best effort: leave the note unmarked if we can; never mask the original error.
+				try {
+					const current = await readFile(abs, 'utf8')
+					await atomicWrite(abs, withNoteId(applyFrontmatter(current, { trashed_from: undefined }), relPath), 'utf8')
+				} catch {
+					// best effort only — the original error is what matters
+				}
+			}
 			throw err
 		}
 		this.index.remove(relPath)
+		this.metaCache.delete(relPath)
 		const trashedPath = this.rel(dest)
 		await this.reindexPath(trashedPath)
 		this.recordChange(await this.metaFor(trashedPath), 'trash')
@@ -460,19 +568,27 @@ export class VaultStore {
 		// Reuse the same containment check as every other path.
 		const dir = originalRel ? this.abs(originalRel) : this.root
 		await mkdir(dir, { recursive: true })
-		const to = await uniquePath(dir, basename(abs).replace(/\.md$/i, ''))
-		const cleared = withNoteId(applyFrontmatter(raw, { trashed_from: undefined }), relPath)
-		this.markSelfWrite(abs)
-		this.markSelfWrite(to)
-		await atomicWrite(abs, cleared, 'utf8')
+		const to = await claimUniquePath(dir, basename(abs).replace(/\.md$/i, ''), (candidate) =>
+			this.markSelfWrite(candidate)
+		)
 		try {
-			await rename(abs, to)
+			const cleared = withNoteId(applyFrontmatter(raw, { trashed_from: undefined }), relPath)
+			this.markSelfWrite(abs)
+			this.markSelfWrite(to)
+			await atomicWrite(abs, cleared, 'utf8')
+			try {
+				await rename(abs, to)
+			} catch (err) {
+				// Restore the marker so a later retry still knows the original folder.
+				await atomicWrite(abs, raw, 'utf8').catch(() => {})
+				throw err
+			}
 		} catch (err) {
-			// Restore the marker so a later retry still knows the original folder.
-			await atomicWrite(abs, raw, 'utf8')
+			await rm(to, { force: true }).catch(() => {})
 			throw err
 		}
 		this.index.remove(relPath)
+		this.metaCache.delete(relPath)
 		const next = this.rel(to)
 		await this.reindexPath(next)
 		return this.finish(next)
@@ -480,16 +596,25 @@ export class VaultStore {
 
 	/** Permanently delete one note from `.trash/`. */
 	async deletePermanently(relPath: string): Promise<void> {
+		return this.serializeWrite(() => this.deletePermanentlyUnlocked(relPath))
+	}
+
+	private async deletePermanentlyUnlocked(relPath: string): Promise<void> {
 		if (!relPath.startsWith('.trash/')) throw new Error('only trashed notes can be deleted permanently')
 		const abs = this.abs(relPath)
 		this.markSelfWrite(abs)
 		await rm(abs)
 		this.index.remove(relPath)
+		this.metaCache.delete(relPath)
 		this.recordChange(relPath, 'trash', true)
 	}
 
 	/** Delete every note in `.trash/` — not just hide them. */
 	async emptyTrash(): Promise<number> {
+		return this.serializeWrite(() => this.emptyTrashUnlocked())
+	}
+
+	private async emptyTrashUnlocked(): Promise<number> {
 		let entries
 		try {
 			entries = await readdir(join(this.root, '.trash'), { withFileTypes: true })
@@ -502,6 +627,7 @@ export class VaultStore {
 			if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.md')) continue
 			const path = `.trash/${entry.name}`
 			this.index.remove(path)
+			this.metaCache.delete(path)
 			await rm(join(this.root, '.trash', entry.name))
 			this.recordChange(path, 'trash', true)
 			count++
@@ -519,19 +645,28 @@ export class VaultStore {
 		if (notebookRel && notebookRel.split('/').some((part) => part === '' || part === '..' || part.startsWith('.'))) {
 			throw new Error(`invalid notebook: ${notebook}`)
 		}
+		const currentNotebook = dirname(relPath.replace(/\\/g, '/')) === '.' ? '' : dirname(relPath.replace(/\\/g, '/'))
+		if (currentNotebook === notebookRel) return this.metaFor(relPath)
 		const dir = notebookRel ? this.abs(notebookRel) : this.root
 		await mkdir(dir, { recursive: true })
 		const from = this.abs(relPath)
-		const to = await uniquePath(dir, basename(from).replace(/\.md$/i, ''))
-		if (from === to) return this.metaFor(relPath)
-		// Persist an id before moving so an older note's identity survives the
-		// filename change instead of being re-derived from the new path.
-		const raw = await readFile(from, 'utf8')
-		this.markSelfWrite(from)
-		await atomicWrite(from, withNoteId(raw, relPath), 'utf8')
-		this.markSelfWrite(to)
-		await rename(from, to)
+		const to = await claimUniquePath(dir, basename(from).replace(/\.md$/i, ''), (candidate) =>
+			this.markSelfWrite(candidate)
+		)
+		try {
+			// Persist an id before moving so an older note's identity survives the
+			// filename change instead of being re-derived from the new path.
+			const raw = await readFile(from, 'utf8')
+			this.markSelfWrite(from)
+			await atomicWrite(from, withNoteId(raw, relPath), 'utf8')
+			this.markSelfWrite(to)
+			await rename(from, to)
+		} catch (err) {
+			await rm(to, { force: true }).catch(() => {})
+			throw err
+		}
 		this.index.remove(relPath)
+		this.metaCache.delete(relPath)
 		const next = this.rel(to)
 		await this.reindexPath(next)
 		return this.finish(next)
@@ -592,6 +727,10 @@ export class VaultStore {
 
 	/** Write a plan into another project's `.plans/active/` directory. */
 	async createPlan(projectDir: string, notePath: string): Promise<string> {
+		return this.serializeWrite(() => this.createPlanUnlocked(projectDir, notePath))
+	}
+
+	private async createPlanUnlocked(projectDir: string, notePath: string): Promise<string> {
 		const root = resolve(projectDir)
 		if (!(await stat(root)).isDirectory()) throw new Error(`not a directory: ${projectDir}`)
 		const raw = await readFile(this.abs(notePath), 'utf8')
@@ -601,7 +740,7 @@ export class VaultStore {
 		const dir = join(root, '.plans', 'active')
 		await mkdir(dir, { recursive: true })
 		const slug = meta.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plan'
-		const file = await uniquePath(dir, `${new Date().toISOString().slice(0, 10)}-${slug}`)
+		const file = await claimUniquePath(dir, `${new Date().toISOString().slice(0, 10)}-${slug}`)
 		const frontmatter = {
 			title: meta.title,
 			created: new Date().toISOString().slice(0, 10),
@@ -609,7 +748,12 @@ export class VaultStore {
 			status: 'active',
 			tags: meta.tags
 		}
-		await atomicWrite(file, matter.stringify(parsed.content, frontmatter), 'utf8')
+		try {
+			await atomicWrite(file, matter.stringify(parsed.content, frontmatter), 'utf8')
+		} catch (err) {
+			await rm(file, { force: true }).catch(() => {})
+			throw err
+		}
 		return file
 	}
 
@@ -633,6 +777,10 @@ export class VaultStore {
 
 	/** Rename or nest a notebook, keeping its icon setting and all its notes. */
 	async renameNotebook(notebook: string, to: string): Promise<string> {
+		return this.serializeWrite(() => this.renameNotebookUnlocked(notebook, to))
+	}
+
+	private async renameNotebookUnlocked(notebook: string, to: string): Promise<string> {
 		const fromRel = this.notebookRel(notebook)
 		const toRel = this.notebookRel(to)
 		const from = this.abs(fromRel)
@@ -650,23 +798,38 @@ export class VaultStore {
 		const affected = (await this.list()).filter(
 			(note) => note.notebook === fromRel || note.notebook.startsWith(`${fromRel}/`)
 		)
+		// Persist legacy ids under their current paths first, so the folder
+		// rename does not silently mint new path-derived identities.
+		for (const note of affected) await this.persistNoteId(note.path)
 		await rename(from, toDir)
 		// Move index entries explicitly; don't rely on watcher events to
 		// retire the old paths.
 		for (const note of affected) {
 			const next = `${toRel}${note.path.slice(fromRel.length)}`
 			this.index.remove(note.path)
+			this.metaCache.delete(note.path)
 			await this.reindexPath(next)
 		}
-		const icons = await this.readMeta('notebooks')
-		const icon = icons[fromRel]
-		if (icon !== undefined) {
-			delete icons[fromRel]
-			icons[toRel] = icon
-			await this.writeMeta('notebooks', icons)
-		}
+		await this.mutateMeta('notebooks', (icons) => {
+			const icon = icons[fromRel]
+			if (icon !== undefined) {
+				delete icons[fromRel]
+				icons[toRel] = icon
+			}
+		})
 		this.recordChange(toRel, 'notebook')
 		return toRel
+	}
+
+	/** Persist a note's path-derived id in its frontmatter if it has none yet. */
+	private async persistNoteId(relPath: string): Promise<void> {
+		const abs = this.abs(relPath)
+		const raw = await readFile(abs, 'utf8')
+		const persisted = withNoteId(raw, relPath)
+		if (persisted === raw) return
+		this.markSelfWrite(abs)
+		await atomicWrite(abs, persisted, 'utf8')
+		this.metaCache.delete(relPath)
 	}
 
 	/** Delete a notebook: its notes (including descendants) go to trash first. */
@@ -675,13 +838,26 @@ export class VaultStore {
 		const affected = (await this.list()).filter(
 			(note) => note.notebook === rel || note.notebook.startsWith(`${rel}/`)
 		)
-		for (const note of affected) await this.trash(note.path)
-		await rm(this.abs(rel), { recursive: true, force: true })
-		const icons = await this.readMeta('notebooks')
-		if (icons[rel] !== undefined) {
-			delete icons[rel]
-			await this.writeMeta('notebooks', icons)
+		const failed: string[] = []
+		let trashed = 0
+		for (const note of affected) {
+			try {
+				await this.trash(note.path)
+				trashed++
+			} catch (err) {
+				console.error(`[vault] cannot trash ${note.path} while deleting notebook ${rel}`, err)
+				failed.push(note.path)
+			}
 		}
+		if (failed.length > 0) {
+			throw new Error(
+				`deleteNotebook partially failed: trashed ${trashed}, failed ${failed.length} (${failed.join(', ')})`
+			)
+		}
+		await rm(this.abs(rel), { recursive: true, force: true })
+		await this.mutateMeta('notebooks', (icons) => {
+			delete icons[rel]
+		})
 		this.recordChange(rel, 'notebook', true)
 		return affected.length
 	}
@@ -692,18 +868,19 @@ export class VaultStore {
 
 	/** Tags have no entity file; a color entry makes one visible to the API. */
 	async createTag(name: string, color = 'default'): Promise<{ name: string; color: string }> {
-		const colors = await this.readMeta('tags')
-		const chosen = colors[name] ?? color
-		colors[name] = chosen
-		await this.writeMeta('tags', colors)
+		const chosen = await this.mutateMeta('tags', (colors) => {
+			const value = colors[name] ?? color
+			colors[name] = value
+			return value
+		})
 		this.recordChange('.vault/tags.json', 'tags')
 		return { name, color: chosen }
 	}
 
 	async setTagColor(name: string, color: string): Promise<void> {
-		const colors = await this.readMeta('tags')
-		colors[name] = color
-		await this.writeMeta('tags', colors)
+		await this.mutateMeta('tags', (colors) => {
+			colors[name] = color
+		})
 		this.recordChange('.vault/tags.json', 'tags')
 	}
 
@@ -711,19 +888,30 @@ export class VaultStore {
 	async renameTag(from: string, to: string): Promise<number> {
 		if (from === to) return 0
 		let updated = 0
+		const failed: string[] = []
 		for (const note of await this.allNotes()) {
 			if (!note.tags.includes(from)) continue
-			const tags = [...new Set(note.tags.map((tag) => (tag === from ? to : tag)))]
-			await this.updateFrontmatter(note.path, { tags })
-			updated++
+			try {
+				const tags = [...new Set(note.tags.map((tag) => (tag === from ? to : tag)))]
+				await this.updateFrontmatter(note.path, { tags })
+				updated++
+			} catch (err) {
+				console.error(`[vault] cannot rename tag ${from} in ${note.path}`, err)
+				failed.push(note.path)
+			}
 		}
-		const colors = await this.readMeta('tags')
-		const color = colors[from]
-		if (color !== undefined) {
-			delete colors[from]
-			colors[to] = color
-			await this.writeMeta('tags', colors)
+		if (failed.length > 0) {
+			throw new Error(
+				`renameTag partially failed: updated ${updated} note(s), failed ${failed.length} (${failed.join(', ')})`
+			)
 		}
+		await this.mutateMeta('tags', (colors) => {
+			const color = colors[from]
+			if (color !== undefined) {
+				delete colors[from]
+				colors[to] = color
+			}
+		})
 		this.recordChange('.vault/tags.json', 'tags')
 		return updated
 	}
@@ -731,16 +919,25 @@ export class VaultStore {
 	/** Delete a tag, de-associating it from every note that carries it. */
 	async deleteTag(name: string): Promise<number> {
 		let updated = 0
+		const failed: string[] = []
 		for (const note of await this.allNotes()) {
 			if (!note.tags.includes(name)) continue
-			await this.updateFrontmatter(note.path, { tags: note.tags.filter((tag) => tag !== name) })
-			updated++
+			try {
+				await this.updateFrontmatter(note.path, { tags: note.tags.filter((tag) => tag !== name) })
+				updated++
+			} catch (err) {
+				console.error(`[vault] cannot delete tag ${name} in ${note.path}`, err)
+				failed.push(note.path)
+			}
 		}
-		const colors = await this.readMeta('tags')
-		if (colors[name] !== undefined) {
+		if (failed.length > 0) {
+			throw new Error(
+				`deleteTag partially failed: updated ${updated} note(s), failed ${failed.length} (${failed.join(', ')})`
+			)
+		}
+		await this.mutateMeta('tags', (colors) => {
 			delete colors[name]
-			await this.writeMeta('tags', colors)
-		}
+		})
 		this.recordChange('.vault/tags.json', 'tags')
 		return updated
 	}
@@ -768,8 +965,10 @@ export class VaultStore {
 
 	private async metaFor(relPath: string): Promise<NoteMeta> {
 		const abs = this.abs(relPath)
-		const [raw, st] = await Promise.all([readFile(abs, 'utf8'), stat(abs)])
-		return buildNoteMeta(relPath, raw, st.birthtime, st.mtime)
+		const [bytes, st] = await Promise.all([readFile(abs), stat(abs)])
+		const meta = buildNoteMeta(relPath, decodeNote(bytes), st.birthtime, st.mtime)
+		this.metaCache.set(relPath, { mtimeMs: st.mtimeMs, size: st.size, meta })
+		return meta
 	}
 
 	private async rebuildIndex(): Promise<void> {
@@ -819,5 +1018,48 @@ export class VaultStore {
 			this.debounce = null
 			this.onExternalChange()
 		}, CHANGE_DEBOUNCE_MS)
+	}
+
+	/** Record watcher-detected external edits in the change feed (in-app ops record themselves). */
+	private async recordExternal(rel: string, event: string): Promise<void> {
+		if (rel === '.vault/tags.json' || rel === '.vault/notebooks.json') {
+			this.recordChange(rel, rel.endsWith('tags.json') ? 'tags' : 'notebook')
+			return
+		}
+		// Directory events are not feed entries: in-app ops already record
+		// the notes they create/delete, and per-file events cover external ones.
+		if (!rel.toLowerCase().endsWith('.md') || rel.startsWith('.vault/')) return
+		if (event === 'unlink') {
+			this.recordChange(rel, 'note', true)
+			return
+		}
+		if (event !== 'add' && event !== 'change') return
+		try {
+			this.recordChange(await this.metaFor(rel))
+		} catch (err) {
+			// Deleted between event and read, or unparseable — list() reports corrupt notes.
+			if (!isNotFound(err)) console.error(`[vault] cannot record external change ${rel}`, err)
+		}
+	}
+
+	/** Delete leftover atomic-write temp files from a previous crashed run. */
+	private async sweepStaleTemps(): Promise<void> {
+		const walk = async (rel: string): Promise<void> => {
+			let entries
+			try {
+				entries = await readdir(rel ? join(this.root, rel) : this.root, { withFileTypes: true })
+			} catch {
+				return
+			}
+			for (const entry of entries) {
+				const child = rel ? `${rel}/${entry.name}` : entry.name
+				if (entry.isDirectory()) {
+					if (entry.name !== '.git') await walk(child)
+				} else if (entry.isFile() && TEMP_FILE.test(entry.name)) {
+					await rm(join(this.root, child), { force: true }).catch(() => {})
+				}
+			}
+		}
+		await walk('')
 	}
 }

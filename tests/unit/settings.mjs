@@ -1,5 +1,5 @@
 // Settings file is private: it can hold the local server password.
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
@@ -90,6 +90,23 @@ try {
 check('requireEncryption fails closed without a codec', failClosed)
 configureSettingsCodec({ encrypt: (v) => `enc:${v}`, decrypt: (v) => v })
 check('requireEncryption passes with a codec', (() => { try { assertSecretStorage({ localServer: { requireEncryption: true } }); return true } catch { return false } })())
+configureSettingsCodec({})
+
+console.log('\ncorrupt files and decrypt failures:')
+await writeFile(file, '{not json')
+check('a corrupt settings file falls back to defaults', Object.keys(loadSettings(file)).length === 0)
+const quarantined = (await readdir(dir)).filter((name) => name.startsWith('settings.json.corrupt-'))
+let quarantinedContent = ''
+for (const name of quarantined) quarantinedContent += await readFile(join(dir, name), 'utf8')
+check('a corrupt settings file is quarantined, not overwritten', quarantined.length >= 1 && quarantinedContent.includes('{not json'))
+
+configureSettingsCodec({
+	encrypt: (value) => `enc:${value}`,
+	decrypt: () => { throw new Error('keychain unavailable') }
+})
+await writeFile(file, JSON.stringify({ viewMode: 'split', localServer: { username: 'tester', password: 'enc:xyz' } }))
+const survived = loadSettings(file)
+check('a decrypt failure keeps other settings and drops the password', survived.viewMode === 'split' && survived.localServer?.username === 'tester' && survived.localServer?.password === undefined, JSON.stringify(survived))
 configureSettingsCodec({})
 
 await rm(dir, { recursive: true, force: true })

@@ -11,11 +11,20 @@ check('unknown keys are rejected', !SettingsPatch.safeParse({ vaultPath: '/x', e
 check('bad enum is rejected', !SettingsPatch.safeParse({ appearance: 'neon' }).success)
 check('non-loopback bind is rejected', !SettingsPatch.safeParse({ localServer: { bind: '0.0.0.0' } }).success)
 
-const { VIEW_MODES, SORT_ORDERS } = await loadModule('types', 'src/shared/types.ts')
+const { VIEW_MODES, SORT_ORDERS, DEFAULT_EDITOR_PREFERENCES } = await loadModule('types', 'src/shared/types.ts')
 check('view modes and sort orders come from one list',
 	VIEW_MODES.every((mode) => SettingsPatch.safeParse({ viewMode: mode }).success) &&
 	SORT_ORDERS.every((order) => SettingsPatch.safeParse({ sort: order }).success) &&
 	!SettingsPatch.safeParse({ viewMode: 'quad' }).success)
+
+// Adding a default preference without adding it to the schema would silently
+// drop it on the next save — this fails the moment the two lists drift.
+const canonical = (value) =>
+	JSON.stringify(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+const patchedEditor = SettingsPatch.parse({ editor: DEFAULT_EDITOR_PREFERENCES }).editor
+check('every default editor preference survives the settings schema',
+	canonical(patchedEditor) === canonical(DEFAULT_EDITOR_PREFERENCES),
+	`dropped: ${Object.keys(DEFAULT_EDITOR_PREFERENCES).filter((key) => !(key in patchedEditor)).join(',') || 'none'}`)
 
 console.log('\nfrontmatter patches:')
 check('valid patch parses', FrontmatterPatch.safeParse({ status: 'active', pinned: true, tags: ['a'] }).success)

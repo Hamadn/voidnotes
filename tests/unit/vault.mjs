@@ -2,13 +2,14 @@
 // trash/restore/empty, templates/plans and the .vault meta files.
 import { mkdir, rm, readFile, writeFile, readdir, chmod } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { join } from 'node:path'
 import { loadModule } from '../helpers/bundle.mjs'
 import { check, summary } from '../helpers/check.mjs'
 import { fixtureDir } from '../helpers/paths.mjs'
 
-const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
+const { VaultStore, feedGap } = await loadModule('vault', 'src/main/vault.ts')
 const { splitNote } = await loadModule('notes', 'src/main/notes.ts')
 
 const root = join(fixtureDir('unit-vault'), 'vault')
@@ -61,6 +62,18 @@ const moved = await store.move(copy.path, 'work/deep')
 check('move relocates across notebooks', moved.path === 'work/deep/Renamed Note-copy.md')
 check('move preserves the note id', moved.id === copy.id)
 
+// A legacy note whose id was never persisted (written outside the app and
+// never edited) must keep its path-derived identity through rename/move —
+// rename used to derive the id from the NEW path after moving the file.
+await writeFile(`${root}/work/legacy.md`, '---\ntitle: Legacy\n---\n\nlegacy body\n')
+const legacyBefore = (await store.list()).find((n) => n.path === 'work/legacy.md')
+const legacyRenamed = await store.rename('work/legacy.md', 'Legacy Renamed')
+check('rename of an untouched legacy note preserves its path-derived id', legacyRenamed.id === legacyBefore?.id, `${legacyBefore?.id} -> ${legacyRenamed.id}`)
+const legacyMoved = await store.move(legacyRenamed.path, 'work/deep')
+check('move of a legacy note preserves its id', legacyMoved.id === legacyBefore?.id)
+const noopMove = await store.move(legacyMoved.path, 'work/deep')
+check('move to its own notebook is a no-op, not a "-2" copy', noopMove.path === legacyMoved.path && !ex(`${root}/work/deep/Legacy Renamed-2.md`))
+
 console.log('\ntrash / restore / empty:')
 await store.trash(renamed.path)
 check('trash records the original notebook', ex(`${root}/.trash/Renamed Note.md`) && (await readFile(`${root}/.trash/Renamed Note.md`, 'utf8')).includes('trashed_from: work'))
@@ -93,12 +106,16 @@ console.log('\nnotebook and tag management:')
 const nb = await store.createNotebook('work/api-book')
 const nbNote = await store.create(nb, 'API note')
 check('notebook creation returns its path', nb === 'work/api-book' && nbNote.path.startsWith(`${nb}/`))
+await writeFile(`${root}/work/api-book/legacy-nb.md`, '---\ntitle: NB Legacy\n---\n\nnb legacy body\n')
+const nbLegacyId = (await store.list()).find((n) => n.path === 'work/api-book/legacy-nb.md')?.id
 const nbMoved = await store.renameNotebook(nb, 'work/api-renamed')
 check('renaming a notebook moves its notes', nbMoved === 'work/api-renamed' && (await store.list()).some((n) => n.path === 'work/api-renamed/API note.md'))
 const nbSearch = await store.search('api note')
 check('search follows a renamed notebook without waiting for the watcher',
 	nbSearch.some((n) => n.path === 'work/api-renamed/API note.md')
 	&& !nbSearch.some((n) => n.path === 'work/api-book/API note.md'))
+check('renaming a notebook preserves legacy note ids', (await store.list()).find((n) => n.path === 'work/api-renamed/legacy-nb.md')?.id === nbLegacyId && nbLegacyId !== undefined)
+await store.trash('work/api-renamed/legacy-nb.md')
 const nbTrashed = await store.deleteNotebook('work/api-renamed')
 check('deleting a notebook trashes its notes', nbTrashed === 1 && (await store.listTrash()).some((n) => n.path.includes('API note')))
 await store.createTag('api-tag', 'teal')
@@ -371,5 +388,27 @@ try {
 	console.error = corruptGuard
 }
 await corruptStore.close()
+
+console.log('\nchange feed gaps:')
+check('no gap while the feed holds every change', !feedGap(0, 1) && !feedGap(5, 6) && !feedGap(0, 0))
+check('a consumer at zero hears about a dropped window', feedGap(0, 51) && feedGap(10, 51))
+check('a consumer inside the window has no gap', !feedGap(50, 51))
+
+console.log('\nstale temp sweep:')
+const sweepRoot = join(fixtureDir('unit-vault'), 'sweep')
+await rm(sweepRoot, { recursive: true, force: true })
+await mkdir(`${sweepRoot}/.obsidian`, { recursive: true })
+await mkdir(`${sweepRoot}/.vault`, { recursive: true })
+const staleTemp = `.note.md.${randomUUID()}.tmp`
+await writeFile(`${sweepRoot}/${staleTemp}`, 'leftover from a crash')
+await writeFile(`${sweepRoot}/.obsidian/workspace.tmp`, 'another app')
+await writeFile(`${sweepRoot}/.vault/.settings.json.tmp`, 'not our naming')
+const sweeper = new VaultStore(sweepRoot, () => {})
+await sweeper.open()
+await sleep(300)
+check('our own stale temp file is removed', !ex(`${sweepRoot}/${staleTemp}`))
+check('other applications\' .tmp files survive',
+	ex(`${sweepRoot}/.obsidian/workspace.tmp`) && ex(`${sweepRoot}/.vault/.settings.json.tmp`))
+await sweeper.close()
 
 summary()

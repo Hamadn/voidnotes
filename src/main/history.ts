@@ -1,9 +1,8 @@
 import { execFile as execFileCallback } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { rejectSymlinks } from './fs'
+import { atomicWrite, rejectSymlinks } from './fs'
 import type { HistoryStatus, Revision } from '../shared/types'
 
 const execFile = promisify(execFileCallback)
@@ -23,6 +22,8 @@ interface Run {
 export class HistoryStore {
 	private root: string
 	private writer: ((relPath: string, raw: string) => Promise<void>) | undefined
+	/** Serialize snapshots so concurrent commits cannot fight over index.lock. */
+	private snapshotQueue: Promise<unknown> = Promise.resolve()
 
 	constructor(root: string, writer?: (relPath: string, raw: string) => Promise<void>) {
 		this.root = resolve(root)
@@ -129,7 +130,8 @@ export class HistoryStore {
 
 	async commits(relPath: string, limit = 30): Promise<Revision[]> {
 		const rel = this.rel(relPath)
-		const result = await this.tryRun(['log', '--follow', `-n`, String(limit), `--format=${FORMAT}`, '--', rel])
+		const clamped = Math.max(1, Math.min(200, Math.floor(limit) || 30))
+		const result = await this.tryRun(['log', '--follow', `-n`, String(clamped), `--format=${FORMAT}`, '--', rel])
 		if (!result.ok) return []
 		return result.stdout
 			.split('\0')
@@ -185,15 +187,34 @@ export class HistoryStore {
 		const content = await this.show(relPath, revision)
 		if (content === null) throw new Error('that version has no content for this note')
 		if (this.writer) await this.writer(relPath, content)
-		else await writeFile(resolve(this.root, this.rel(relPath)), content, 'utf8')
+		else await atomicWrite(resolve(this.root, this.rel(relPath)), content, 'utf8')
 	}
 
 	async snapshot(message?: string): Promise<Revision | null> {
-		// Stage only notes and vault metadata — never secrets or unrelated
-		// files a user happens to keep in the vault folder.
-		const pathspecs = ['*.md']
+		const run = this.snapshotQueue.then(
+			() => this.snapshotUnlocked(message),
+			() => this.snapshotUnlocked(message)
+		)
+		this.snapshotQueue = run.then(() => undefined, () => undefined)
+		return run
+	}
+
+	private async snapshotUnlocked(message?: string): Promise<Revision | null> {
+		// Stage only notes, assets and vault metadata — never secrets or
+		// unrelated files a user happens to keep in the vault folder. Force
+		// (-f) so a user's .gitignore cannot silently skip notes from snapshots.
+		const pathspecs: string[] = ['*.md']
+		if (existsSync(join(this.root, 'assets'))) pathspecs.push('assets')
 		if (existsSync(join(this.root, '.vault'))) pathspecs.push('.vault')
-		await this.run(['add', '-A', '--', ...pathspecs])
+		// Add per-pathspec: an unmatched pathspec (empty vault, no assets yet)
+		// must not abort the whole snapshot.
+		for (const spec of pathspecs) {
+			try {
+				await this.run(['add', '-A', '-f', '--', spec])
+			} catch (err) {
+				if (!String(err).includes('did not match any files')) throw err
+			}
+		}
 		const staged = await this.tryRun(['diff', '--cached', '--quiet'])
 		if (staged.ok) return null // nothing to commit
 		const when = new Date().toISOString().slice(0, 16).replace('T', ' ')

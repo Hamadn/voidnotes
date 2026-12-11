@@ -49,12 +49,19 @@ export class DraftJournal {
 			throw err
 		}
 		const out: DraftInfo[] = []
+		// Drafts are short-lived crash recovery: prune anything older than 30 days.
+		const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000
 		for (const entry of entries) {
 			if (!entry.isFile() || !entry.name.endsWith('.json')) continue
 			try {
 				const record = JSON.parse(await readFile(join(this.dir, entry.name), 'utf8')) as DraftRecord
 				if (typeof record.path !== 'string' || typeof record.body !== 'string' || typeof record.updated !== 'string') continue
 				if (record.vault !== this.currentVault()) continue
+				const updatedMs = Date.parse(record.updated)
+				if (!Number.isNaN(updatedMs) && updatedMs < cutoff) {
+					await rm(join(this.dir, entry.name), { force: true }).catch(() => {})
+					continue
+				}
 				out.push({ path: record.path, updated: record.updated })
 			} catch (err) {
 				console.error('[drafts] skipping unreadable draft', entry.name, err)
@@ -65,7 +72,9 @@ export class DraftJournal {
 
 	async read(path: string): Promise<string> {
 		const record = JSON.parse(await readFile(this.fileFor(path), 'utf8')) as DraftRecord
-		if (typeof record.body !== 'string') throw new Error(`invalid draft for ${path}`)
+		if (typeof record.body !== 'string' || record.path !== path || record.vault !== this.currentVault()) {
+			throw new Error(`invalid draft for ${path}`)
+		}
 		return record.body
 	}
 

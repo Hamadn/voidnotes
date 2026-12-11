@@ -8,7 +8,7 @@ import { check, summary } from '../helpers/check.mjs'
 import { fixtureDir } from '../helpers/paths.mjs'
 
 const { VaultStore } = await loadModule('vault', 'src/main/vault.ts')
-const { etagOf, newNoteId, noteIdForPath, scanFull, scanVault, slugifyFilename, splitNote, uniqueWrite } = await loadModule('notes', 'src/main/notes.ts')
+const { etagOf, newNoteId, noteIdForPath, buildNoteMeta, excerptOf, MAX_NOTE_BYTES, searchableText, scanDirectory, scanFull, scanVault, slugifyFilename, splitNote, uniqueWrite } = await loadModule('notes', 'src/main/notes.ts')
 const { parseCodeBlockInfo } = await loadModule('codeblock', 'src/shared/codeblock.ts')
 const { diffReplace, flipTask } = await loadModule('text', 'src/shared/text.ts')
 
@@ -81,6 +81,27 @@ try {
 	console.error = errors
 	await rm(`${vault}/no-access`, { recursive: true, force: true })
 }
+// ── size cap ─────────────────────────────────────────────────────────────────
+console.log('caps:')
+const capDir = join(fixtureDir('unit-notes'), 'cap')
+await rm(capDir, { recursive: true, force: true })
+await mkdir(capDir, { recursive: true })
+console.error = () => {}
+try {
+	await writeFile(join(capDir, 'big.md'), 'x'.repeat(MAX_NOTE_BYTES + 1))
+	const skipped = []
+	const bigNotes = await scanVault(capDir, (rel) => skipped.push(rel))
+	check('a note over the cap is skipped, not loaded', bigNotes.length === 0 && skipped.join(',') === 'big.md', JSON.stringify(skipped))
+	const wholeDir = await scanDirectory(capDir)
+	check('the same cap applies to a single-directory scan', wholeDir.length === 0)
+} finally {
+	console.error = errors
+}
+await rm(join(capDir, 'big.md'))
+await writeFile(join(capDir, 'edge.md'), 'x'.repeat(MAX_NOTE_BYTES))
+check('a note exactly at the cap still lists', (await scanVault(capDir)).length === 1)
+await rm(capDir, { recursive: true, force: true })
+
 check('legacy notes report a path-derived id', scratch?.id === noteIdForPath('scratch.md') && notes.every((n) => typeof n.id === 'string' && n.id.startsWith('path:')))
 check('etag is a sha256 of the raw file', scratch?.etag === etagOf(await readFile(`${vault}/scratch.md`, 'utf8')))
 check('fresh ids are namespaced and unique', newNoteId().startsWith('note:') && newNoteId() !== newNoteId())
@@ -144,6 +165,9 @@ try {
 check('path traversal rejected', escaped)
 
 check('slugify strips forbidden chars', slugifyFilename('a/b:c*d?"e"<f>|') === 'a-b-c-d-e-f' && slugifyFilename('') === 'untitled')
+check('slugify avoids Windows device names', slugifyFilename('CON') === 'CON_' && slugifyFilename('com1') === 'com1_' && slugifyFilename('aux.txt') === 'aux.txt_' && slugifyFilename('console') === 'console' && slugifyFilename('COM10') === 'COM10')
+const emojiSlug = slugifyFilename('😀'.repeat(70))
+check('slugify slices by code point, never splitting a surrogate pair', [...emojiSlug].length === 60 && !/[\uD800-\uDBFF]$/.test(emojiSlug))
 
 // ── editor data path (step 3) ────────────────────────────────────────────────
 console.log('editor:')
@@ -196,6 +220,32 @@ check('flipTask: checked box flips off', flipTask(tasks, 1) === '- [ ] open\n- [
 check('flipTask: nested checkbox by index', flipTask(tasks, 2)?.endsWith('- [x] nested') === true)
 check('flipTask: out of range is null', flipTask(tasks, 3) === null && flipTask('no tasks here', 0) === null)
 check('flipTask: numbered task list', flipTask('1. [ ] item', 0) === '1. [x] item')
+
+console.log('\nmeta edge cases:')
+const born = new Date('2026-01-02T00:00:00Z')
+const modified = new Date('2026-03-04T00:00:00Z')
+check('title ignores headings inside fenced code',
+	buildNoteMeta('x.md', '```\n# Not a heading\n```\n\n# Real title\n\nbody\n', born, modified).title === 'Real title' &&
+	buildNoteMeta('x.md', '~~~\n# Also not\n~~~\n\n# Tilde real\n', born, modified).title === 'Tilde real')
+check('a fence with an info string inside the block is content, not a close',
+	buildNoteMeta('x.md', '```\n```js\n# Not a title\n```\n\n# Real\n', born, modified).title === 'Real' &&
+	buildNoteMeta('x.md', '~~~\n~~~js\n# Not a title\n~~~\n\n# Real\n', born, modified).title === 'Real')
+check('a shorter fence never closes a longer one',
+	buildNoteMeta('x.md', '````\n```\n# Still code\n````\n\n# Real\n', born, modified).title === 'Real')
+check('CRLF fences are recognised',
+	buildNoteMeta('x.md', '```\r\n# Not a title\r\n```\r\n\r\n# Real\r\n', born, modified).title === 'Real')
+check('excerpt skips a fence opened with an info string',
+	excerptOf('```\n```js\ninside\n```\n\nafter\n') === 'after',
+	excerptOf('```\n```js\ninside\n```\n\nafter\n'))
+check('tags dedupe case-insensitively, keeping first display form',
+	buildNoteMeta('x.md', '---\ntags: [Work, work, WORK, Other]\n---\n\nbody\n', born, modified).tags.join(',') === 'Work,Other')
+check('invalid frontmatter dates fall back to stat times',
+	buildNoteMeta('x.md', "---\ncreated: '2026-13-45'\nupdated: 'someday'\n---\n\nbody\n", born, modified).created === '2026-01-02' &&
+	buildNoteMeta('x.md', "---\ncreated: '2026-02-30'\n---\n\nbody\n", born, modified).created === '2026-01-02')
+check('valid dates are kept, datetimes normalized to the date',
+	buildNoteMeta('x.md', "---\ncreated: '2026-02-28'\nupdated: '2026-02-27T10:00:00Z'\n---\n\nbody\n", born, modified).created === '2026-02-28' &&
+	buildNoteMeta('x.md', "---\nupdated: '2026-02-27T10:00:00Z'\n---\n\nbody\n", born, modified).updated === '2026-02-27')
+check('searchable text keeps fenced code searchable', searchableText('```\nzxqvbn();\n```\n\nprose\n').includes('zxqvbn'))
 
 store.close()
 function exists(p) {

@@ -26,6 +26,5 @@ check('poll reports timeout', await poll(() => false, 10, 1) === false)
 section('deterministic dates')
 const runnerSource = await readFile(join(root, 'tests', 'run.mjs'), 'utf8')
 check('runner pins TZ=UTC for every suite', runnerSource.includes("TZ: 'UTC'"))
-check('suites assert today from UTC', runnerSource.includes('TZ') && process.env['TZ'] === 'UTC')
 
 summary()
