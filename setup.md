@@ -147,10 +147,11 @@ README privacy section). This is about *your* builds reporting to the
   release, associates the last 50 commits, uploads sourcemaps, finalizes)
   **before** `pnpm dist` so the injected debug IDs ship. Needs the Sentry
   CLI (`sentry auth login` or `SENTRY_AUTH_TOKEN`).
-- **CI:** the `dist-linux` job does the same on `main` when the `SENTRY_DSN`
-  and `SENTRY_AUTH_TOKEN` secrets are set, and fails the job if `SENTRY_DSN`
-  is missing on `main`. PR builds without secrets still package, just with
-  no baked DSN and no release steps.
+- **CI:** the `dist-linux` job packages AppImages only on `v*` release tags
+  or manual dispatch. On release tags it fails if `SENTRY_DSN` is missing,
+  and when the `SENTRY_DSN`/`SENTRY_AUTH_TOKEN` secrets are set it bakes in
+  the DSN and runs the release steps above. Manual dispatch without secrets
+  still packages, just with no baked DSN and no release steps.
 - **Check it worked:** trigger an error in dev, then
   `sentry issue list hamad-vg/voidnotes --query "firstSeen:-1h"`.
 
