@@ -19,7 +19,7 @@
 		"mcp": "node mcp/server.mjs",
 		"dev": "electron-vite dev",
 		"build": "electron-vite build",
-		"sentry:sourcemaps": "sentry sourcemap upload 'out/**'",
+		"sentry:release": "sh scripts/sentry-release.sh",
 		"dist": "electron-builder",
 		"start": "electron-vite preview",
 		"typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",

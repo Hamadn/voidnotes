@@ -23,8 +23,12 @@ const logger = createLogger(logFile)
 // it, minidumps stay local and are never uploaded automatically.
 declare const __SENTRY_DSN__: string
 declare const __APP_VERSION__: string
+declare const __APP_COMMIT__: string
 const sentryDsn = process.env['SENTRY_DSN'] ?? __SENTRY_DSN__
 const sentryOptIn = loadSettings(settingsFile).errorReporting === true
+// Distinct per build (version + commit) so Sentry can do suspect-commit and
+// regression detection; scripts/sentry-release.sh creates this exact name.
+const sentryRelease = `voidnotes@${__APP_VERSION__ || app.getVersion()}${__APP_COMMIT__ ? `-${__APP_COMMIT__}` : ''}`
 const sentryTracesSampleRate = app.isPackaged ? 0.1 : 1.0
 const sentryEnabled = sentryOptIn && sentryDsn !== ''
 if (sentryOptIn && !sentryDsn) {
@@ -33,8 +37,7 @@ if (sentryOptIn && !sentryDsn) {
 if (sentryEnabled) {
 	Sentry.init({
 		dsn: sentryDsn,
-		// app.getVersion() falls back to Electron's version in unpackaged dev runs.
-		release: `voidnotes@${__APP_VERSION__ || app.getVersion()}`,
+		release: sentryRelease,
 		environment: app.isPackaged ? 'production' : 'development',
 		tracesSampleRate: sentryTracesSampleRate,
 		// Agent/MCP tracing is metadata-only: future AI prompts would contain

@@ -132,6 +132,28 @@ The local-server password is encrypted with Electron's OS-backed `safeStorage`
 before being written to `settings.json` — if no OS key is available, the app
 logs a warning and falls back to a plaintext file with `0600` permissions.
 
+## Optional: Sentry releases
+
+Error reporting itself is opt-in per user (Preferences → Advanced; see the
+README privacy section). This is about *your* builds reporting to the
+`hamad-vg/voidnotes` Sentry project so AI-made bugs show up there:
+
+- **Dev:** enable “Send error reports to Sentry” in Preferences → Advanced
+  (restart required). Events land with `environment: development`.
+- **Release builds:** set `SENTRY_DSN` in the environment *before*
+  `pnpm build` so it is baked into the bundle, verify with
+  `grep -q "${SENTRY_DSN##*/}" out/main/index.js`, then run
+  `pnpm sentry:release` (creates the `voidnotes@<version>-<short-sha>`
+  release, associates the last 50 commits, uploads sourcemaps, finalizes)
+  **before** `pnpm dist` so the injected debug IDs ship. Needs the Sentry
+  CLI (`sentry auth login` or `SENTRY_AUTH_TOKEN`).
+- **CI:** the `dist-linux` job does the same on `main` when the `SENTRY_DSN`
+  and `SENTRY_AUTH_TOKEN` secrets are set, and fails the job if `SENTRY_DSN`
+  is missing on `main`. PR builds without secrets still package, just with
+  no baked DSN and no release steps.
+- **Check it worked:** trigger an error in dev, then
+  `sentry issue list hamad-vg/voidnotes --query "firstSeen:-1h"`.
+
 ## Project layout
 
 | Path | Contents |

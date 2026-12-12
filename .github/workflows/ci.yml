@@ -50,8 +50,15 @@ jobs:
 
   dist-linux:
     runs-on: ubuntu-latest
+    env:
+      # DSN is baked into the bundle at build time (see electron.vite.config.ts);
+      # the token only authenticates the Sentry CLI release steps below.
+      SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
         with:
@@ -65,8 +72,32 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      - name: Require Sentry DSN on main
+        if: github.ref == 'refs/heads/main' && env.SENTRY_DSN == ''
+        run: |
+          echo "::error::SENTRY_DSN secret is not set; refusing to build a blind release"
+          exit 1
+
       - name: Build production bundle
         run: pnpm build
+
+      - name: Verify Sentry DSN baked into bundle
+        if: env.SENTRY_DSN != ''
+        run: |
+          id=${SENTRY_DSN##*/}
+          grep -q "$id" out/main/index.js
+
+      - name: Install Sentry CLI
+        if: env.SENTRY_DSN != ''
+        run: |
+          curl https://cli.sentry.dev/install -fsS | bash -s -- --no-modify-path
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # Uploads sourcemaps (injecting debug IDs into out/) and creates the
+      # per-commit release; must run before packaging so IDs ship.
+      - name: Sentry release + sourcemaps
+        if: env.SENTRY_DSN != ''
+        run: sh scripts/sentry-release.sh
 
       - name: Package Linux AppImage
         run: pnpm dist --linux AppImage --publish never
