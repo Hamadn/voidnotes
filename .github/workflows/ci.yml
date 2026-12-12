@@ -17,9 +17,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # No version pin here: action-setup reads packageManager (pnpm@12.19.0)
+      # from package.json and errors out if both are specified.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 12
 
       - uses: actions/setup-node@v4
         with:
@@ -65,9 +65,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      # No version pin here: action-setup reads packageManager (pnpm@12.19.0)
+      # from package.json and errors out if both are specified.
       - uses: pnpm/action-setup@v4
-        with:
-          version: 12
 
       - uses: actions/setup-node@v4
         with:
