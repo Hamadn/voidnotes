@@ -6,7 +6,7 @@ import { check, section, summary } from '../helpers/check.mjs'
 const { scrubEventPaths, scrubText } = await loadModule('scrub', 'src/shared/scrub.ts')
 
 section('scrubText')
-check('unix home path', scrubText('ENOENT /home/hamad/notes/a.md failed') === 'ENOENT <path> failed', scrubText('ENOENT /home/hamad/notes/a.md failed'))
+check('unix home path', scrubText('ENOENT /home/user/notes/a.md failed') === 'ENOENT <path> failed', scrubText('ENOENT /home/user/notes/a.md failed'))
 check('quoted note path', scrubText("cannot read 'Bugs/secret note.md'") === "cannot read '<path>'", scrubText("cannot read 'Bugs/secret note.md'"))
 check('relative note path', scrubText('cannot index Work/todo.md') === 'cannot index <path>', scrubText('cannot index Work/todo.md'))
 check('windows path', scrubText('open C:\\Users\\hamad\\a.md') === 'open <path>', scrubText('open C:\\Users\\hamad\\a.md'))
@@ -16,9 +16,9 @@ check('code path in prose', scrubText('see /usr/lib/foo') === 'see /usr/lib/foo'
 
 section('scrubEventPaths')
 const event = {
-	message: { message: 'read /tmp/vn/notes/x.md', params: ['/home/hamad/settings.json'] },
-	exception: { values: [{ value: 'ENOENT: /home/hamad/solo_dev_notes/Bugs/a.md' }] },
-	breadcrumbs: [{ message: 'console [vault] cannot read rel/path.md', data: { file: '/home/hamad/x.json' } }],
+	message: { message: 'read /tmp/vn/notes/x.md', params: ['/home/user/settings.json'] },
+	exception: { values: [{ value: 'ENOENT: /home/user/notes/Bugs/a.md' }] },
+	breadcrumbs: [{ message: 'console [vault] cannot read rel/path.md', data: { file: '/home/user/x.json' } }],
 	extra: { vault: '/Users/hamad/notes' }
 }
 scrubEventPaths(event)

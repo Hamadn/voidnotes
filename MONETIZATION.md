@@ -1,5 +1,9 @@
 # Making money with voidnotes
 
+> **Superseded (2026-12-12):** voidnotes is going open source under the MIT
+> license (see `LICENSE`). The paid-Pro plan below is abandoned and kept only
+> as history; there will be no license gating of features.
+
 Decisions so far: **Linux + Windows first**, stay **local for now** (no repo
 remote, no store account), **polish first, sell in a few months**.
 

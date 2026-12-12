@@ -6,3 +6,7 @@ dist/
 .trash/
 
 tests/tmp/
+
+.env*
+!.env.example
+.sentryclirc
