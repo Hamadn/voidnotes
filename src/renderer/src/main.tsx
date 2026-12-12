@@ -5,6 +5,7 @@ import { ErrorBoundary } from './ErrorBoundary'
 import { defaultDark, rootTokenCss } from './theme'
 import './App.css'
 import * as Sentry from '@sentry/electron/renderer'
+import { scrubEventPaths } from '../../shared/scrub'
 
 // Renderer events are forwarded through main, which owns the DSN and the
 // opt-in. No Session Replay/feedback widget: this app displays private notes.
@@ -15,6 +16,7 @@ if (window.voidnotes.sentryEnabled) {
 		beforeSend(event) {
 			delete event.request
 			delete event.user
+			scrubEventPaths(event)
 			return event
 		}
 	})

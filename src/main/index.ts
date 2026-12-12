@@ -8,6 +8,7 @@ import { allowsPermission } from './permissions'
 import { configureSettingsCodec, loadSettings, saveSettings } from './settings'
 import { createLogger } from './logger'
 import { setMermaidProvider } from '../shared/mermaid'
+import { scrubEventPaths } from '../shared/scrub'
 import { nodeMermaid } from './mermaid-node'
 import type { Settings, WindowOptions, WindowState } from '../shared/types'
 
@@ -52,6 +53,8 @@ if (sentryEnabled) {
 		beforeSend(event) {
 			delete event.request
 			delete event.user
+			// Error text from vault/fs code embeds absolute note paths.
+			scrubEventPaths(event)
 			return event
 		}
 	})

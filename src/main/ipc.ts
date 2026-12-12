@@ -2,6 +2,7 @@ import { existsSync, statSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
+import * as Sentry from '@sentry/electron/main'
 import { VaultStore } from './vault'
 import { HistoryStore } from './history'
 import { ImageStore, mimeForExtension } from './images'
@@ -35,12 +36,23 @@ function secureHandle<A extends unknown[]>(
 	listener: (event: IpcMainInvokeEvent, ...args: A) => unknown
 ): void {
 	registeredChannels.add(channel)
-	ipcMain.handle(channel, (event, ...args: unknown[]) => {
-		if (!isAppSender(event.senderFrame)) {
-			throw new Error('unauthorized IPC sender')
+	ipcMain.handle(channel, async (event, ...args: unknown[]) => {
+		try {
+			if (!isAppSender(event.senderFrame)) {
+				throw new Error('unauthorized IPC sender')
+			}
+			const run = listener as (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
+			return await run(event, ...args)
+		} catch (err) {
+			// Single reporting choke point for every IPC handler: the renderer
+			// only stringifies errors for display, so capture the real error
+			// (with stack) here. Zod boundary validation is expected input
+			// rejection, not a bug. No-op when error reporting is off.
+			if (!(err instanceof Error) || err.name !== 'ZodError') {
+				Sentry.captureException(err, { tags: { ipc_channel: channel } })
+			}
+			throw err
 		}
-		const run = listener as (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
-		return run(event, ...args)
 	})
 }
 

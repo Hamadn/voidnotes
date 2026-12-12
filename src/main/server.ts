@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import * as Sentry from '@sentry/electron/main'
 import { extname } from 'node:path'
 import { etagOf, noteIdForPath, splitNote } from './notes'
 import { ExactEdits, NoteBatch, NotePath, TagColorSchema, TagName, parseFrontmatterPatch } from '../shared/schemas'
@@ -130,6 +131,13 @@ function send(res: ServerResponse, status: number, value: unknown, headers: Reco
 	res.end(JSON.stringify(value))
 }
 
+/** First path segment only (e.g. "notes") — safe to tag; deeper segments are note paths. */
+function routeTag(req: IncomingMessage): string {
+	const segments = (req.url ?? '').split('?')[0]?.split('/').filter(Boolean) ?? []
+	const first = segments[0] === API_VERSION ? segments[1] : segments[0]
+	return first ?? '/'
+}
+
 /** ETags are sent quoted on the wire; note metadata keeps the bare hash. */
 function etagHeader(etag: string): string {
 	return `"${etag.replace(/^"|"$/g, '')}"`
@@ -240,6 +248,12 @@ export class LocalServer {
 				if (!res.headersSent) {
 					if (err instanceof StatusError) send(res, err.status, { error: err.message })
 					else {
+						// Unexpected only: StatusError 4xx are expected agent/client
+						// errors. Tags are metadata (method + route collection),
+						// never the note path, query, or body.
+						Sentry.captureException(err, {
+							tags: { http_method: req.method ?? '', server_route: routeTag(req) }
+						})
 						console.error('[server]', err)
 						send(res, 500, { error: String(err) })
 					}

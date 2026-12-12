@@ -24,6 +24,10 @@ export async function loadModule(name, entry) {
 		format: 'esm',
 		target: 'node22',
 		external: ['electron', 'chokidar', 'gray-matter', 'mermaid', 'jsdom', 'postcss'],
+		alias: {
+			'@sentry/electron/main': join(root, 'tests/helpers/sentry-stub.mjs'),
+			'@sentry/electron/renderer': join(root, 'tests/helpers/sentry-stub.mjs')
+		},
 		logLevel: 'silent'
 	})
 	const mod = await import(pathToFileURL(outfile).href)
