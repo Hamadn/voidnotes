@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security policy
+    url: https://github.com/Hamadn/voidnotes/security/policy
+    about: Please report vulnerabilities privately instead of opening an issue.
