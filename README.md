@@ -4,6 +4,17 @@ A personal, file-native notes app. Your notes are plain Markdown files in a
 folder you choose — no account, no database, no lock-in. Any text editor (or
 `git`) can read and edit the same vault.
 
+## Download
+
+Downloads are published on the [Releases page](https://github.com/Hamadn/voidnotes/releases)
+as tagged releases become available (with SHA-256 checksums). Until the
+first release is published, build from source — see Development below.
+
+voidnotes is maintained by one person in spare time. Contributions are
+welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Please report
+vulnerabilities privately per the [Security Policy](SECURITY.md), never as
+a public issue.
+
 ## Features
 
 - **Markdown editing** with a split/edit/preview editor, live preview,
@@ -58,4 +69,5 @@ pnpm dist         # package installers into dist/ (via electron-builder)
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). Bundled third-party software is listed in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

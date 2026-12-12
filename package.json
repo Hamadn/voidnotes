@@ -20,6 +20,7 @@
 		"dev": "electron-vite dev",
 		"build": "electron-vite build",
 		"sentry:release": "sh scripts/sentry-release.sh",
+		"notices": "node scripts/licenses.mjs",
 		"dist": "electron-builder",
 		"start": "electron-vite preview",
 		"typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",

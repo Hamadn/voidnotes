@@ -155,6 +155,25 @@ README privacy section). This is about *your* builds reporting to the
 - **Check it worked:** trigger an error in dev, then
   `sentry issue list hamad-vg/voidnotes --query "firstSeen:-1h"`.
 
+### Publishing a GitHub Release
+
+CI packages on `v*` tags only and uploads a workflow artifact — it does not
+create the GitHub Release. The manual tail:
+
+1. Bump `version` in `package.json`, curate the `CHANGELOG.md` section for
+   the release, and add compare links at the bottom of `CHANGELOG.md`
+   (`[Unreleased]: …/compare/vX.Y.Z...HEAD`, `[X.Y.Z]: …/releases/tag/vX.Y.Z`).
+2. Regenerate third-party notices and commit if changed:
+   `pnpm notices`.
+3. Make sure the `SENTRY_DSN` and `SENTRY_AUTH_TOKEN` repo secrets are set
+   (the tag build refuses to run blind without a DSN), then tag and push:
+   `git tag vX.Y.Z && git push origin vX.Y.Z`.
+4. When the `dist-linux` job finishes, download its AppImage artifact,
+   compute `sha256sum voidnotes-*.AppImage > SHA256SUMS`.
+5. Create a draft GitHub Release at the tag, attach the AppImage,
+   `SHA256SUMS`, and `THIRD-PARTY-NOTICES.md`, paste the curated changelog
+   section as the release notes, then publish.
+
 ## Project layout
 
 | Path | Contents |
